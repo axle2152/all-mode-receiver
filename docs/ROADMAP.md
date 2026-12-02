@@ -463,7 +463,7 @@ distortion and noise left on the program once the comb filtering an echo itself 
 allowed for (a short filter fitted to each 85 ms), since no detector can remove that. Each
 item's GNU Radio test should score the same way.
 
-- [ ] Synchronous detection for AM, with a carrier that coasts through fades and a level that
+- [x] Synchronous detection for AM, with a carrier that coasts through fades and a level that
   can only fall in a fade. In the mush zone (a station's groundwave and skywave about as strong,
   the skywave about 1 ms later and fading) the carrier fades on its own while the sidebands
   don't. Measured against the carrier, the station is suddenly over-modulated: the envelope
@@ -488,6 +488,22 @@ item's GNU Radio test should score the same way.
   for clean signals carrying data on the carrier's phase (PMDS), which a synchronous detector
   hears as a faint tone. No extra delay, next to no CPU. Test: a pretend mush-zone station in
   real GNU Radio.
+
+  Done (December 2026), radio/sync.py and radio/am.py: the channel (ahead of the PLL) turned
+  to the carrier alone, its phase and level from the channel through two poles at 4 Hz (the
+  PLL sees the whole channel, and a fade that leaves the sidebands on top jostles it: taking
+  the phase from the carrier alone did as well here, and doesn't depend on the PLL), its real
+  part over the carrier's held peak (up at once, down over 2 s), crossfaded with the envelope
+  path in 200 ms. Settings > AM detector: AUTO, ENVELOPE, SYNC; the SYNC lamp in Advanced.
+  AUTO calls it fading when the carrier swings 3 dB or more within 2 s (a steady station
+  varies a fraction of a dB; a first try, 6 dB under a peak falling over 3 s, missed the slow
+  beating of a mush zone) and stays synchronous until 10 s after. Never synchronous with an AM
+  stereo pilot, even with SYNC chosen. tests/test_am_sync.py, real GNU Radio, a pretend station
+  with program from 300 Hz to 5 kHz at 40 dB C/N: steady, -27.3 dB (the noise floor); in its
+  mush zone, the envelope -15.7 dB, sync -26.0 dB; AUTO synchronous all the time on the fading
+  station and never on the steady one; the pilot keeps the envelope; the audio flows. Still to
+  try: whether a synchronous detector's faint tone on a station with data on its phase is worth
+  undoing (the data's phase is known); on the bench: SYNC against ENVELOPE at night.
 - [x] The IF width the station actually sends. Stations send anything from about 4.5 kHz to
   the full 10.2 kHz, and a filter wider than the station only lets in noise and splatter.
   Measure where the station meets the noise in the channel snapshot the AM receiver already

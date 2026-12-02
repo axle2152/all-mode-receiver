@@ -406,8 +406,9 @@ class AdvancedWindow:
             data = [a for a in tb.addons if a.alive]          # add-ons decoding on this receiver
             meter = data[0].meter() if data else None
             self._lamps.set_lamps([
-                ('lock', 'LOCKED', SEG_ON['good'], TIPS['lamp_lock']),
-                ('amst', 'AM STEREO', SEG_ON['help'], TIPS['lamp_amst']),
+                ('lock', 'LOCKED', SEG_ON['good'], TIPS['lamp_lock'])]
+                + ([('sync', 'SYNC', SEG_ON['help'], TIPS['lamp_amsync'])] if tb.has('am_sync') else [])
+                + [('amst', 'AM STEREO', SEG_ON['help'], TIPS['lamp_amst']),
                 ('pilot', 'PILOT', SEG_ON['help'], TIPS['lamp_pilot'])]
                 + ([('data', data[0].label, SEG_ON['help'], TIPS['lamp_data']),
                     ('alert', 'ALERT', SEG_ON['poor'], TIPS['lamp_alert'])] if data else [])
@@ -418,6 +419,8 @@ class AdvancedWindow:
                 self._lamps.show('data', tb.rds_synced)
                 self._lamps.show('alert', bool(tb.station.get('alert', 0)))
             self._lamps.show('lock', getattr(tb, 'locked', False))
+            if tb.has('am_sync'):
+                self._lamps.show('sync', tb.sync_k >= 0.5)
             self._lamps.show('amst', tb.stereo_indicator)
             self._lamps.show('pilot', tb.pilot_on)
             self._lamps.show('agc', tb.agc_enabled)

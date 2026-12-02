@@ -73,6 +73,11 @@ TIPS = dict(
     am_quality="Carrier-to-noise ratio of the AM station in a 10 kHz channel. Above 20 dB is clean.",
     am_adj="How strong the neighbouring stations are next to this one. High readings mean splatter "
            "and whistles, so the receiver narrows its filter.",
+    amdet="How AM is detected. ENVELOPE: as every ordinary AM radio does. SYNC: locked to the carrier, "
+          "so when the carrier fades on its own (the mush zone at night, selective fading) the sound "
+          "doesn't distort or swell. AUTO: the envelope while the carrier is steady, synchronous from "
+          "the first fade until 10 s after the last. AM stereo stations always get the envelope, "
+          "which their stereo is built for.",
     am_bw="Width of the AM filter: the width chosen in Settings, narrower on weak stations or with "
           "loud neighbours when AUTO is on, 12 kHz with the Wide key. The faint mark is how wide the "
           "station itself sends: measured from its sidebands in the first seconds after tuning "
@@ -199,6 +204,8 @@ TIPS = dict(
     lamp_clip="The tuner is overloading. AGC will back the gain off.",
     lamp_lock="The receiver has locked onto the AM carrier.",
     lamp_amst="C-QUAM AM stereo is playing.",
+    lamp_amsync="Synchronous detection is playing (Settings > AM detector): the carrier-locked signal "
+              "instead of the envelope, the cure for the distortion and pumping of a fading station.",
     lamp_pilot="The C-QUAM stereo pilot is present.",
     lamp_data="An add-on is decoding station data on this AM station (name, text, program type).",
     lamp_alert="An alert is on the air: the station data carries an alert, an emergency or a test. "

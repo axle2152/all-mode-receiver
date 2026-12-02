@@ -67,6 +67,13 @@ It also shows how many data groups arrive each second and how many are lost.
   it stays where you put it. The Filter keys step through them and then
   open it to 12 kHz (WIDE). Whenever it's open wide enough to pass the 10 kHz whistle from
   neighbouring stations, that whistle is notched out.
+- **Synchronous detection.** At night, where a station's ground wave and sky wave meet (the
+  "mush zone"), or when a distant station fades, the carrier can fade on its own while the
+  rest of the signal doesn't. An ordinary AM radio then distorts and its volume swells. Locked
+  to the carrier instead, the radio plays on cleanly, and a fade only makes it a little quieter.
+  Settings > AM detector: AUTO switches to it when the signal starts fading and back once it's
+  steady; ENVELOPE is the ordinary way; SYNC keeps it on. AM stereo stations always play the
+  ordinary way, which their stereo is built for.
 - **NRSC-1 de-emphasis**, to undo the treble boost many US AM stations transmit.
 - **Station data from add-ons.** With an add-on installed that decodes station data on AM
   (see `docs/ADDONS.md`), the tuner shows it the way it shows RDS on FM: call letters, name,

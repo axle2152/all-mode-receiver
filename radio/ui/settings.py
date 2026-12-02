@@ -104,6 +104,14 @@ class SettingsWindow:
                                command=self._am_stereo_changed, **rb)
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['amstereo'])
+        if band_has('AM', 'am_sync'):
+            r = row(t, 'AM DETECTOR')
+            self._amdet_var = tk.StringVar(value=self.am_detector)
+            for val, caption in (('auto', 'AUTO'), ('envelope', 'ENVELOPE'), ('sync', 'SYNC')):
+                w = tk.Radiobutton(r, text=caption, value=val, variable=self._amdet_var, width=9,
+                                   command=self._am_detector_changed, **rb)
+                w.pack(side=tk.LEFT, padx=1)
+                tips.bind(w, TIPS['amdet'])
         if any(band_has(b, 'blankers') for b in RECEIVERS):     # AM, shortwave, SSB, CW
             r = row(t, 'BLANKERS')
             self._ib_var = tk.BooleanVar(value=self.am_ib)
@@ -410,6 +418,12 @@ class SettingsWindow:
         self.am_ib, self.am_nb = bool(self._ib_var.get()), self._amnb_var.get()
         if self.tb is not None and self.tb.has('blankers'):
             self.tb.set_blankers(impulse=self.am_ib, noise=self.am_nb)
+        self._save_settings()
+
+    def _am_detector_changed(self):
+        self.am_detector = self._amdet_var.get()
+        if self.tb is not None and self.tb.has('am_sync'):
+            self.tb.set_detector(self.am_detector)
         self._save_settings()
 
     def _am_stereo_changed(self):

@@ -676,6 +676,16 @@ def child(appdir, band, fonts, secs):
                 imp.invoke()
                 app._amnb_var.set('off')
                 app._blankers_changed()
+            sync_b = find(root, 'SYNC')                # Settings > AM detector (sync AM on HF is
+            if sync_b is None:                         # running: the choice waits for the AM receiver)
+                hf.append('Settings: no AM DETECTOR row')
+            else:
+                sync_b.invoke()
+                saved = json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
+                if (app.am_detector, saved.get('am_detector')) != ('sync', 'sync'):
+                    hf.append(f'Settings > AM detector: window {app.am_detector}, saved {saved.get("am_detector")}')
+                app._amdet_var.set('auto')
+                app._am_detector_changed()
             app._toggle_settings()
             press(kb['MW'])                            # the filter on AM: 8 kHz, 10.2, Wide (and no further)
             app.am_normal_hz, app.am_wide = 8000, False

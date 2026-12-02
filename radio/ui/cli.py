@@ -35,7 +35,8 @@ tests (in tests/; the list to run before a commit is in CLAUDE.md):
                                    bandplan, agc, blanker)
   python3 tests/test_window.py     the window (needs a screen)
   python3 tests/test_gnuradio.py   real GNU Radio receivers on a pretend dongle; also
-                                   test_nfm.py, test_hf.py, test_blanker_rx.py
+                                   test_nfm.py, test_hf.py, test_blanker_rx.py,
+                                   test_am_sync.py
 """
 
 

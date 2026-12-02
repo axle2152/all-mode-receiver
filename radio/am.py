@@ -47,6 +47,7 @@ from gnuradio.filter import firdes
 
 from . import meters as rx_meters
 from .blanker import BlankerBlock, GlitchGateBlock, describe
+from .sync import SyncLevelBlock
 from .receiver import Receiver
 
 W = filter.window.WIN_HAMMING
@@ -54,7 +55,7 @@ W = filter.window.WIN_HAMMING
 
 class AMReceiver(Receiver):
     BAND = 'AM'
-    FEATURES = frozenset({'mono', 'am_width', 'am_stereo', 'nrsc', 'blankers'})
+    FEATURES = frozenset({'mono', 'am_width', 'am_stereo', 'nrsc', 'blankers', 'am_sync'})
 
     # ---- source ----
     AM_SOURCE        = 'direct_q'   # 'direct_q' | 'native' | 'upconverter'
@@ -100,6 +101,20 @@ class AMReceiver(Receiver):
     SNAP_HZ          = 500.0        # station widths: 5, 5.5, 6 ... 10 kHz, then 10.2
     SNAP_FROM_HZ     = 5000.0       # a broadcast station (measuring BROADCAST_HZ or more) no
     SNAP_BROADCAST_HZ = 4000.0      # narrower; airband and CB go on down to AM_MIN_HZ
+    # ---- synchronous detection (radio/sync.py): the mush zone, selective fading ----
+    # the carrier-locked signal's in-phase part instead of the envelope, over the carrier's recent
+    # peak, so a carrier that fades on its own can't fold the troughs back and a fade lowers the
+    # audio rather than raising it. AUTO: the envelope while the carrier is steady (C-QUAM stereo
+    # is built for it, and a synchronous detector hears data on the carrier's phase as a faint
+    # tone), synchronous from a fade until SYNC_HOLD_S after the last one; the envelope whenever
+    # there's an AM stereo pilot (its L+R is the envelope, not the in-phase part)
+    SYNC_CAR_HZ      = 4.0          # the carrier alone (two poles): its phase and level
+    SYNC_RELEASE_S   = 2.0          # the held level falls this slowly after the carrier
+    SYNC_FADE_DB     = 3.0          # AUTO: the carrier (through that filter) swinging this much
+    SYNC_WIN_S       = 2.0          # within SYNC_WIN_S is fading (a steady station's: a fraction
+                                    # of a dB, noise pulses or not)
+    SYNC_HOLD_S      = 10.0         # ...synchronous until this long after the last fade
+    SYNC_SLEW        = 5.0          # the crossfade between the two, per second (200 ms)
     BW_SLEW_IN       = 2000.0       # Hz per second, narrowing
     BW_SLEW_OUT      = 4000.0       # Hz per second, widening
     BW_STEP          = 200.0        # redesign the filters when it has moved this far
@@ -223,7 +238,22 @@ class AMReceiver(Receiver):
         c(self.mag, self.car)
         c(self.mag, (self.norm, 0))
         c(self.car, self.car_floor, (self.norm, 1))
-        c(self.norm, self.sum0)
+        # synchronous detection (radio/sync.py): the channel turned to the carrier alone (the
+        # channel through two poles at SYNC_CAR_HZ, which the sidebands average out of), its real
+        # part, over the carrier's held peak: 1 + L + R as the envelope path is; the two are
+        # crossfaded into L+R (det_env, det_sync)
+        self.sync_c1 = filter.single_pole_iir_filter_cc(self._a(self.SYNC_CAR_HZ))
+        self.sync_c2 = filter.single_pole_iir_filter_cc(self._a(self.SYNC_CAR_HZ))
+        self.sync = SyncLevelBlock(self.ch_rate, self.SYNC_RELEASE_S)
+        self.sync.set_output_multiple(self.ch_rate // 100)     # 10 ms a call: Python costs per call
+        self.det_env = blocks.multiply_const_ff(1.0)
+        self.det_sync = blocks.multiply_const_ff(0.0)
+        self.det_sum = blocks.add_ff(1)
+        c(self.if_filter, (self.sync, 0))                      # the PLL's input: not its jitter
+        c(self.if_filter, self.sync_c1, self.sync_c2, (self.sync, 1))
+        c(self.norm, self.det_env, (self.det_sum, 0))
+        c(self.sync, self.det_sync, (self.det_sum, 1))
+        c(self.det_sum, self.sum0)
         # L+R gets exactly the same high-pass as L-R (two first-order at 60 Hz),
         # so the two paths stay in phase and the stereo separation holds
         self.sum_lp = filter.single_pole_iir_filter_ff(self._a(60.0))
@@ -390,6 +420,8 @@ class AMReceiver(Receiver):
         self.pilot_on, self.stereo_indicator = False, False
         self.wide, self.force_mono = False, False
         self.stereo_mode, self.stereo_system, self.pilot_hz = 'auto', 'cquam', 25   # auto: by the pilot
+        self.detector, self.sync_k, self.sync_want = 'auto', 0.0, False   # envelope / synchronous
+        self._sync_amps, self._fade_until, self._sync_t = [], -1e9, None
         self.auto_ceiling = self.AM_WIDE_HZ           # the chosen width: auto never opens wider
         self.notch_on = False
         self.current_blend, self.current_treble = 0.0, 1.0
@@ -525,6 +557,9 @@ class AMReceiver(Receiver):
                                     if self._got_samples else None)
             self.car.set_taps(self._car_alpha(self.CAR_FAST_S))
             self.nb.core.reset()
+            self.sync.core.reset()
+            self._sync_amps, self._fade_until = [], -1e9
+            self._set_sync_k(1.0 if self.detector == 'sync' else 0.0)    # a new station: start clean
             self.ib.core.reset()
             self._reset_addons()
 
@@ -558,6 +593,37 @@ class AMReceiver(Receiver):
             if self.if_mode == 'fixed' or (self.if_mode == 'auto' and self._bw_cur > self.auto_ceiling):
                 self._bw_cur = self.auto_ceiling
                 self._apply_bw(self.auto_ceiling)
+
+    def set_detector(self, mode):
+        """'auto' (synchronous on a fading carrier, otherwise the envelope), 'envelope' or
+        'sync'. Never synchronous with an AM stereo pilot."""
+        if mode in ('auto', 'envelope', 'sync'):
+            with self._lock:
+                self.detector = mode
+
+    def _set_sync_k(self, k):
+        self.sync_k = float(min(max(k, 0.0), 1.0))
+        self.det_env.set_k(1.0 - self.sync_k)
+        self.det_sync.set_k(self.sync_k)
+
+    def _detector_update(self, now, amp):
+        """Each update (about 20 ms), with the carrier's amplitude through the synchronous path's
+        narrow filter (a mush zone beats far slower than it; noise pulses barely move it): watch
+        for fades, choose the detector, and move the crossfade toward it."""
+        dt = 0.02 if self._sync_t is None else min(max(now - self._sync_t, 0.0), 0.2)
+        self._sync_t = now
+        if now >= self._blank_until + 0.5 and amp > 0:            # settled after tuning
+            self._sync_amps = [(t, a) for t, a in self._sync_amps if now - t < self.SYNC_WIN_S]
+            self._sync_amps.append((now, amp))
+            lo, hi = min(a for _, a in self._sync_amps), max(a for _, a in self._sync_amps)
+            if hi >= lo * 10 ** (self.SYNC_FADE_DB / 20):
+                self._fade_until = now + self.SYNC_HOLD_S
+        want = self.detector == 'sync' or (self.detector == 'auto' and now < self._fade_until)
+        self.sync_want = bool(want and not self.pilot_on)
+        target = 1.0 if self.sync_want else 0.0
+        if self.sync_k != target:
+            step = self.SYNC_SLEW * dt
+            self._set_sync_k(self.sync_k + max(-step, min(step, target - self.sync_k)))
 
     def set_stereo_system(self, mode):
         """'auto' (by the pilot: 25 Hz C-QUAM, 15 Hz Kahn), 'cquam' or 'kahn'."""
@@ -682,6 +748,9 @@ class AMReceiver(Receiver):
         mode = 'Wide key' if self.wide else self.if_mode
         occ = (f'{self.occupied_khz:4.1f} kHz' + ('' if self.station_set else ' (settling)')
                if self.occupied_khz else '  --    ')
+        det = ('synchronous' if self.sync_k >= 0.5 else 'envelope') + (
+            ' (AM stereo pilot)' if self.pilot_on and self.detector != 'envelope'
+            else ' (fading)' if self.detector == 'auto' and self.sync_want else '')
         src = {'direct_q': 'Q-branch direct sampling', 'native': 'native HF tuning',
                'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
         return (f"C/N      {self.cnr_db:5.1f} dB in 10 kHz   carrier {self.channel_dbfs:6.1f} dBFS"
@@ -691,6 +760,7 @@ class AMReceiver(Receiver):
                 f"Stereo   {'Kahn ISB' if self.stereo_system == 'kahn' else 'C-QUAM'} {st}   "
                 f"pilot {self.pilot_hz} Hz {100 * self.pilot_level:4.1f}% "
                 f"({self.pilot_ratio_db:+5.1f} dB)  blend {self.current_blend:4.2f}\n"
+                f"Detector {self.detector}: {det}\n"
                 f"Clip     {self.clip_pct:6.3f} %   source: {src}"
                 f"   blankers: {describe(self.ib_on, self.nb_level)}" + self._addons_readout())
 
@@ -808,6 +878,7 @@ class AMReceiver(Receiver):
             self._update_addons(now)
 
     def _measure(self, now):
+        self._detector_update(now, self.sync.core.carrier)    # the carrier through the narrow filter
         # carrier-to-noise, 20 ms windows
         cp = self.car_probe.level()
         if cp != self._last_car:

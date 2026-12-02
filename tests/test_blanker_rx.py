@@ -145,6 +145,9 @@ def play(band, x, n0, pulses=None, impulse=False, noise='off', freq=None, setup=
     kw = dict(mode='USB') if band == 'HF' else {}
     rx = Rx(freq=freq, agc=False, am_source='native', **kw)
     rx.set_blankers(impulse=impulse, noise=noise)
+    if band == 'AM':                 # the blankers alone: the filter fixed where the C/N would open it
+        rx.set_auto_ceiling(10200)   # (auto width would take the pretend station's lone tone for a
+        rx.set_if_mode('fixed')      # narrow signal and close in, which changes how clicks come through)
     rx.set_output_gain(0.5, 0.5)
     rx.set_tone(0, 0)
     rx.set_mute(False)

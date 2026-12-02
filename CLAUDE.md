@@ -8,12 +8,14 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
 ## Where things are
 
 - `quartz_tuner_ui.py`: the launcher people run (its docstring is the user's guide to the
-  keys). It only calls `radio.ui.app.main()`.
+  keys). It only calls `radio.ui.app.main()`, after answering `--help` from `radio/ui/cli.py`
+  (the options, the bench tools and the tests) without loading GNU Radio.
 - `radio/`: the package. `receiver.py` is the base every receiver derives from (dongle and
   sound-card openers, lost-dongle watchdog, tone controls, add-on hook, the tuner AGC narrow FM
   and HF share); `am.py`, `fm/`, `nfm.py` (narrowband FM: squelch, CTCSS, tone squelch) and
   `hf.py` (SSB, CW, synchronous AM, switched without a restart; its AGC in `agc.py`) are the
-  receivers (GNU Radio top blocks); `blanker.py` the impulse and noise blankers AM and HF share
+  receivers (GNU Radio top blocks); `sync.py` the AM receiver's synchronous detection (its level,
+  numpy, tested without GNU Radio, in a Python block); `blanker.py` the impulse and noise blankers AM and HF share
   (a numpy core, tested without GNU Radio, in a Python block; the noise blanker predicts the
   band, so test it on a band with strong stations, not one station in noise); `ui/bandplan.py` the bands, modes and filters behind the
   Bands & Modes unit (a dot-matrix menu display, `vfd.MenuVfd`, with soft keys); `meters.py` the read-only metering taps; `addons.py` finds installed add-ons;
@@ -87,6 +89,7 @@ Run before every commit:
     python3 tests/test_nfm.py             # needs GNU Radio; narrow FM on a pretend repeater
     python3 tests/test_hf.py              # needs GNU Radio; SSB, CW, sync AM on pretend signals
     python3 tests/test_blanker_rx.py      # needs GNU Radio; the blankers in the AM and HF receivers
+    python3 tests/test_am_sync.py         # needs GNU Radio; AM synchronous detection in a mush zone
     python3 addons/crosby/test_crosby.py  # needs GNU Radio; after changing radio/fm/ or add-ons
     python3 addons/btsc/test_btsc.py      # needs GNU Radio and scipy; the same
 
