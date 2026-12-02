@@ -80,6 +80,15 @@ class AMReceiver(Receiver):
                         (25.5, 10200)]
     # a carrier 10 kHz away this strong (dB re ours) limits the bandwidth to...
     ADJ_TABLE        = [(-35, 7000), (-25, 5000), (-15, 4000), (-8, 3000)]
+    # the station's own width: where its sidebands meet the noise in the channel spectrum, both
+    # sides folded (the weaker at each frequency), the median of each 250 Hz step, contiguous
+    # from the carrier. Auto never opens more than EDGE_MARGIN_HZ past it. Found within 250 Hz in
+    # a second or two from about 25 dB C/N (below that the C/N table narrows the filter anyway)
+    EDGE_STEP_HZ     = 250.0
+    EDGE_GAP_STEPS   = 3            # this many steps under the noise ends the station
+    EDGE_OVER        = 2.0          # a step counts when its median is twice the noise (3 dB)
+    EDGE_DECAY_HZ_S  = 200.0        # the edge follows loud moments at once and lets go slowly
+    EDGE_MARGIN_HZ   = 250.0
     BW_SLEW_IN       = 2000.0       # Hz per second, narrowing
     BW_SLEW_OUT      = 4000.0       # Hz per second, widening
     BW_STEP          = 200.0        # redesign the filters when it has moved this far
@@ -396,6 +405,11 @@ class AMReceiver(Receiver):
         self._fr = fr
         self._hann = np.hanning(self.CH_N)
         self._hann_wp = float(np.sum(self._hann ** 2))
+        self._edge_pos = np.arange(self.CH_N // 2 + 1, self.CH_N)   # +f bins; -f is CH_N minus each
+        fpos = fr[self._edge_pos]
+        self._edge_rings = [(lo + self.EDGE_STEP_HZ, np.where((fpos >= lo) & (fpos < lo + self.EDGE_STEP_HZ))[0])
+                            for lo in np.arange(500.0, self.AM_WIDE_HZ + 500.0, self.EDGE_STEP_HZ)]
+        self._edge_hold, self._edge_t = 0.0, None
         self._wbw = np.hanning(self.WB_N)
         self._wbw_wp = float(np.sum(self._wbw ** 2))
         self._pct_mean = -math.log(1.0 - self.NOISE_PCT / 100.0)   # noise: percentile / mean
@@ -488,6 +502,7 @@ class AMReceiver(Receiver):
             self._rot_hz = 0.0
             self.rot.set_phase_inc(0.0)
             self._psd, self._cnr_slow = None, None
+            self._edge_hold, self._edge_t, self.occupied_khz = 0.0, None, None
             self._tune_cnr = []
             self._pil_hits, self.pilot_on, self.stereo_indicator = 0, False, False
             self.blend_k.set_k(0.0)
@@ -653,11 +668,12 @@ class AMReceiver(Receiver):
         st = 'STEREO' if self.stereo_indicator else ('pilot, blended to mono' if self.pilot_on else 'mono')
         bw = f'{self.bw / 1e3:4.1f} kHz' + (' + 10 kHz notch' if self.notch_on else '')
         mode = 'Wide key' if self.wide else self.if_mode
+        occ = f'{self.occupied_khz:4.1f} kHz' if self.occupied_khz else '  --    '
         src = {'direct_q': 'Q-branch direct sampling', 'native': 'native HF tuning',
                'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
         return (f"C/N      {self.cnr_db:5.1f} dB in 10 kHz   carrier {self.channel_dbfs:6.1f} dBFS"
                 f"{'  (PLL locked)' if self.locked else ''}\n"
-                f"IF       {bw:23s} {mode:8s}  adjacent carriers {self.adj_db:+6.1f} dB"
+                f"IF       {bw:23s} {mode:8s}  station {occ}  adjacent carriers {self.adj_db:+6.1f} dB"
                 f"   carrier offset {self.carrier_hz:+6.1f} Hz\n"
                 f"Stereo   {'Kahn ISB' if self.stereo_system == 'kahn' else 'C-QUAM'} {st}   "
                 f"pilot {self.pilot_hz} Hz {100 * self.pilot_level:4.1f}% "
@@ -674,6 +690,33 @@ class AMReceiver(Receiver):
     # ---------------------------------------------------------------- update
     def _dongle_block(self):
         return self.xlate
+
+    def _station_edge(self, P, n_bin):
+        """Where the station's sidebands meet the noise (Hz from the carrier, 0 if nowhere): the
+        two sides folded, the weaker at each frequency, so a neighbour's splatter on one side
+        doesn't widen it; the median of each 250 Hz step, so a neighbour's carrier (the 10 kHz
+        whistle) doesn't count; contiguous from the carrier, a gap of EDGE_GAP_STEPS ending it."""
+        fold = np.minimum(P[self._edge_pos], P[self.CH_N - self._edge_pos])
+        edge, gap = 0.0, 0
+        for top, ix in self._edge_rings:
+            if np.median(fold[ix]) >= self.EDGE_OVER * n_bin:
+                edge, gap = top, 0
+            else:
+                gap += 1
+                if gap >= self.EDGE_GAP_STEPS:
+                    break
+        return edge
+
+    def _measure_edge(self, now, P):
+        """The station's width, held from its loud moments (treble comes and goes)."""
+        edge = self._station_edge(P, self._n0_hz * self.ch_rate)    # noise per bin: per Hz x rate
+        dt = 0.0 if self._edge_t is None else min(now - self._edge_t, 1.0)
+        self._edge_t = now
+        if edge >= self._edge_hold:
+            self._edge_hold = edge
+        else:
+            self._edge_hold = max(edge, self._edge_hold - self.EDGE_DECAY_HZ_S * dt)
+        self.occupied_khz = self._edge_hold / 1e3 if self._edge_hold > 0 else None
 
     def update_blend(self):
         """Called every ~20 ms by the GUI: measurements, IF bandwidth, stereo."""
@@ -756,6 +799,8 @@ class AMReceiver(Receiver):
                 m = np.where(np.abs(fr - side) < 300)[0]
                 adj.append(float(np.max(P[m])))
             self.adj_db = 10 * math.log10(max(max(adj), 1e-30) / max(own, 1e-30))
+            if self._n0_hz and now >= self._blank_until:
+                self._measure_edge(now, P)
             self.locked = bool(self.pll.lock_detector()) if hasattr(self.pll, 'lock_detector') else True
 
         # IF bandwidth
@@ -764,6 +809,8 @@ class AMReceiver(Receiver):
             for lvl, lim in self.ADJ_TABLE:
                 if self.adj_db >= lvl:
                     tgt = min(tgt, lim)
+            if self.occupied_khz:                        # no wider than the station sends
+                tgt = min(tgt, self.occupied_khz * 1e3 + self.EDGE_MARGIN_HZ)
             tgt = float(min(max(tgt, self.AM_MIN_HZ), self.auto_ceiling))
             dt = 0.02
             rate = self.BW_SLEW_IN if tgt < self._bw_cur else self.BW_SLEW_OUT

@@ -38,11 +38,21 @@ class FakeDongle(gr.hier_block2):
     """Stands in for osmosdr.source: a station on `station_hz`, AM or FM, plus noise, at the
     receiver's sample rate and in real time. Retuning moves the station in the band."""
 
-    def __init__(self, rate, mode, station_hz, cnr_db, phase_tone=None, am_tones=((1000.0, 0.5),)):
+    def __init__(self, rate, mode, station_hz, cnr_db, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None):
         gr.hier_block2.__init__(self, 'fake_dongle', gr.io_signature(0, 0, 0),
                                 gr.io_signature(1, 1, gr.sizeof_gr_complex))
         self.station_hz = self.centre = station_hz
-        if mode == 'AM':                       # 1 + 0.5 sin(1 kHz), or the tones asked for
+        if mode == 'AM' and am_noise:          # program: noise up to am_noise Hz, 20% rms, looping
+            n = 2 * rate                       # without a seam (made around the circle, by FFT)
+            rng = np.random.default_rng(5)
+            X = np.fft.rfft(rng.normal(size=n))
+            X[np.fft.rfftfreq(n, 1 / rate) > am_noise] = 0
+            m = np.fft.irfft(X, n)
+            self._prog = blocks.vector_source_f((1 + 0.2 * m / np.std(m)).astype(np.float32), True)
+            base = blocks.float_to_complex()
+            self.connect(self._prog, base)
+            amp = 0.1
+        elif mode == 'AM':                     # 1 + 0.5 sin(1 kHz), or the tones asked for
             tones = [analog.sig_source_f(rate, analog.GR_SIN_WAVE, hz, a) for hz, a in am_tones]
             one = analog.sig_source_f(rate, analog.GR_CONST_WAVE, 0, 0, 1.0)
             env, base = blocks.add_ff(), blocks.float_to_complex()
@@ -111,7 +121,7 @@ class Speaker(gr.hier_block2):
         return self.left.nitems_read(0)
 
 
-def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 0.5),)):
+def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None):
     """The real receiver class, with the pretend dongle and a silent sound card."""
     from radio.am import AMReceiver
     from radio.fm.receiver import FMStereoReceiver
@@ -120,7 +130,7 @@ def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 
 
     class Rx({'AM': AMReceiver, 'NFM': NFMReceiver, 'HF': HFReceiver}.get(band, FMStereoReceiver)):
         def _make_source(self, args):
-            return FakeDongle(self.samp_rate, band, station_hz, cnr_db, phase_tone, am_tones)
+            return FakeDongle(self.samp_rate, band, station_hz, cnr_db, phase_tone, am_tones, am_noise)
 
         def _make_audio_sink(self, rate, device):
             return Speaker()
@@ -190,9 +200,10 @@ def run(band, freq):
 
 def peak_mod():
     """PEAK MOD measures the whole channel, 10.2 kHz, whatever filter you listen through. The
-    station sends 0.5 sin(1 kHz) + 0.3 sin(9 kHz), whose troughs reach -80%; through the 8 kHz
-    filter they look like about -52%, and the meter used to read them there. The 48 kHz samples
-    can miss the sharp 9 kHz trough by half a sample: 75 to 80%."""
+    station sends 0.5 sin(1 kHz) + 0.3 sin(9 kHz), whose troughs reach -80%; through an 8 kHz
+    filter they look like about -52%, and the meter used to read them there (AUTO takes two
+    tones for a narrow station and narrows further, which the meter must ignore too). The 48 kHz
+    samples can miss the sharp 9 kHz trough by half a sample: 75 to 80%."""
     tb = receiver('AM', 1080e3, cnr_db=60.0, am_tones=((1000.0, 0.5), (9000.0, 0.3)))(freq=1080e3, agc=False)
     tb.set_auto_ceiling(8000)
     tb.set_if_mode('auto')
@@ -211,6 +222,27 @@ def peak_mod():
     neg, pos = -md['min'], md['max']
     check('PEAK MOD: the whole channel (-80% sent)', 74 <= neg <= 81 and 74 <= pos <= 81,
           f"-{neg:.1f}% / +{pos:.1f}%, listening filter {tb.bw / 1e3:.1f} kHz")
+
+
+def station_width(width):
+    """AUTO opens no wider than the station sends: a station whose program stops at `width`,
+    the widest filter chosen; its measured width and where the filter settles."""
+    tb = receiver('AM', 1080e3, cnr_db=40.0, am_noise=width)(freq=1080e3, agc=False)
+    tb.set_auto_ceiling(10200)
+    tb.set_if_mode('auto')
+    tb.set_wide(False)
+    tb.start()
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 6.0:
+        tb.update_blend()
+        time.sleep(0.02)
+    occ, bw = tb.occupied_khz, tb.bw
+    tb.stop()
+    tb.wait()
+    want_bw = min(10200, (occ or 0) * 1e3 + tb.EDGE_MARGIN_HZ)
+    check(f'a {width / 1e3:g} kHz station measured', occ is not None and width - 250 <= occ * 1e3 <= width + 500,
+          f"{occ} kHz")
+    check('  and the filter goes there', abs(bw - want_bw) <= tb.BW_STEP, f"{bw / 1e3:.2f} kHz")
 
 
 def pilot(name, phase_tone, want, system=None, mono_hint=False):
@@ -268,6 +300,9 @@ def main():
     print('GNU Radio', gr.version())
     run('AM', 1080e3)
     peak_mod()
+    print('AM: the station\'s own width')
+    station_width(5000)
+    station_width(10200)
     run('FM', 90.5e6)
     print('Starting while the window asks for the audio lag')
     race('AM')

@@ -475,7 +475,7 @@ item's GNU Radio test should score the same way.
   for clean signals carrying data on the carrier's phase (PMDS), which a synchronous detector
   hears as a faint tone. No extra delay, next to no CPU. Test: a pretend mush-zone station in
   real GNU Radio.
-- [ ] The IF width the station actually sends. Stations send anything from about 4.5 kHz to
+- [x] The IF width the station actually sends. Stations send anything from about 4.5 kHz to
   the full 10.2 kHz, and a filter wider than the station only lets in noise and splatter.
   Measure where the station meets the noise in the channel snapshot the AM receiver already
   takes (4096 points at 48 kHz, smoothed as now):
@@ -496,6 +496,17 @@ item's GNU Radio test should score the same way.
   stations (digital carriers from 5 kHz out, analog audio only to 5 kHz: recognise them and
   stop at 5 kHz); talk with little treble reads narrower, which costs nothing, and the filter
   opens as soon as treble comes.
+
+  Done (December 2026): `AMReceiver._station_edge` and `_measure_edge` as above, auto opening
+  no more than 250 Hz past the edge; Advanced shows the measured width as the faint mark on
+  the AM Bandwidth meter. Tests: test_am_width.py (no GNU Radio: a 6 kHz station with a
+  neighbour's splatter above it and carriers both sides reads 6 kHz; 4.5 and 10.2 kHz; a
+  500 Hz gap doesn't end a station, a 750 Hz one does; the hold; the filter at 6.25 kHz, or
+  the chosen width, or the C/N table, whichever is narrowest) and test_gnuradio.py (real GNU
+  Radio: stations sending noise to 5 and 10.2 kHz read 5.0 and 10.25 kHz, the filter settling
+  at 5.14 and 10.2). A station sending only a tone, or two, reads as narrow, so AUTO narrows to
+  the minimum while it does (an EAS tone, a test tone); PEAK MOD measures the full channel
+  regardless. To hear on the bench: stations of different widths, and how it behaves on talk.
 - [ ] Cancelling the stations 10 kHz either side. A neighbour's inner sideband overlaps ours,
   but its outer sideband is clear, and on plain AM the two are mirror images: rebuild the inner
   one from the outer and the neighbour's own carrier, and subtract it. In simulation at 40 dB
@@ -513,6 +524,19 @@ item's GNU Radio test should score the same way.
   channel filter, which cuts at 14 kHz and would hide the outer sidebands, in GNU Radio's own
   blocks, for a few ms of delay. Perhaps later: following a slowly fading neighbour by learning
   how its two sidebands differ (our program is unrelated to theirs, so it averages out).
+- [ ] Perhaps: a "restore highs" switch, off by default, for stations narrower than 10.2 kHz
+  (what Creative's X-Fi Crystalizer and studio exciters were after). Nothing can restore what
+  the station's filter took out, but the top octave can be made up so it rises and falls with
+  the program. Measured on real processed program cut at 8 kHz: 8 to 10 kHz held 13.5 dB less
+  power than the whole program (the NRSC treble boost keeps it high), and its level, in 20 ms
+  steps, follows the 6 to 8 kHz band closely (correlation 0.88), while the waveform itself
+  can't be guessed (0.00). So copying the octave below the station's edge up above it (the
+  idea behind HE-AAC's spectral band replication, here without the side information the
+  encoder sends) gets the timing and level right; harmonics from a rectifier, as an exciter
+  makes them, followed far less well (0.30). Copied bands can sound metallic on tonal music,
+  and on a noisy station it would only copy noise up, so: clear signals only, starting at the
+  measured station width, at a modest level, in plain FIR filters (a few ms). It needs a
+  listening test more than a number.
 - Tried and set aside: combining the two sidebands frequency by frequency by their quality,
   the AM counterpart of FM's CMA equalizer. Synchronous detection already averages both
   sidebands, so a fade notch in one only halves that frequency, and the combiner came out
