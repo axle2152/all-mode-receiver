@@ -459,11 +459,15 @@ item's GNU Radio test should score the same way.
   with the skywave as strong as the groundwave / 6 dB stronger, at 40 dB C/N, the distortion
   and noise on the program:
   - today, the envelope divided by the carrier: -9.7 / -9.8 dB
-  - synchronous, the same carrier divide: -24.5 / -24.6 dB
+  - today's SAM U or SAM L (the HF receiver: synchronous, one sideband): about -23 / -24 dB
+  - synchronous on both sidebands, the same carrier divide: -24.5 / -24.6 dB
   - synchronous, the level held from the carrier's recent peak (falling over 2 s):
     -26.8 / -28.4 dB
   - a perfect receiver that knows the true carrier: -29.9 / -31.7 dB
 
+  So SAM U or L already rides out most of the mush; both sidebands add about 4 dB (a fade notch
+  in one sideband is covered by the other), and doing it in the AM receiver keeps what SAM
+  doesn't have there: C-QUAM, the add-ons, the full-width PEAK MOD and widths up to 10.2 kHz.
   Plan: synchronous detection on the AM receiver's existing carrier lock; a carrier that holds
   its frequency and phase through a fade (the lock detector says when); the level from the
   carrier's recent peak. Automatic: the envelope while the carrier is steady, synchronous while
