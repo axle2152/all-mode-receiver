@@ -137,6 +137,8 @@ def station_width():
     is_("8 kHz, a 750 Hz gap at 3 kHz does", tb._station_edge(psd(8000, dips=[(3000, 3750)]), 1.0), 3000.0)
     is_("noise only", tb._station_edge(np.ones(tb.CH_N), 1.0), 0.0)
     is_("a static crash: no reading", tb._station_edge(np.full(tb.CH_N, 1000.0), 1.0), None)
+    is_("noise near the station 6 dB over the band's: still read", tb._station_edge(psd(7500) * 4.0, 1.0), 7500.0)
+    is_("...and 8 dB over (it used to give no reading)", tb._station_edge(psd(7500) * 6.3, 1.0), 7500.0)
     P = psd(6000, extra=[(6000, 14000), (-14000, -6000)])
     is_("neighbours' splatter both sides: no reading", tb._station_edge(P, 1.0), None)
     snaps = {e: tb._snap(e) for e in (4500, 4625, 5125, 5875, 6125, 7375, 7625, 8125, 9875, 10250, 3000, 2600)}

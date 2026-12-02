@@ -93,9 +93,10 @@ class AMReceiver(Receiver):
     EDGE_SETTLE_S    = 3.0          # after the first reading, then the width is set
     EDGE_WIDEN_N     = 6            # once set it only widens: this many readings a step wider
     EDGE_WIDEN_WIN_S = 3.0          # ...within this long (treble comes and goes)
-    EDGE_BEYOND_HZ   = (11000.0, 12000.0)   # past any station: a snapshot is read only while the
-                                    # spectrum here is at the noise (not a crash, nor neighbours
-                                    # both sides)
+    EDGE_BEYOND_HZ   = (11000.0, 12000.0)   # past any station: the noise beside it (the weaker
+                                    # side), the reference the steps are read against
+    EDGE_LOCAL_MAX   = 10.0         # ...as long as it's within 10 dB of the band's floor; above that
+                                    # it's a static crash or neighbours on both sides: no reading
     SNAP_HZ          = 500.0        # station widths: 5, 5.5, 6 ... 10 kHz, then 10.2
     SNAP_FROM_HZ     = 5000.0       # a broadcast station (measuring BROADCAST_HZ or more) no
     SNAP_BROADCAST_HZ = 4000.0      # narrower; airband and CB go on down to AM_MIN_HZ
@@ -708,11 +709,15 @@ class AMReceiver(Receiver):
         two sides folded, the weaker at each frequency, so a neighbour's splatter on one side
         doesn't widen it; the median of each 125 Hz step, so a neighbour's carrier (the 10 kHz
         whistle) doesn't count; contiguous from the carrier, a gap of EDGE_GAP_STEPS ending it.
-        None when the spectrum past any station isn't at the noise: a static crash, or
-        neighbours on both sides, would read as a wide station."""
+        Read against the noise just past any station (the floor near the station can sit a few
+        dB over the band's, n_bin, on medium wave at night or beside faint neighbours); None
+        when that's far over the band's floor: a static crash, or neighbours on both sides,
+        would read as a wide station."""
         fold = np.minimum(P[self._edge_pos], P[self.CH_N - self._edge_pos])
-        if np.median(fold[self._edge_beyond]) >= self.EDGE_OVER * n_bin:
+        local = float(np.median(fold[self._edge_beyond]))
+        if not local <= self.EDGE_LOCAL_MAX * n_bin:
             return None
+        n_bin = max(n_bin, local)
         edge, gap = 0.0, 0
         for top, ix in self._edge_rings:
             if np.median(fold[ix]) >= self.EDGE_OVER * n_bin:
