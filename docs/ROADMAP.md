@@ -8,10 +8,12 @@ sound as good as the signal allows, clean up what it can, play at a correct, con
 and have meters and visuals for casual listeners, broadcast people, and hams and shortwave
 listeners alike.
 
-**Next up:** the rest of Phase 6: noise reduction for AM, SSB and CW; then a passband shift, a
-notch and an AGC speed setting for SSB and CW, DSB, and DCS for narrowband FM. FM at a lower
-sample rate can go in any time. Phases 0 to 5 are done, and Phase 6's HF and narrowband FM
-receivers and blankers.
+**Next up:** Phase 6B, AM at its best whatever the band is doing: synchronous detection that
+rides out the mush zone, the IF width the station actually sends, and cancelling steady
+neighbours 10 kHz either side. Then the rest of Phase 6: noise reduction for AM, SSB and CW; a
+passband shift, a notch and an AGC speed setting for SSB and CW, DSB, and DCS for narrowband
+FM. FM at a lower sample rate can go in any time. Phases 0 to 5 are done, and Phase 6's HF and
+narrowband FM receivers and blankers.
 
 ## Phase 0: Linux and the README (done)
 
@@ -438,6 +440,83 @@ the monitor, and modes on the tuner.
   2.5 kHz) and an Advanced dashboard. Still to come: AUTO width, DCS. To try on the bench:
   squelch levels against real stations, the AGC's targets, and 750 us against what local
   repeaters send.
+
+## Phase 6B: AM at its best, whatever the band is doing
+
+The direction from December 2026: show what modern DSP can do for AM with the CPU the radio has
+left, without starving the sound card or adding a long delay. Each item below was first tried
+in simulation on real processed program (a minute of Stereo Tool output), scored by the
+distortion and noise left on the program once the comb filtering an echo itself causes is
+allowed for (a short filter fitted to each 85 ms), since no detector can remove that. Each
+item's GNU Radio test should score the same way.
+
+- [ ] Synchronous detection for AM, with a carrier that coasts through fades and a level that
+  can only fall in a fade. In the mush zone (a station's groundwave and skywave about as strong,
+  the skywave about 1 ms later and fading) the carrier fades on its own while the sidebands
+  don't. Measured against the carrier, the station is suddenly over-modulated: the envelope
+  detector folds the troughs back (the harsh distortion), and the gain, which divides by the
+  carrier averaged over 0.25 s, rises as the carrier sinks (the level climbs). In simulation,
+  with the skywave as strong as the groundwave / 6 dB stronger, at 40 dB C/N, the distortion
+  and noise on the program:
+  - today, the envelope divided by the carrier: -9.7 / -9.8 dB
+  - synchronous, the same carrier divide: -24.5 / -24.6 dB
+  - synchronous, the level held from the carrier's recent peak (falling over 2 s):
+    -26.8 / -28.4 dB
+  - a perfect receiver that knows the true carrier: -29.9 / -31.7 dB
+
+  Plan: synchronous detection on the AM receiver's existing carrier lock; a carrier that holds
+  its frequency and phase through a fade (the lock detector says when); the level from the
+  carrier's recent peak. Automatic: the envelope while the carrier is steady, synchronous while
+  it fades. The envelope stays for C-QUAM stereo, which is built for envelope detectors, and
+  for clean signals carrying data on the carrier's phase (PMDS), which a synchronous detector
+  hears as a faint tone. No extra delay, next to no CPU. Test: a pretend mush-zone station in
+  real GNU Radio.
+- [ ] The IF width the station actually sends. Stations send anything from about 4.5 kHz to
+  the full 10.2 kHz, and a filter wider than the station only lets in noise and splatter.
+  Measure where the station meets the noise in the channel snapshot the AM receiver already
+  takes (4096 points at 48 kHz, smoothed as now):
+  - the two sidebands folded, taking the weaker at each frequency, so a neighbour's splatter
+    on one side doesn't widen it;
+  - the median over each 250 Hz step, so a neighbour's carrier (the 10 kHz whistle) doesn't
+    count;
+  - contiguous from the carrier, with the edge following loud moments at once and letting go
+    slowly (0.2 kHz/s), as FM's occupied bandwidth does.
+
+  In simulation, real program sent through steep transmitter filters: from 25 dB C/N it finds
+  4.5, 6, 8 and 10.2 kHz within 250 Hz, mostly within 2 s; at 20 dB it sometimes reads up to
+  about 1 kHz narrow; a steady neighbour 10 kHz away at -10 dB doesn't fool it. On the owner's
+  off-air bench recording (10.2 kHz sent, about 48 dB C/N) it reads 10.25 kHz. Below about
+  25 dB the C/N table narrows the filter anyway, so auto takes the narrowest of the C/N table,
+  the neighbours table and the station's width plus a small margin, never wider than the width
+  chosen. It fills the AM receiver's `occupied_khz`, unused so far. Watch for: HD hybrid
+  stations (digital carriers from 5 kHz out, analog audio only to 5 kHz: recognise them and
+  stop at 5 kHz); talk with little treble reads narrower, which costs nothing, and the filter
+  opens as soon as treble comes.
+- [ ] Cancelling the stations 10 kHz either side. A neighbour's inner sideband overlaps ours,
+  but its outer sideband is clear, and on plain AM the two are mirror images: rebuild the inner
+  one from the outer and the neighbour's own carrier, and subtract it. In simulation at 40 dB
+  C/N (our station alone scores 30.1 dB, program against everything else; both sidebands /
+  the better single sideband / cancelled):
+  - neighbours both sides, steady, 6 dB below ours: 8.2 / 5.9 / 25.3 dB
+  - both sides, steady, as strong as ours: 3.8 / 2.4 / 25.3 dB
+  - both sides, through a fading skywave: 5.8 / 4.0 / 6.4 dB
+  - upper side only, steady: 11.0 / 26.8 / 27.7 dB
+
+  So it's for steady (groundwave) neighbours on both sides: fading breaks the mirror, since
+  each sideband fades differently, and with one neighbour the clean sideband does nearly as
+  well. It can't rebuild a C-QUAM or HD hybrid neighbour, whose sidebands aren't mirror images:
+  recognise those (identifying them is fine) and leave them alone. It runs ahead of the 48 kHz
+  channel filter, which cuts at 14 kHz and would hide the outer sidebands, in GNU Radio's own
+  blocks, for a few ms of delay. Perhaps later: following a slowly fading neighbour by learning
+  how its two sidebands differ (our program is unrelated to theirs, so it averages out).
+- Tried and set aside: combining the two sidebands frequency by frequency by their quality,
+  the AM counterpart of FM's CMA equalizer. Synchronous detection already averages both
+  sidebands, so a fade notch in one only halves that frequency, and the combiner came out
+  worse (-16.6 and -21.2 dB), or no better at 20 dB C/N. It could still pay where one sideband
+  is much noisier than the other.
+- Wanted from the bench: 20 s recordings with `blanker_check.py --secs 20` (about 38 MB) of a
+  station in its mush zone at night, and of a station with neighbours 10 kHz away on both
+  sides, to replay here through the real receiver, before and after.
 
 ## Phase 7: Amateur digital modes
 
