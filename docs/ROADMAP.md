@@ -72,6 +72,9 @@ the blanker row), and clicking Noise reduction switched static cut on.
 
 ## Smaller items, any time
 
+- [ ] The Settings window: it has grown busy. Group and streamline it so the everyday settings
+  are easy to find and the rarely touched ones are out of the way (owner, December 2026).
+
 - [x] The Monitor's PEAK MOD on AM came and went on a strong, clean station, and when it
   showed, read 75 to 80% on program whose troughs reached -64% (bench, November 2026: a GNU
   Radio and HackRF test transmitter at 52 dB C/N, Stereo Tool program). Two causes, found by
@@ -420,7 +423,17 @@ the monitor, and modes on the tuner.
     glitches in AM stereo muted, the loudest click 11 dB down). The trace tool's --lift shows
     the three blocks are all that changed in the AM and HF receivers. On the bench: to be heard
     again.
-- [ ] Noise reduction for AM and SSB
+- [ ] Noise reduction for AM and SSB (AM first: the hiss and white noise left inside the
+  station's width, now that AUTO sets the filter to it). FM's noise reducer carries over
+  (radio/fm/blocks.py `_NoiseReducer`: per-frequency gains in 21 ms frames, smoothed over
+  critical bands, at most 8 dB of cut so the hiss left masks any warble, gains rising within
+  about 5 ms and falling over 100 ms, engaging as the signal gets noisy, one frame of delay,
+  10 ms a call). FM measures its noise in the MPX gap above 15 kHz; AM has two references of
+  its own: the noise floor the C/N reading already measures (per Hz, through the known filter,
+  it gives the hiss at the detector), and, on a mono station, the out-of-phase part of the
+  signal after the carrier lock, which carries nothing but noise (on C-QUAM it carries L-R, so
+  there the floor). Where it engages on AM (FM: full at 5 dB C/N, none from 16) is to be set by
+  ear: AM hiss is audible on quiet passages well above 25 dB C/N.
 - [x] Narrowband FM as a mode of its own (not broadcast FM narrowed). Two channel plans cover
   most of what's on the air:
   - 25 kHz channels, about +/-5 kHz deviation: most amateur FM (2 m, 70 cm, 10 m), NOAA
@@ -481,32 +494,40 @@ item's GNU Radio test should score the same way.
   takes (4096 points at 48 kHz, smoothed as now):
   - the two sidebands folded, taking the weaker at each frequency, so a neighbour's splatter
     on one side doesn't widen it;
-  - the median over each 250 Hz step, so a neighbour's carrier (the 10 kHz whistle) doesn't
+  - the median over each small step, so a neighbour's carrier (the 10 kHz whistle) doesn't
     count;
-  - contiguous from the carrier, with the edge following loud moments at once and letting go
-    slowly (0.2 kHz/s), as FM's occupied bandwidth does.
+  - contiguous from the carrier (a first version held the edge from loud moments and let it go
+    slowly, as FM's occupied bandwidth does; now it's settled, snapped and held, below).
 
   In simulation, real program sent through steep transmitter filters: from 25 dB C/N it finds
   4.5, 6, 8 and 10.2 kHz within 250 Hz, mostly within 2 s; at 20 dB it sometimes reads up to
   about 1 kHz narrow; a steady neighbour 10 kHz away at -10 dB doesn't fool it. On the owner's
   off-air bench recording (10.2 kHz sent, about 48 dB C/N) it reads 10.25 kHz. Below about
   25 dB the C/N table narrows the filter anyway, so auto takes the narrowest of the C/N table,
-  the neighbours table and the station's width plus a small margin, never wider than the width
-  chosen. It fills the AM receiver's `occupied_khz`, unused so far. Watch for: HD hybrid
+  the neighbours table and the station's width, never wider than the width chosen. It fills the AM receiver's `occupied_khz`, unused so far. Watch for: HD hybrid
   stations (digital carriers from 5 kHz out, analog audio only to 5 kHz: recognise them and
   stop at 5 kHz); talk with little treble reads narrower, which costs nothing, and the filter
   opens as soon as treble comes.
 
-  Done (December 2026): `AMReceiver._station_edge` and `_measure_edge` as above, auto opening
-  no more than 250 Hz past the edge; Advanced shows the measured width as the faint mark on
-  the AM Bandwidth meter. Tests: test_am_width.py (no GNU Radio: a 6 kHz station with a
-  neighbour's splatter above it and carriers both sides reads 6 kHz; 4.5 and 10.2 kHz; a
-  500 Hz gap doesn't end a station, a 750 Hz one does; the hold; the filter at 6.25 kHz, or
-  the chosen width, or the C/N table, whichever is narrowest) and test_gnuradio.py (real GNU
-  Radio: stations sending noise to 5 and 10.2 kHz read 5.0 and 10.25 kHz, the filter settling
-  at 5.14 and 10.2). A station sending only a tone, or two, reads as narrow, so AUTO narrows to
-  the minimum while it does (an EAS tone, a test tone); PEAK MOD measures the full channel
-  regardless. To hear on the bench: stations of different widths, and how it behaves on talk.
+  Done (December 2026), then snapped and held at the owner's request: stations use common
+  widths (5, 6, 7.5, 8 kHz are the usual), and once tuned the width shouldn't wander. Now:
+  125 Hz steps; the widest reading in the first 3 s after the first one, snapped to a 500 Hz
+  grid from 5 kHz (a station measuring under 4 kHz, airband or CB, goes on down to 2.5 kHz),
+  10.2 kHz on top; then set, and after that it only widens, on six readings a step wider
+  within 3 s (a talk stretch without treble isn't a reason to narrow). A snapshot isn't read
+  at all while the spectrum past any station (11 to 12 kHz) is above the noise: a static crash
+  or neighbours on both sides would read as a wide station. Only the C/N and neighbour tables
+  change the filter after that, as before. In simulation, settling at eight moments of real
+  program: steep transmitter filters (today's processors) snapped right every time at 25, 30,
+  40 and 50 dB C/N, for 4.5 (to 5), 5, 6, 7.5, 8 and 10.2 kHz; a gentle filter (about 1.5 kHz
+  of roll-off) at 40 dB or more set one step wider, keeping the station's own roll-off. The
+  owner's off-air recording through the real receiver: set to 10.2 kHz. Advanced shows the
+  width as the faint mark on the AM Bandwidth meter. Tests: test_am_width.py (no GNU Radio:
+  folding, gaps, crashes and neighbours both sides skipped, the snapping, settling, holding and
+  widening) and test_gnuradio.py (real GNU Radio: stations sending to 4.5, 7.5 and 10.2 kHz set
+  to 5, 7.5 and 10.2, the filter following). A station sending only a tone at first reads as
+  narrow; it widens when the program comes. To hear on the bench: stations of different
+  widths, talk, and night-time crashes.
 - [ ] Cancelling the stations 10 kHz either side. A neighbour's inner sideband overlaps ours,
   but its outer sideband is clear, and on plain AM the two are mirror images: rebuild the inner
   one from the outer and the neighbour's own carrier, and subtract it. In simulation at 40 dB

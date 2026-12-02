@@ -144,7 +144,8 @@ def check(name, ok, detail):
 
 
 def run(band, freq):
-    tb = receiver(band, freq)(freq=freq, agc=False)
+    # AM: program out to 10.2 kHz, not a lone tone, which auto would take for a narrow signal
+    tb = receiver(band, freq, am_noise=10200 if band == 'AM' else None)(freq=freq, agc=False)
     tb.set_output_gain(0.5, 0.5)
     tb.set_tone(0, 0)
     tb.set_mute(False)
@@ -224,25 +225,24 @@ def peak_mod():
           f"-{neg:.1f}% / +{pos:.1f}%, listening filter {tb.bw / 1e3:.1f} kHz")
 
 
-def station_width(width):
+def station_width(width, want):
     """AUTO opens no wider than the station sends: a station whose program stops at `width`,
-    the widest filter chosen; its measured width and where the filter settles."""
+    the widest filter chosen; the width it's set to after settling, and where the filter goes."""
     tb = receiver('AM', 1080e3, cnr_db=40.0, am_noise=width)(freq=1080e3, agc=False)
     tb.set_auto_ceiling(10200)
     tb.set_if_mode('auto')
     tb.set_wide(False)
     tb.start()
     t0 = time.monotonic()
-    while time.monotonic() - t0 < 6.0:
+    while time.monotonic() - t0 < 7.0:
         tb.update_blend()
         time.sleep(0.02)
-    occ, bw = tb.occupied_khz, tb.bw
+    occ, bw, done = tb.occupied_khz, tb.bw, tb.station_set
     tb.stop()
     tb.wait()
-    want_bw = min(10200, (occ or 0) * 1e3 + tb.EDGE_MARGIN_HZ)
-    check(f'a {width / 1e3:g} kHz station measured', occ is not None and width - 250 <= occ * 1e3 <= width + 500,
-          f"{occ} kHz")
-    check('  and the filter goes there', abs(bw - want_bw) <= tb.BW_STEP, f"{bw / 1e3:.2f} kHz")
+    check(f'a {width / 1e3:g} kHz station: set to {want / 1e3:g} kHz', done and occ == want / 1e3,
+          f"{occ} kHz, {'set' if done else 'still settling'}")
+    check('  and the filter goes there', abs(bw - want) <= tb.BW_STEP, f"{bw / 1e3:.2f} kHz")
 
 
 def pilot(name, phase_tone, want, system=None, mono_hint=False):
@@ -301,8 +301,9 @@ def main():
     run('AM', 1080e3)
     peak_mod()
     print('AM: the station\'s own width')
-    station_width(5000)
-    station_width(10200)
+    station_width(4500, 5000)
+    station_width(7500, 7500)
+    station_width(10200, 10200)
     run('FM', 90.5e6)
     print('Starting while the window asks for the audio lag')
     race('AM')

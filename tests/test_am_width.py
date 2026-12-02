@@ -8,7 +8,7 @@ Settings > AM width offers 2.5, 5, 8 and 10.2 kHz with an AUTO switch; the Wide 
 12 kHz. With AUTO on, the filter narrows by itself as the carrier-to-noise (C/N) drops, never
 wider than the chosen width; with AUTO off it stays at the chosen width. The 10 kHz notch is
 in whenever the filter is open past 9.5 kHz. AUTO also opens no wider than the station itself
-sends, measured from its sidebands. Runs the AM receiver against the GNU Radio stand-in on a
+sends, measured from its sidebands after tuning and snapped to the widths stations use. Runs the AM receiver against the GNU Radio stand-in on a
 pretend clock, with the C/N set by the test (and, for the station's width, the spectrum).
 """
 import os
@@ -112,8 +112,9 @@ def is_(name, got, want):
 
 def station_width():
     """How wide the station sends, from the channel spectrum: where its sidebands meet the noise,
-    the weaker side at each frequency, the median of each 250 Hz step, contiguous from the
-    carrier; held from loud moments; and AUTO no wider than it."""
+    the weaker side at each frequency, the median of each 125 Hz step, contiguous from the
+    carrier; the widest in the first 3 s, snapped to the widths stations use, then held (it only
+    widens); and AUTO no wider than it."""
     print("\nThe station's own width")
     tb = receiver(10200)
     fr = tb._fr
@@ -135,25 +136,43 @@ def station_width():
     is_("8 kHz, a 500 Hz gap at 3 kHz doesn't end it", tb._station_edge(psd(8000, dips=[(3000, 3500)]), 1.0), 8000.0)
     is_("8 kHz, a 750 Hz gap at 3 kHz does", tb._station_edge(psd(8000, dips=[(3000, 3750)]), 1.0), 3000.0)
     is_("noise only", tb._station_edge(np.ones(tb.CH_N), 1.0), 0.0)
+    is_("a static crash: no reading", tb._station_edge(np.full(tb.CH_N, 1000.0), 1.0), None)
+    P = psd(6000, extra=[(6000, 14000), (-14000, -6000)])
+    is_("neighbours' splatter both sides: no reading", tb._station_edge(P, 1.0), None)
+    snaps = {e: tb._snap(e) for e in (4500, 4625, 5125, 5875, 6125, 7375, 7625, 8125, 9875, 10250, 3000, 2600)}
+    is_("snapped (Hz)", snaps, {4500: 5000, 4625: 5000, 5125: 5000, 5875: 6000, 6125: 6000, 7375: 7500,
+                                7625: 7500, 8125: 8000, 9875: 10200, 10250: 10200, 3000: 3000, 2600: 2500})
 
     tb._n0_hz = 1.0 / tb.ch_rate                     # noise 1 per bin
-    t = 0.0
-    tb._measure_edge(t, psd(8000))
-    held = []
-    for _ in range(100):                             # treble gone for 10 s: lets go 0.2 kHz a second
+    t, seen = 0.0, []
+    for top in [3000] * 5 + [7500] * 10 + [5000] * 30:   # settling: the widest in the first 3 s
+        tb._measure_edge(t, psd(top))
+        seen.append((round(t, 1), tb.occupied_khz, tb.station_set))
         t += 0.1
-        tb._measure_edge(t, psd(5000))
-        held.append(tb.occupied_khz)
-    is_("held from loud moments: after 1 s, 10 s (kHz)", (round(float(held[9]), 2), round(float(held[-1]), 2)), (7.8, 6.0))
-    tb._measure_edge(t + 0.1, psd(8000))
-    is_("treble back: at once (kHz)", tb.occupied_khz, 8.0)
+    is_("while settling it follows the widest (kHz)", (seen[0][1], seen[6][1]), (3.0, 7.5))
+    is_("set after 3 s, at 7.5 kHz", (seen[29][1:], seen[31][1:]), ((7.5, False), (7.5, True)))
+    is_("then narrower program doesn't narrow it", seen[-1][1], 7.5)
+    for _ in range(5):                               # wider program, five readings: no
+        tb._measure_edge(t, psd(9000))
+        t += 0.1
+    is_("5 readings wider: still 7.5 kHz", tb.occupied_khz, 7.5)
+    tb._measure_edge(t, np.full(tb.CH_N, 1000.0))     # a crash, even then: not a reading
+    is_("a crash: still 7.5 kHz", tb.occupied_khz, 7.5)
+    tb._measure_edge(t + 0.1, psd(9000))
+    is_("the 6th within 3 s: 9 kHz", tb.occupied_khz, 9.0)
+    t += 10.0
+    for _ in range(5):                               # five wider readings, then
+        tb._measure_edge(t, psd(10200))
+        t += 1.0                                     # spread past 3 s: no
+    is_("wider readings spread over 5 s: still 9 kHz", tb.occupied_khz, 9.0)
+    tb.set_freq(1090e3)
+    is_("a new station: measured afresh", (tb.occupied_khz, tb.station_set), (None, False))
 
-    for ceiling, cnr, want in ((10200, 40, 6250), (5000, 40, 5000), (10200, 15.5, table(15.5))):
+    for ceiling, cnr, want in ((10200, 40, 6000), (5000, 40, 5000), (10200, 15.5, table(15.5))):
         tb = receiver(ceiling)
-        tb._measure_edge = lambda now, P: None       # the width held at 6 kHz, as if measured
-        tb.occupied_khz = 6.0
+        tb._measure_edge = lambda now, P: None       # a 6 kHz station, as if measured
+        tb.station_hz, tb.station_set = 6000.0, True
         check(f"6 kHz station, {ceiling / 1e3:g} kHz chosen, C/N {cnr:g} dB", settle(tb, cnr), want, False)
-
 
 if __name__ == '__main__':
     sys.exit(main())

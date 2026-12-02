@@ -60,9 +60,11 @@ It also shows how many data groups arrive each second and how many are lost.
 - **Filter width.** Choose 2.5 kHz (to dig a weak station out of a crowded band), 5 kHz (what
   most AM radios do), 8 kHz (AMAX-class wideband) or 10.2 kHz (everything a US station may
   send). With AUTO on, it narrows by itself on weak stations or when the stations next door get
-  loud, and on a clear signal it opens only as wide as the station itself transmits, which it
-  measures from the signal: one station may send 5 kHz, another the full 10.2. With AUTO off it
-  stays where you put it. The Filter keys step through them and then
+  loud, and on a clear signal it opens only as wide as the station itself transmits. It
+  measures that in the first few seconds after you tune in and settles on the nearest of the
+  widths stations use (5, 5.5, 6 kHz and so on, up to 10.2), then stays there: a 5 kHz station
+  gets a 5 kHz filter, not 10.2 kHz of filter and the hiss that comes with it. With AUTO off
+  it stays where you put it. The Filter keys step through them and then
   open it to 12 kHz (WIDE). Whenever it's open wide enough to pass the 10 kHz whistle from
   neighbouring stations, that whistle is notched out.
 - **NRSC-1 de-emphasis**, to undo the treble boost many US AM stations transmit.

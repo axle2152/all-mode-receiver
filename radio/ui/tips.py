@@ -75,8 +75,9 @@ TIPS = dict(
            "and whistles, so the receiver narrows its filter.",
     am_bw="Width of the AM filter: the width chosen in Settings, narrower on weak stations or with "
           "loud neighbours when AUTO is on, 12 kHz with the Wide key. The faint mark is how wide the "
-          "station itself sends, measured from its sidebands (from about 25 dB of signal quality); "
-          "AUTO opens no wider than that.",
+          "station itself sends: measured from its sidebands in the first seconds after tuning "
+          "(from about 25 dB of signal quality), set to the nearest width stations use (5, 5.5, 6 "
+          "... 10.2 kHz) and then held. AUTO opens no wider than that.",
     am_pilot="Strength of the stereo pilot tone that tells the receiver a station is in AM stereo: "
              "25 Hz for C-QUAM, 15 Hz for Kahn ISB.",
     am_ib="Impulse blanker: spikes per minute it patched (envelope spikes beyond +300%, which no legal "
