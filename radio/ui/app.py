@@ -1,7 +1,6 @@
 """
 radio/ui/app.py - The tuner and monitor window itself (TunerApp) and main().
 """
-import argparse
 import gc
 import json
 import math
@@ -19,6 +18,7 @@ from PIL import Image, ImageDraw, ImageTk
 from .advanced import AdvancedWindow
 from .art import _rrect, brushed_plate, num_chars
 from .backend import AMReceiver, FMStereoReceiver, HFReceiver, NFMReceiver, _AM_ERR
+from .cli import build_parser
 from .constants import (
     AM_MAX, AM_MIN, AM_MOD_MAX_ADJ_DB, AM_MOD_MIN_CNR_DB, AM_WIDTHS, BADGE_DEFAULT, BANDS,
     DELCO_SETTINGS, DIRECT_WAIT_S, ENTRY_WAIT_S, FM_DEVICE_ARGS, FM_MAX, FM_MIN, GLOW_DEFAULT,
@@ -2627,20 +2627,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 # ---------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description='Stereo tuner and monitor for the SDR receiver')
-    ap.add_argument('--freq', type=float, default=None, help='frequency in Hz (default: last station played)')
-    ap.add_argument('--scale', type=float, default=None,
-                    help='panel size, 1.0 = 1480 px wide (default: Settings > Panel > Size, which fits the screen)')
-    ap.add_argument('--gain', type=float, default=None, help='manual gain, or AGC starting point (dB)')
-    ap.add_argument('--no-agc', action='store_true', help='start in manual gain')
-    ap.add_argument('--lmr-gain', type=float, default=1.0)
-    ap.add_argument('--log', default=None, help='CSV of receiver metrics')
-    ap.add_argument('--record-iq', default=None, help='raw IQ recording, int8 at 2.4 Msps')
-    ap.add_argument('--am-source', default='direct_q', choices=('direct_q', 'native', 'upconverter'))
-    ap.add_argument('--upconverter-hz', type=float, default=125e6)
-    ap.add_argument('--audio-device', default='',
-                    help='sound output for GNU Radio, e.g. pulse or plughw:0,0 on Linux (default: system default)')
-    a = ap.parse_args()
+    a = build_parser().parse_args()
 
     root = tk.Tk()
     TunerApp(root, scale=a.scale, freq=a.freq, rf_gain=a.gain,

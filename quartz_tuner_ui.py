@@ -147,7 +147,11 @@ face keeps its own copy, changed from the Settings window. Colours chosen there
 are saved per element ("colors"); delete an entry to go back to its default.
 """
 
-from radio.ui.app import main
+import sys
 
 if __name__ == '__main__':
+    if {'-h', '--help'} & set(sys.argv[1:]):     # answer at once, before GNU Radio loads
+        from radio.ui.cli import build_parser
+        build_parser().parse_args()
+    from radio.ui.app import main
     main()

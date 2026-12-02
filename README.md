@@ -208,7 +208,9 @@ then, from this folder,
 
 (`python3 quartz_tuner_ui.py` does the same thing.)
 
-Some useful options; `--help` lists them all:
+Some useful options; `./quartz_tuner_ui.py --help` lists them all, with the bench tools that
+come with it (checking a receiver without the window, recording AM for a bug report) and the
+tests:
 
 | Option | What it does |
 |---|---|
@@ -217,7 +219,7 @@ Some useful options; `--help` lists them all:
 | `--audio-device pulse` | Which sound output to use. On Linux, `pulse` or an ALSA name such as `plughw:0,0`. Leave it off for the system default. |
 | `--am-source native` | How the dongle reaches AM: `direct_q` (default), `native` (V4) or `upconverter` (with `--upconverter-hz`) |
 | `--log drive.csv` | FM: write the receiver's measurements to a spreadsheet file |
-| `--record-iq drive.cs8` | FM: record the raw radio signal (about 4.8 MB a second) |
+| `--record-iq drive.cs8` | FM: record the raw radio signal (about 4.8 MB a second). For AM and shortwave, `blanker_check.py --freq 1650e3 --secs 20` records instead. |
 
 Keyboard: Left and Right tune, Shift+Left and Shift+Right seek, 0 to 9 recall presets, M stores
 one, F and A pick FM and medium wave, O is mono, W steps to the next filter, P is power, and D or
