@@ -731,6 +731,12 @@ def child(appdir, band, fonts, secs):
             press(ka)
             if (first, app._menu_items()[0][2], app._menu_items()[-1][0]) != ('HAM160', 'HAM10', 'MORE>'):
                 hf.append(f'Amateur key and again: pages start {first}, {app._menu_items()[0][2]}')
+            for m in ('AM', 'SAM_U'):                 # the Mode row starts with the mode in use
+                pick_mode(m)
+                info = app._menu_state()['rows'][1]
+                if not info.startswith(f'NOW {BP.MODE_TEXT[m]} '):
+                    hf.append(f'the Mode row in {m}: {info!r}')
+            pick_mode('AM')
             press(kb['MW' if band == 'AM' else 'FM'])
             problems.extend(hf)
             real_print('INFO SSB, CW, sync AM and Width:', 'ok' if not hf else '; '.join(hf))

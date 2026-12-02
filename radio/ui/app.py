@@ -66,8 +66,8 @@ GROUP_INFO = {'broadcast': 'long wave, medium wave (AM) and FM',
               'shortwave': 'the broadcast bands, 120 m to 11 m, in AM',
               'amateur': '160 m to 23 cm, each part in its usual mode',
               'public': 'air (AM), marine, NOAA weather, police and fire',
-              'personal': 'CB (AM), FRS/GMRS and MURS',
-              'mode': 'SAM: synchronous AM, one sideband   NFM N: 2.5 kHz'}
+              'personal': 'CB (AM), FRS/GMRS and MURS'}
+MODE_GLOSSARY = ('SAM: sync AM, one sideband', 'NFM N: 2.5 kHz')   # after the mode in use, on the Mode row
 TUNER_BANDS = (('FM', 'FM'), ('AM', 'MW'), ('LW', 'LW'), ('SW', None))   # the tuner's band keys
 
 
@@ -1988,8 +1988,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         tone), or the group shown, or the modes."""
         g, b, out = self.menu_group, self._plan(), self._out_freq()
         title = dict(MENU_GROUPS)[g].upper()
-        if g == 'mode':
-            return f'MODE   {GROUP_INFO["mode"]}'
+        if g == 'mode':                 # the mode in use first: the glossary alone read as a status
+            return self._fit_row([f'NOW {BP.MODE_TEXT[self.mode]}', *MODE_GLOSSARY])
         off = self._offset_here() if self.band == 'NFM' else 0
         if off:
             tone = self._known_tone()
