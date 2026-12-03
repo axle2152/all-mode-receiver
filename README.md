@@ -65,8 +65,10 @@ It also shows how many data groups arrive each second and how many are lost.
   widths stations use (5, 5.5, 6 kHz and so on, up to 10.2), then stays there: a 5 kHz station
   gets a 5 kHz filter, not 10.2 kHz of filter and the hiss that comes with it. With AUTO off
   it stays where you put it. The Filter keys step through them and then
-  open it to 12 kHz (WIDE). Whenever it's open wide enough to pass the 10 kHz whistle from
-  neighbouring stations, that whistle is notched out.
+  open it to 12 kHz (WIDE). When there's a station 10 kHz away, the radio finds its carrier and
+  notches out the whistle it makes, at that whistle's exact pitch, with a notch only about 60 Hz
+  wide, while the filter is open wide enough to let the whistle through. With no neighbour there's
+  no notch, and the station's own top end (cymbals, brass) isn't mistaken for one.
 - **Synchronous detection.** At night, where a station's ground wave and sky wave meet (the
   "mush zone"), or when a distant station fades, the carrier can fade on its own while the
   rest of the signal doesn't. An ordinary AM radio then distorts and its volume swells. Locked

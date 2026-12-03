@@ -72,6 +72,23 @@ the blanker row), and clicking Noise reduction switched static cut on.
 
 ## Smaller items, any time
 
+- [x] AM neighbours found by their carriers, and a narrow notch at each one's whistle (December
+  2026). On the owner's 10.2 kHz signal bright music (brass, bells) pulled the filter in: the
+  neighbour reading was the loudest spectrum bin within 300 Hz of 10 kHz, and the station's own
+  treble put it within 2.5 dB of the -35 dB that narrows the filter to 7 kHz. And the whistle
+  notch was a fixed 10 kHz notch, 150 Hz wide, in whenever the filter was open past 9.5 kHz,
+  neighbour or not, which took a whistle 12 Hz off frequency only about 16 dB down. Now a
+  neighbour is its carrier: a line within 60 Hz of 10 kHz standing 10 dB over the spectrum
+  60 to 400 Hz around it, seen in half the snapshots of 2 s (until under a fifth). Each one's
+  whistle is notched at its measured pitch (about 60 Hz wide, the same CPU as before), only
+  while there is one and the filter passes it; the Neighbours meter in Advanced says 'none'
+  without. Simulated on the owner's program at 51 dB C/N: no neighbour ever seen; a carrier 17 Hz
+  off at -30 dB always, to 0.2 Hz. tests/test_am_width.py (stand-in: bright treble isn't a
+  neighbour, a line for 0.4 s isn't yet, for 2 s is, at its pitch and level; the notch's shape;
+  two neighbours, two notches; none when the filter is narrow or the neighbour goes) and
+  tests/test_gnuradio.py (real GNU Radio: a 10.2 kHz station alone, no neighbour and no notch;
+  a carrier at +10012 Hz, -40 dB, found at 10012.2 Hz and -41.1 dB, its whistle 49 dB down).
+
 - [ ] The Settings window: it has grown busy. Group and streamline it so the everyday settings
   are easy to find and the rarely touched ones are out of the way (owner, December 2026).
 

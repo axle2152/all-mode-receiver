@@ -71,8 +71,23 @@ class AMReceiver(Receiver):
     AM_WIDTHS        = (2500.0, 5000.0, 8000.0, 10200.0)   # the widths the tuner offers
     AM_NARROW_HZ     = 4000.0       # set_if_mode('narrow'), from older settings
     AM_XWIDE_HZ      = 12000.0      # the Wide key: generous; no US station should send more
-    NOTCH_HZ, NOTCH_R = 10000.0, 0.99   # the 10 kHz whistle of adjacent carriers, notched out...
-    NOTCH_FROM_HZ    = 9500.0       # ...whenever the filter is open far enough to pass it
+    # neighbours: a station 10 kHz away shows as its carrier, a steady line within ADJ_SEARCH_HZ of
+    # +/-10 kHz standing ADJ_LINE_DB over the spectrum ADJ_AROUND_HZ around it. Program energy there
+    # (cymbals, brass, bells on a 10.2 kHz station) is broad and comes and goes, so it doesn't count:
+    # the first reading (the loudest bin within 300 Hz) took bright music for a neighbour and narrowed
+    # the filter. In simulation on processed program at 51 dB C/N: no neighbour, never seen; a
+    # carrier 17 Hz off at -30 dB, always, its pitch to 0.2 Hz
+    ADJ_SEARCH_HZ    = 60.0         # transmitters hold 20 Hz, and the coarse correction puts ours on 0
+    ADJ_AROUND_HZ    = (60.0, 400.0)
+    ADJ_LINE_DB      = 10.0
+    ADJ_WIN_S        = 2.0          # a neighbour counts once seen in ADJ_ON of the snapshots of the
+    ADJ_ON, ADJ_OFF  = 0.5, 0.2     # last ADJ_WIN_S, and stops counting when that falls under ADJ_OFF
+    NOTCH_R          = 0.996        # each neighbour's whistle notched at its own measured pitch, about
+                                    # 60 Hz wide (-3 dB) at 48 kHz (a fixed 10 kHz notch had to be 150 Hz
+                                    # wide and still took a whistle 20 Hz off only 12 dB down); a
+                                    # two-pole notch costs the same at any width
+    NOTCH_FROM_HZ    = 9500.0       # ...only while the filter is open far enough to pass the whistle
+    NOTCH_MOVE_HZ    = 2.0          # re-tuned when the whistle moves this far
     AM_MIN_HZ        = 2500.0
     # carrier-to-noise (dB in 10 kHz) -> bandwidth, interpolated. Every C/N threshold here was
     # 4.5 dB higher until the noise floor was corrected (NOISE_PCT below): same behaviour, the
@@ -346,7 +361,7 @@ class AMReceiver(Receiver):
             lp = filter.fir_filter_fff(1, self._lp_taps(self.bw))
             vol = blocks.multiply_const_ff(0.5 * self.AM_AUDIO_GAIN)
             nrsc = filter.iir_filter_ffd([1.0, 0.0], [1.0, 0.0], False)   # NRSC de-emphasis, off until set
-            notch = filter.iir_filter_ffd([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], False)   # 10 kHz notch, past 9.5 kHz
+            notch = filter.iir_filter_ffd([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], False)   # neighbours' whistles
             setattr(self, f"alp_{ch}", lp)
             setattr(self, f"nrsc_{ch}", nrsc)
             setattr(self, f"notch_{ch}", notch)
@@ -413,7 +428,9 @@ class AMReceiver(Receiver):
         self.if_khz = self.bw / 1e3
         self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = 0.0
         self.spec_snr_db, self.if_snr_db, self.occupied_khz = None, None, None
-        self.adj_db = -60.0
+        self.adj_db, self.adj_sides = -60.0, {}         # neighbours: {-1 or +1: (whistle Hz, dB)}
+        self._adj_hist = {-1: [], 1: []}
+        self.notch_hz = ()                              # the whistles notched out
         self.carrier_hz = 0.0
         self.channel_dbfs, self.composite_dbfs, self.clip_pct = -100.0, -100.0, 0.0
         self.pilot_level, self.pilot_ratio_db = 0.0, -99.0
@@ -454,10 +471,13 @@ class AMReceiver(Receiver):
                             for lo in np.arange(500.0, self.AM_WIDE_HZ + 500.0, self.EDGE_STEP_HZ)]
         self._edge_beyond = np.where((fpos >= self.EDGE_BEYOND_HZ[0]) & (fpos < self.EDGE_BEYOND_HZ[1]))[0]
         self._edge_reset()
+        self._adj_search = {s: np.where(np.abs(fr - s * 1e4) < self.ADJ_SEARCH_HZ)[0] for s in (-1, 1)}
+        self._adj_around = {s: np.where((np.abs(fr - s * 1e4) >= self.ADJ_AROUND_HZ[0])
+                                        & (np.abs(fr - s * 1e4) < self.ADJ_AROUND_HZ[1]))[0] for s in (-1, 1)}
         self._wbw = np.hanning(self.WB_N)
         self._wbw_wp = float(np.sum(self._wbw ** 2))
         self._pct_mean = -math.log(1.0 - self.NOISE_PCT / 100.0)   # noise: percentile / mean
-        self._set_notch(self.bw >= self.NOTCH_FROM_HZ)
+        self._update_notch()
         self._apply_gain()
         self.set_blankers(impulse=True, noise='off')     # as the window starts them
         self._attach_addons()                    # any installed add-ons (radio/addons.py)
@@ -511,24 +531,66 @@ class AMReceiver(Receiver):
         self.if_filter.set_taps(taps)
         self.alp_l.set_taps(taps)
         self.alp_r.set_taps(taps)
-        self._set_notch(hz >= self.NOTCH_FROM_HZ)
+        self._update_notch()
 
-    def _set_notch(self, on):
-        """The 10 kHz notch, in only while the filter is open far enough to pass the whistle."""
-        if on == self.notch_on:
-            return
-        self.notch_on = on
-        if on:
-            w0 = 2 * math.pi * self.NOTCH_HZ / self.audio_rate
+    def _notch_taps(self, freqs):
+        """A narrow notch at each whistle (Hz), in cascade, unity at low frequencies."""
+        b, a = np.array([1.0]), np.array([1.0])
+        for f in freqs:
+            w0 = 2 * math.pi * f / self.audio_rate
             r = self.NOTCH_R
-            b = [1.0, -2 * math.cos(w0), 1.0]
-            a = [1.0, -2 * r * math.cos(w0), r * r]
-            g = (1 + a[1] + a[2]) / (b[0] + b[1] + b[2])        # unity at low frequencies
-            b = [v * g for v in b]
-        else:
-            b, a = [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]
+            bi = np.array([1.0, -2 * math.cos(w0), 1.0])
+            ai = np.array([1.0, -2 * r * math.cos(w0), r * r])
+            b, a = np.convolve(b, bi * ai.sum() / bi.sum()), np.convolve(a, ai)
+        if len(b) < 3:
+            b, a = np.array([1.0, 0.0, 0.0]), np.array([1.0, 0.0, 0.0])
+        return [float(v) for v in b], [float(v) for v in a]
+
+    def _update_notch(self):
+        """Notch each neighbour's whistle, at its measured pitch, while the filter is open far
+        enough to pass it; nothing when there's no neighbour."""
+        want = []
+        if self.bw >= self.NOTCH_FROM_HZ:
+            for f in sorted(abs(hz) for hz, _ in self.adj_sides.values()):
+                if want and f - want[-1] < 5.0:          # two whistles at one pitch: one notch
+                    want[-1] = (want[-1] + f) / 2
+                else:
+                    want.append(f)
+        same = len(want) == len(self.notch_hz) and all(
+            abs(x - y) < self.NOTCH_MOVE_HZ for x, y in zip(want, self.notch_hz))
+        if same:
+            return
+        self.notch_hz, self.notch_on = tuple(want), bool(want)
+        b, a = self._notch_taps(want)
         for ch in ("l", "r"):
             getattr(self, f"notch_{ch}").set_taps(b, a)
+
+    def _neighbours(self, now, P, own):
+        """The stations 10 kHz either side, by their carriers (see ADJ_LINE_DB): adj_sides,
+        {-1 or +1: (whistle Hz, dB re our carrier)}, and adj_db, the stronger (-60 with none)."""
+        fr, found = self._fr, {}
+        for s in (-1, 1):
+            m = self._adj_search[s]
+            k = int(m[np.argmax(P[m])])
+            floor = float(np.median(P[self._adj_around[s]]))
+            seen = bool(P[k] >= floor * 10 ** (self.ADJ_LINE_DB / 10)) and 0 < k < len(P) - 1
+            hz = db = 0.0
+            if seen:
+                a, b, c = np.log(P[k - 1] + 1e-30), np.log(P[k] + 1e-30), np.log(P[k + 1] + 1e-30)
+                d = 0.5 * (a - c) / (a - 2 * b + c) if (a - 2 * b + c) != 0 else 0.0
+                hz = fr[k] + d * (fr[1] - fr[0]) - self.carrier_hz     # re our carrier: the whistle
+                db = 10 * math.log10(max(P[k] - floor, 1e-30) / max(own, 1e-30))
+            hist = [h for h in self._adj_hist[s] if now - h[0] < self.ADJ_WIN_S] + [(now, seen, hz, db)]
+            self._adj_hist[s] = hist
+            frac = sum(h[1] for h in hist) / len(hist)
+            span = hist[-1][0] - hist[0][0]
+            if (frac >= self.ADJ_ON and span >= self.ADJ_WIN_S / 2) or (s in self.adj_sides and frac >= self.ADJ_OFF):
+                hits = [h for h in hist if h[1]]
+                if hits:
+                    found[s] = (float(np.median([h[2] for h in hits])), float(np.median([h[3] for h in hits])))
+        self.adj_sides = found
+        self.adj_db = max(db for _, db in found.values()) if found else -60.0
+        self._update_notch()
 
     def _normal_bw(self):
         """Where the filter sits with the Wide key off."""
@@ -547,6 +609,8 @@ class AMReceiver(Receiver):
             self.rot.set_phase_inc(0.0)
             self._psd, self._cnr_slow = None, None
             self._edge_reset()
+            self._adj_hist, self.adj_sides, self.adj_db = {-1: [], 1: []}, {}, -60.0
+            self._update_notch()
             self._tune_cnr = []
             self._pil_hits, self.pilot_on, self.stereo_indicator = 0, False, False
             self.blend_k.set_k(0.0)
@@ -575,7 +639,7 @@ class AMReceiver(Receiver):
 
     def set_wide(self, on):
         """Wide key: the filter fixed at 12 kHz, past anything a US station should send,
-        with the 10 kHz notch for adjacent-channel carriers. Off: back to the chosen width
+        a neighbour's whistle notched when there is one. Off: back to the chosen width
         (auto narrows from there on noise and neighbours; fixed stays there)."""
         with self._lock:
             self.wide = bool(on)
@@ -744,7 +808,9 @@ class AMReceiver(Receiver):
     def readout(self):
         """ADV text for AM."""
         st = 'STEREO' if self.stereo_indicator else ('pilot, blended to mono' if self.pilot_on else 'mono')
-        bw = f'{self.bw / 1e3:4.1f} kHz' + (' + 10 kHz notch' if self.notch_on else '')
+        bw = f'{self.bw / 1e3:4.1f} kHz' + (' + notch' if self.notch_on else '')
+        adj = ', '.join(f"{'+' if sd > 0 else '-'}10 kHz {db:+.0f} dB (whistle {abs(hz):.0f} Hz)"
+                        for sd, (hz, db) in sorted(self.adj_sides.items())) or 'none'
         mode = 'Wide key' if self.wide else self.if_mode
         occ = (f'{self.occupied_khz:4.1f} kHz' + ('' if self.station_set else ' (settling)')
                if self.occupied_khz else '  --    ')
@@ -755,7 +821,7 @@ class AMReceiver(Receiver):
                'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
         return (f"C/N      {self.cnr_db:5.1f} dB in 10 kHz   carrier {self.channel_dbfs:6.1f} dBFS"
                 f"{'  (PLL locked)' if self.locked else ''}\n"
-                f"IF       {bw:23s} {mode:8s}  station {occ}  adjacent carriers {self.adj_db:+6.1f} dB"
+                f"IF       {bw:23s} {mode:8s}  station {occ}  neighbours {adj}"
                 f"   carrier offset {self.carrier_hz:+6.1f} Hz\n"
                 f"Stereo   {'Kahn ISB' if self.stereo_system == 'kahn' else 'C-QUAM'} {st}   "
                 f"pilot {self.pilot_hz} Hz {100 * self.pilot_level:4.1f}% "
@@ -915,11 +981,8 @@ class AMReceiver(Receiver):
             if now >= self._blank_until and abs(off) > 0.5:  # steer the coarse correction
                 self._rot_hz += 0.5 * off
                 self.rot.set_phase_inc(-2 * math.pi * self._rot_hz / self.ch_rate)
-            adj = []
-            for side in (-10e3, 10e3):
-                m = np.where(np.abs(fr - side) < 300)[0]
-                adj.append(float(np.max(P[m])))
-            self.adj_db = 10 * math.log10(max(max(adj), 1e-30) / max(own, 1e-30))
+            if now >= self._blank_until:
+                self._neighbours(now, P, own)
             if self._n0_hz and now >= self._blank_until:
                 self._measure_edge(now, P)
             self.locked = bool(self.pll.lock_detector()) if hasattr(self.pll, 'lock_detector') else True

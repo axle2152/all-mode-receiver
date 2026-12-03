@@ -1866,8 +1866,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         return list(BP.FILTERS[m]), self.hf_widths[m]
 
     def _filter_step(self, direction, wrap=False):
-        """Filter narrower (-1) or wider (+1): AM 2.5, 5, 8, 10.2 kHz, then Wide (12 kHz, with the
-        10 kHz notch); FM narrow, auto, wide; narrow FM 2.5 or 5 kHz; SSB, CW and sync AM their
+        """Filter narrower (-1) or wider (+1): AM 2.5, 5, 8, 10.2 kHz, then Wide (12 kHz; a
+        neighbour's whistle notched); FM narrow, auto, wide; narrow FM 2.5 or 5 kHz; SSB, CW and sync AM their
         own (BP.FILTERS). W on the keyboard steps round."""
         if not self.power_on:
             return

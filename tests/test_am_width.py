@@ -6,8 +6,9 @@ test_am_width.py - does the AM filter go where the settings say?
 
 Settings > AM width offers 2.5, 5, 8 and 10.2 kHz with an AUTO switch; the Wide key is
 12 kHz. With AUTO on, the filter narrows by itself as the carrier-to-noise (C/N) drops, never
-wider than the chosen width; with AUTO off it stays at the chosen width. The 10 kHz notch is
-in whenever the filter is open past 9.5 kHz. AUTO also opens no wider than the station itself
+wider than the chosen width; with AUTO off it stays at the chosen width. A notch takes out
+the whistle of a station 10 kHz away, at its measured pitch, only when there is one (found by
+its carrier, not by the station's own treble) and the filter is open past 9.5 kHz. AUTO also opens no wider than the station itself
 sends, measured from its sidebands after tuning and snapped to the widths stations use. Runs the AM receiver against the GNU Radio stand-in on a
 pretend clock, with the C/N set by the test (and, for the station's width, the spectrum).
 """
@@ -67,37 +68,38 @@ def main():
     print("AUTO on: the chosen width is the ceiling")
     check("8 kHz, strong station (C/N 40 dB)", settle(receiver(8000), 40), 8000, False)
     check("8 kHz, weak station (C/N 15.5 dB)", settle(receiver(8000), 15.5), table(15.5), False)
-    check("10.2 kHz, strong station", settle(receiver(10200), 40), 10200, True)
+    check("10.2 kHz, strong station", settle(receiver(10200), 40), 10200, False)
     check("10.2 kHz, C/N 23.5 dB", settle(receiver(10200), 23.5), table(23.5), False)
     check("5 kHz, strong station", settle(receiver(5000), 40), 5000, False)
     check("2.5 kHz, strong station", settle(receiver(2500), 40), 2500, False)
 
     print("\nAUTO off: the filter stays at the chosen width")
-    check("10.2 kHz, weak station (C/N 10.5 dB)", settle(receiver(10200, auto=False), 10.5), 10200, True)
+    check("10.2 kHz, weak station (C/N 10.5 dB)", settle(receiver(10200, auto=False), 10.5), 10200, False)
     check("5 kHz, weak station", settle(receiver(5000, auto=False), 10.5), 5000, False)
     check("2.5 kHz, strong station", settle(receiver(2500, auto=False), 40), 2500, False)
 
-    print("\nThe Wide key: 12 kHz with the notch, whatever else is set")
+    print("\nThe Wide key: 12 kHz, whatever else is set (no neighbour here: no notch)")
     tb = settle(receiver(5000, auto=False, wide=True), 10.5)
-    check("Wide over 5 kHz fixed, weak station", tb, 12000, True, tol=0)
+    check("Wide over 5 kHz fixed, weak station", tb, 12000, False, tol=0)
     tb.set_auto_ceiling(8000)
     tb.set_if_mode('auto')
-    check("...width and AUTO changed while Wide is on", settle(tb, 10.5), 12000, True, tol=0)
+    check("...width and AUTO changed while Wide is on", settle(tb, 10.5), 12000, False, tol=0)
     tb.set_if_mode('fixed')
     tb.set_wide(False)
     check("...Wide off: back to 8 kHz fixed", settle(tb, 10.5), 8000, False, tol=0)
     tb = settle(receiver(10200, wide=True), 40)
     tb.set_wide(False)
-    check("Wide off with AUTO on, strong station: 10.2 kHz", settle(tb, 40), 10200, True)
+    check("Wide off with AUTO on, strong station: 10.2 kHz", settle(tb, 40), 10200, False)
 
     print("\nOlder settings files")
     tb = receiver(8000)
     tb.set_if_mode('wide')
-    check("BANDWIDTH WIDE from an old settings file", settle(tb, 10.5), R.AM_WIDE_HZ, True, tol=0)
+    check("BANDWIDTH WIDE from an old settings file", settle(tb, 10.5), R.AM_WIDE_HZ, False, tol=0)
     tb.set_if_mode('narrow')
     check("BANDWIDTH NARROW from an old settings file", settle(tb, 40), R.AM_NARROW_HZ, False, tol=0)
 
     station_width()
+    neighbours()
 
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0
@@ -175,6 +177,57 @@ def station_width():
         tb._measure_edge = lambda now, P: None       # a 6 kHz station, as if measured
         tb.station_hz, tb.station_set = 6000.0, True
         check(f"6 kHz station, {ceiling / 1e3:g} kHz chosen, C/N {cnr:g} dB", settle(tb, cnr), want, False)
+
+def neighbours():
+    """A station 10 kHz away, found by its carrier: a steady line standing 10 dB over the
+    spectrum around it, seen in half the snapshots of 2 s. The station's own treble there (broad,
+    coming and going) is no neighbour. Its whistle notched at its own pitch, narrowly."""
+    print("\nNeighbours 10 kHz away, and the notch")
+    tb = receiver(10200)
+    fr = tb._fr
+
+    def psd(lines=(), treble=False):                 # noise 1 per bin, a carrier 1e6 at 0 Hz
+        P = np.ones(tb.CH_N)
+        P[np.argmin(np.abs(fr))] = 1e6
+        if treble:                                   # the station's own program out to 10.2 kHz
+            P[np.abs(fr) < 10200] += 30.0 * (1 + np.random.default_rng(1).random(int(np.sum(np.abs(fr) < 10200))))
+        for f, lvl in lines:
+            P[np.argmin(np.abs(fr - f))] += lvl
+        return P
+    t = [0.0]
+
+    def feed(P, secs):
+        for _ in range(int(secs / 0.085)):
+            tb._neighbours(t[0], P, 1e6)
+            t[0] += 0.085
+    tb.bw = 10200.0
+    feed(psd(treble=True), 3.0)
+    is_("bright program out to 10.2 kHz: no neighbour, no notch",
+        (tb.adj_sides, tb.notch_on, tb.adj_db), ({}, False, -60.0))
+    feed(psd([(10012.0, 1e3)], treble=True), 0.4)
+    is_("a carrier at +10012 Hz, for 0.4 s: not yet", tb.adj_sides, {})
+    feed(psd([(10012.0, 1e3)], treble=True), 2.0)
+    side = tb.adj_sides.get(1)
+    is_("...for 2 s: found, its whistle's pitch and level",
+        (side is not None and abs(side[0] - 10012) < 6, side and round(side[1])), (True, -30))
+    is_("...and notched there", (tb.notch_on, len(tb.notch_hz), tb.notch_hz and abs(tb.notch_hz[0] - 10012) < 6),
+        (True, 1, True))
+    b, a = tb._notch_taps(tb.notch_hz)
+    H = lambda f: abs(np.polyval(b[::-1], np.exp(-2j * np.pi * f / tb.audio_rate))
+                      / np.polyval(a[::-1], np.exp(-2j * np.pi * f / tb.audio_rate)))
+    w = tb.notch_hz[0]
+    is_("the notch: deep at the whistle, -3 dB by 30 Hz either side, flat by 1 kHz",
+        (bool(20 * np.log10(H(w)) < -40), bool(20 * np.log10(H(w + 30)) > -4.5),
+         bool(abs(20 * np.log10(H(w - 1000))) < 0.2), bool(abs(20 * np.log10(H(1000))) < 0.01)),
+        (True, True, True, True))
+    feed(psd([(10012.0, 1e3), (-9985.0, 1e4)]), 2.5)
+    is_("neighbours both sides: two notches", (sorted(tb.adj_sides), len(tb.notch_hz)), ([-1, 1], 2))
+    tb.bw = 8000.0
+    tb._update_notch()
+    is_("the filter narrowed to 8 kHz: no notch needed", tb.notch_on, False)
+    tb.bw = 10200.0
+    feed(psd(treble=True), 3.0)
+    is_("the neighbours gone: no notch", (tb.adj_sides, tb.notch_on), ({}, False))
 
 if __name__ == '__main__':
     sys.exit(main())

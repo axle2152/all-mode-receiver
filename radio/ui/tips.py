@@ -71,8 +71,10 @@ TIPS = dict(
        "it never narrows on loud music. The white tick is how wide the station really is.",
     mod="How hard the station is modulating. 75 kHz (the tick) is 100%, the legal limit in the US.",
     am_quality="Carrier-to-noise ratio of the AM station in a 10 kHz channel. Above 20 dB is clean.",
-    am_adj="How strong the neighbouring stations are next to this one. High readings mean splatter "
-           "and whistles, so the receiver narrows its filter.",
+    am_adj="How strong the stations 10 kHz either side are, measured by their carriers (the station's "
+           "own treble doesn't count). Each one's whistle is notched out at its own pitch while the "
+           "filter is open wide enough to hear it; a strong one also narrows the filter, against its "
+           "splatter. 'none': no carrier there.",
     amdet="How AM is detected. ENVELOPE: as every ordinary AM radio does. SYNC: locked to the carrier, "
           "so when the carrier fades on its own (the mush zone at night, selective fading) the sound "
           "doesn't distort or swell. AUTO: the envelope while the carrier is steady, synchronous from "
@@ -152,8 +154,8 @@ TIPS = dict(
        "shortwave, SSB and CW.",
     amwidth="How wide the AM filter opens when the Wide key is off. 2.5 kHz digs a weak station out "
             "of a crowded band; 5 kHz is what most AM radios do; 8 kHz is AMAX-class wideband; "
-            "10.2 kHz is everything a US station may send (NRSC-1), with the 10 kHz whistle from "
-            "neighbouring stations notched out. The Wide key opens it to 12 kHz.",
+            "10.2 kHz is everything a US station may send (NRSC-1), with the whistle of a station "
+            "10 kHz away notched out when there is one. The Wide key opens it to 12 kHz.",
     amauto="AUTO: the AM filter starts at its narrowest when the radio comes on and opens up as the "
            "signal allows, narrows by itself on noisy stations or when the stations next door are "
            "loud, and never opens wider than the width chosen here. Off: it stays at that width.",

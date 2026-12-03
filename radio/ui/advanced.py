@@ -438,7 +438,8 @@ class AdvancedWindow:
             q = tb.cnr_db
             self._meters.show('q', q / 40, f"{q:4.1f} dB")
             self._meters.show('lvl', (tb.channel_dbfs + 60) / 60, f"{tb.channel_dbfs:5.1f}")
-            self._meters.show('adj', (tb.adj_db + 40) / 50, f"{tb.adj_db:+4.0f} dB")
+            self._meters.show('adj', (tb.adj_db + 40) / 50 if tb.adj_sides else 0.0,
+                              f"{tb.adj_db:+4.0f} dB" if tb.adj_sides else 'none')
             bw, occ = tb.bw / 1e3, tb.occupied_khz       # the faint mark: how wide the station sends
             self._meters.show('bw', bw / 12, f"{bw:4.1f} kHz", ghost=occ / 12 if occ else None)
             self._meters.show('pil', tb.pilot_ratio_db / 30 if tb.pilot_on else 0,
