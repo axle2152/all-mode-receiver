@@ -1,7 +1,6 @@
 """
 radio/ui/app.py - The tuner and monitor window itself (TunerApp) and main().
 """
-import argparse
 import gc
 import json
 import math
@@ -19,9 +18,10 @@ from PIL import Image, ImageDraw, ImageTk
 from .advanced import AdvancedWindow
 from .art import _rrect, brushed_plate, num_chars
 from .backend import AMReceiver, FMStereoReceiver, HFReceiver, NFMReceiver, _AM_ERR
+from .cli import build_parser
 from .constants import (
-    AM_MAX, AM_MIN, AM_MOD_MIN_CNR_DB, AM_WIDTHS, BADGE_DEFAULT, BANDS, DELCO_SETTINGS,
-    DIRECT_WAIT_S, ENTRY_WAIT_S, FM_DEVICE_ARGS, FM_MAX, FM_MIN, GLOW_DEFAULT,
+    AM_MAX, AM_MIN, AM_MOD_MAX_ADJ_DB, AM_MOD_MIN_CNR_DB, AM_WIDTHS, BADGE_DEFAULT, BANDS,
+    DELCO_SETTINGS, DIRECT_WAIT_S, ENTRY_WAIT_S, FM_DEVICE_ARGS, FM_MAX, FM_MIN, GLOW_DEFAULT,
     HOLD_TO_SEARCH_S, LAG_MAX_S, LAG_SELF_S, LAG_SMOOTH_S, LAMP_TEST_S, MEMORY_WAIT_S,
     MILES_PER_US, MOD_MIN_CNR_DB, MON_SETTLE_S, MPX_STATS_S, N_CHANNELS, OUTPUT_DB_DEFAULT,
     OVER_LAMP_S, PILOT_COMP, POWER_SLEEP_S, RDS_CAL_STEREO_TOOL, RDS_COMP, RDS_CREST,
@@ -66,8 +66,8 @@ GROUP_INFO = {'broadcast': 'long wave, medium wave (AM) and FM',
               'shortwave': 'the broadcast bands, 120 m to 11 m, in AM',
               'amateur': '160 m to 23 cm, each part in its usual mode',
               'public': 'air (AM), marine, NOAA weather, police and fire',
-              'personal': 'CB (AM), FRS/GMRS and MURS',
-              'mode': 'SAM: synchronous AM, one sideband   NFM N: 2.5 kHz'}
+              'personal': 'CB (AM), FRS/GMRS and MURS'}
+MODE_GLOSSARY = ('SAM: sync AM, one sideband', 'NFM N: 2.5 kHz')   # after the mode in use, on the Mode row
 TUNER_BANDS = (('FM', 'FM'), ('AM', 'MW'), ('LW', 'LW'), ('SW', None))   # the tuner's band keys
 
 
@@ -156,6 +156,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self.am_nrsc    = bool(saved.get('am_nrsc', False))
         self.am_wide    = bool(saved.get('am_wide', False))
         self.am_stereo  = saved.get('am_stereo', 'auto')
+        self.am_detector = saved.get('am_detector', 'auto')
         self.am_ib      = saved.get('am_ib', True)
         self.am_nb      = saved.get('am_nb', 'off')
         self.am_normal_hz = saved.get('am_normal_hz', 8000)
@@ -340,6 +341,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             out['am_wide'] = raw['am_wide']
         if raw.get('am_stereo') in ('auto', 'cquam', 'kahn'):
             out['am_stereo'] = raw['am_stereo']
+        if raw.get('am_detector') in ('auto', 'envelope', 'sync'):
+            out['am_detector'] = raw['am_detector']
         if isinstance(raw.get('am_ib'), bool):
             out['am_ib'] = raw['am_ib']
         if raw.get('am_nb') in ('off', 'low', 'med', 'high'):
@@ -503,6 +506,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             'am_nrsc': bool(self.am_nrsc),
             'am_wide': bool(self.am_wide),
             'am_stereo': self.am_stereo,
+            'am_detector': self.am_detector,
             'am_ib': bool(self.am_ib),
             'am_nb': self.am_nb,
             'am_normal_hz': int(self.am_normal_hz),
@@ -679,6 +683,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             tb.set_nrsc_deemphasis(self.am_nrsc)
         if tb.has('am_stereo'):
             tb.set_stereo_system(self.am_stereo)
+        if tb.has('am_sync'):
+            tb.set_detector(self.am_detector)
         if tb.has('blankers'):
             tb.set_blankers(impulse=self.am_ib, noise=self.am_nb)
         self._mode_applied = None                      # a new receiver: send it all (a new one can
@@ -1860,8 +1866,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         return list(BP.FILTERS[m]), self.hf_widths[m]
 
     def _filter_step(self, direction, wrap=False):
-        """Filter narrower (-1) or wider (+1): AM 2.5, 5, 8, 10.2 kHz, then Wide (12 kHz, with the
-        10 kHz notch); FM narrow, auto, wide; narrow FM 2.5 or 5 kHz; SSB, CW and sync AM their
+        """Filter narrower (-1) or wider (+1): AM 2.5, 5, 8, 10.2 kHz, then Wide (12 kHz; a
+        neighbour's whistle notched); FM narrow, auto, wide; narrow FM 2.5 or 5 kHz; SSB, CW and sync AM their
         own (BP.FILTERS). W on the keyboard steps round."""
         if not self.power_on:
             return
@@ -1988,8 +1994,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         tone), or the group shown, or the modes."""
         g, b, out = self.menu_group, self._plan(), self._out_freq()
         title = dict(MENU_GROUPS)[g].upper()
-        if g == 'mode':
-            return f'MODE   {GROUP_INFO["mode"]}'
+        if g == 'mode':                 # the mode in use first: the glossary alone read as a status
+            return self._fit_row([f'NOW {BP.MODE_TEXT[self.mode]}', *MODE_GLOSSARY])
         off = self._offset_here() if self.band == 'NFM' else 0
         if off:
             tone = self._known_tone()
@@ -2314,8 +2320,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                 item['valid'] = tb.squelch_open and tb.cnr_db >= MOD_MIN_CNR_DB
                 item['full'] = tb.dev_khz          # 100% = 5 or 2.5 kHz
             else:                                  # AM, sync AM: locked, and clean enough to mean
-                item['valid'] = (bool(getattr(tb, 'locked', False)) and self.mode not in NO_MOD
-                                 and getattr(tb, 'cnr_db', 0.0) >= AM_MOD_MIN_CNR_DB)
+                item['valid'] = self._am_mod_gate(tb) is None
             pilot = None
             if fm and getattr(tb, 'pilot_level', 0.0) / 1.8 * 100 >= 1.0:
                 pilot = tb.pilot_level / 1.8 * 100 * PILOT_COMP
@@ -2360,6 +2365,18 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             self._mvfd_img = ImageTk.PhotoImage(self.mvfd.render(st))
             self.mcanvas.itemconfig(self.mvfd_item, image=self._mvfd_img)
         self._crt_step(last, live)
+
+    def _am_mod_gate(self, tb):
+        """AM and sync AM: why the modulation can't be measured now, or None if it can."""
+        if self.mode in NO_MOD:
+            return 'no carrier'
+        if not getattr(tb, 'locked', False):
+            return 'no carrier lock'
+        if getattr(tb, 'cnr_db', 0.0) < AM_MOD_MIN_CNR_DB:
+            return f'C/N under {AM_MOD_MIN_CNR_DB:g} dB'
+        if self.band == 'AM' and tb.adj_db >= AM_MOD_MAX_ADJ_DB:
+            return f'a carrier 10 kHz away at {tb.adj_db:+.0f} dB'
+        return None
 
     def _monitor_state(self, now, play, live, pilot):
         """now: for the power-on lamp test; play: the time the audio has reached."""
@@ -2616,20 +2633,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 # ---------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description='Stereo tuner and monitor for the SDR receiver')
-    ap.add_argument('--freq', type=float, default=None, help='frequency in Hz (default: last station played)')
-    ap.add_argument('--scale', type=float, default=None,
-                    help='panel size, 1.0 = 1480 px wide (default: Settings > Panel > Size, which fits the screen)')
-    ap.add_argument('--gain', type=float, default=None, help='manual gain, or AGC starting point (dB)')
-    ap.add_argument('--no-agc', action='store_true', help='start in manual gain')
-    ap.add_argument('--lmr-gain', type=float, default=1.0)
-    ap.add_argument('--log', default=None, help='CSV of receiver metrics')
-    ap.add_argument('--record-iq', default=None, help='raw IQ recording, int8 at 2.4 Msps')
-    ap.add_argument('--am-source', default='direct_q', choices=('direct_q', 'native', 'upconverter'))
-    ap.add_argument('--upconverter-hz', type=float, default=125e6)
-    ap.add_argument('--audio-device', default='',
-                    help='sound output for GNU Radio, e.g. pulse or plughw:0,0 on Linux (default: system default)')
-    a = ap.parse_args()
+    a = build_parser().parse_args()
 
     root = tk.Tk()
     TunerApp(root, scale=a.scale, freq=a.freq, rf_gain=a.gain,

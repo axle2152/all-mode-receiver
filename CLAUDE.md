@@ -8,18 +8,26 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
 ## Where things are
 
 - `quartz_tuner_ui.py`: the launcher people run (its docstring is the user's guide to the
-  keys). It only calls `radio.ui.app.main()`.
+  keys). It only calls `radio.ui.app.main()`, after answering `--help` from `radio/ui/cli.py`
+  (the options, the bench tools and the tests) without loading GNU Radio.
 - `radio/`: the package. `receiver.py` is the base every receiver derives from (dongle and
   sound-card openers, lost-dongle watchdog, tone controls, add-on hook, the tuner AGC narrow FM
   and HF share); `am.py`, `fm/`, `nfm.py` (narrowband FM: squelch, CTCSS, tone squelch) and
   `hf.py` (SSB, CW, synchronous AM, switched without a restart; its AGC in `agc.py`) are the
-  receivers (GNU Radio top blocks); `ui/bandplan.py` the bands, modes and filters behind the
+  receivers (GNU Radio top blocks); `sync.py` the AM receiver's synchronous detection (its level,
+  numpy, tested without GNU Radio, in a Python block); `blanker.py` the impulse and noise blankers AM and HF share
+  (a numpy core, tested without GNU Radio, in a Python block; the noise blanker predicts the
+  band, so test it on a band with strong stations, not one station in noise); `ui/bandplan.py` the bands, modes and filters behind the
   Bands & Modes unit (a dot-matrix menu display, `vfd.MenuVfd`, with soft keys); `meters.py` the read-only metering taps; `addons.py` finds installed add-ons;
   `ui/` is the window (`app.py` with the Settings and Advanced windows as mixins in
   `settings.py` and `advanced.py`; displays, widgets, artwork, fonts, theme, constants in
   their own modules).
 - `rx_check.py`: runs a receiver without the window and reports per-stage sample counts and a
   verdict. First thing to ask for when a receiver misbehaves on a machine you can't see.
+- `blanker_check.py`: records a few seconds of a noisy frequency from the dongle and reports the
+  stations, the pulses (height, length, spacing: power-line rhythm) and the crackle each blanker
+  setting leaves; `--replay blanker_check.cs8` runs a recording here. Ask for it when the
+  blankers don't help on the bench.
 - `tests/`: tests that need neither GNU Radio nor a dongle. `tests/standin/` is a stand-in
   for GNU Radio and osmosdr that the tests put first on the path; it pretends a dongle is
   sending samples, and with `STANDIN_TRACE=1` it logs every block, connection and call.
@@ -75,10 +83,13 @@ Run before every commit:
     python3 tests/test_display.py
     python3 tests/test_bandplan.py
     python3 tests/test_agc.py
+    python3 tests/test_blanker.py
     python3 tests/test_window.py          # needs a screen; headless Linux: xvfb-run -a ...
     python3 tests/test_gnuradio.py        # needs GNU Radio (apt install gnuradio gr-osmosdr)
     python3 tests/test_nfm.py             # needs GNU Radio; narrow FM on a pretend repeater
     python3 tests/test_hf.py              # needs GNU Radio; SSB, CW, sync AM on pretend signals
+    python3 tests/test_blanker_rx.py      # needs GNU Radio; the blankers in the AM and HF receivers
+    python3 tests/test_am_sync.py         # needs GNU Radio; AM synchronous detection in a mush zone
     python3 addons/crosby/test_crosby.py  # needs GNU Radio; after changing radio/fm/ or add-ons
     python3 addons/btsc/test_btsc.py      # needs GNU Radio and scipy; the same
 
@@ -90,21 +101,22 @@ The owner has no usable IQ recordings, so a refactor is proven with
 `tests/trace_receivers.py`: record a trace of the old code (check it out with
 `git worktree add`) and of the new, and `--compare` them. Identical means every block,
 setting and connection is unchanged (against code from before a receiver was added, it
-compares the sessions both have). For the window, compare screenshots of the old and new
+compares the sessions both have). A change that inserts blocks into a path: `--compare old new
+--lift <block kinds>` takes them out and compares the rest. For the window, compare screenshots of the old and new
 (both windows, AM and FM) pixel for pixel. Say what was compared in the commit message.
 
-## PMDS stays out of this repository
+## PMDS: a separate add-on
 
-- This repository is public. PMDS is the owner's own work, kept in a separate private
-  repository until the owner says otherwise. No PMDS code here, and nothing about how PMDS
-  works: not in code, comments, docs, tests, commit messages or pull requests. Refer to it
-  only as an optional add-on for the AM receiver.
+- PMDS is the owner's own work, in its own repository, public since November 2026
+  (github.com/axle2152/pmds). It stays a project of its own: no PMDS code here, and its design
+  is documented there; here it's an optional add-on for the AM receiver, described only as far
+  as the tuner needs.
 - The AM receiver uses the PMDS add-on if it's installed and stays a plain AM radio, silently,
   if it isn't. The add-on interface (`radio/addons.py`, `docs/ADDONS.md`) is generic and names
-  no add-on; the add-on lives in the private repository (`pmds_addon.py`, installed with
+  no add-on; the add-on lives in the PMDS repository (`pmds_addon.py`, installed with
   `pip install -e` of that folder) and registers itself through the `all_mode_receiver.addons`
-  entry point. The private repository keeps no copies of this one's tuner or receivers.
-- The private repository's `tests/test_addon.py` runs PMDS through this repository's real AM
+  entry point. The PMDS repository keeps no copies of this one's tuner or receivers.
+- The PMDS repository's `tests/test_addon.py` runs PMDS through this repository's real AM
   receiver in GNU Radio. Run it after changing `radio/am.py`, `radio/receiver.py`,
   `radio/addons.py` or the window's station display; keep the add-on interface stable.
 - Sample rates: AM, narrow FM and HF take 960 ksps from the dongle (the RTL-SDR silently
@@ -141,7 +153,7 @@ compares the sessions both have). For the window, compare screenshots of the old
 ## Testing in a cloud session
 
 The cloud container is Ubuntu 24.04. What worked:
-- Real GNU Radio for `tests/test_gnuradio.py` and the private repository's
+- Real GNU Radio for `tests/test_gnuradio.py` and the PMDS repository's
   `tests/test_addon.py`: `apt-get install -y --no-install-recommends gnuradio gr-osmosdr`
   (GNU Radio 3.10.9, system Python 3.12). `python3` may be another Python: run GNU Radio
   things with `/usr/bin/python3.12`. Python blocks in a hier block must stay referenced

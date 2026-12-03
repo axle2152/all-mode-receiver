@@ -18,8 +18,9 @@ Tuner (top unit)
     Bands           latching: shows or hides the Bands & Modes unit
     Monitor         latching: shows or hides the monitor unit
     Advanced        the Advanced window (diagnostics); down while it's open
-    Settings        reception, panel (nameplate, size, monitor) and display colours;
-                    down while it's open
+    Settings        reception (FM helpers, AM stereo, blankers, filters, squelch,
+                    gain, S-meter), panel (nameplate, size, monitor) and display
+                    colours; down while it's open
     Tuning down/up  tap: one channel (100 Hz on SSB and CW). Hold: search to the next
                     station. Either key stops a search that is running.
     0 to 9          presets 1 to 24, each band its own (3-9 recall at once; 1 or 2
@@ -146,7 +147,11 @@ face keeps its own copy, changed from the Settings window. Colours chosen there
 are saved per element ("colors"); delete an entry to go back to its default.
 """
 
-from radio.ui.app import main
+import sys
 
 if __name__ == '__main__':
+    if {'-h', '--help'} & set(sys.argv[1:]):     # answer at once, before GNU Radio loads
+        from radio.ui.cli import build_parser
+        build_parser().parse_args()
+    from radio.ui.app import main
     main()

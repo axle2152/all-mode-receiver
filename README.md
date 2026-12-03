@@ -60,9 +60,22 @@ It also shows how many data groups arrive each second and how many are lost.
 - **Filter width.** Choose 2.5 kHz (to dig a weak station out of a crowded band), 5 kHz (what
   most AM radios do), 8 kHz (AMAX-class wideband) or 10.2 kHz (everything a US station may
   send). With AUTO on, it narrows by itself on weak stations or when the stations next door get
-  loud; with AUTO off it stays where you put it. The Filter keys step through them and then
-  open it to 12 kHz (WIDE). Whenever it's open wide enough to pass the 10 kHz whistle from
-  neighbouring stations, that whistle is notched out.
+  loud, and on a clear signal it opens only as wide as the station itself transmits. It
+  measures that in the first few seconds after you tune in and settles on the nearest of the
+  widths stations use (5, 5.5, 6 kHz and so on, up to 10.2), then stays there: a 5 kHz station
+  gets a 5 kHz filter, not 10.2 kHz of filter and the hiss that comes with it. With AUTO off
+  it stays where you put it. The Filter keys step through them and then
+  open it to 12 kHz (WIDE). When there's a station 10 kHz away, the radio finds its carrier and
+  notches out the whistle it makes, at that whistle's exact pitch, with a notch only about 60 Hz
+  wide, while the filter is open wide enough to let the whistle through. With no neighbour there's
+  no notch, and the station's own top end (cymbals, brass) isn't mistaken for one.
+- **Synchronous detection.** At night, where a station's ground wave and sky wave meet (the
+  "mush zone"), or when a distant station fades, the carrier can fade on its own while the
+  rest of the signal doesn't. An ordinary AM radio then distorts and its volume swells. Locked
+  to the carrier instead, the radio plays on cleanly, and a fade only makes it a little quieter.
+  Settings > AM detector: AUTO switches to it when the signal starts fading and back once it's
+  steady; ENVELOPE is the ordinary way; SYNC keeps it on. AM stereo stations always play the
+  ordinary way, which their stereo is built for.
 - **NRSC-1 de-emphasis**, to undo the treble boost many US AM stations transmit.
 - **Station data from add-ons.** With an add-on installed that decodes station data on AM
   (see `docs/ADDONS.md`), the tuner shows it the way it shows RDS on FM: call letters, name,
@@ -106,6 +119,22 @@ so switching between them is instant.
   (no thump), holds between words, then recovers. An empty frequency plays its noise well
   below a station, not at full volume.
 
+### Noise blankers (AM, shortwave, SSB and CW)
+
+- **Impulse blanker**, on unless you turn it off: it catches static crashes and sparks far
+  louder than any station sends and patches them out before the radio's filters can stretch
+  them into loud cracks. In AM stereo it also mutes the stereo channel for a moment when the
+  station's carrier glitches, instead of letting it click.
+- **Noise blanker**, off until you need it (LOW, MED or HIGH in Settings): for the steady rattle
+  of car ignitions, electric fences, power lines and switching power supplies. It works across
+  the dongle's whole bandwidth, where pulses stand out most. It learns what the stations there
+  sound like from moment to moment, so it can pick out a pulse even when a powerful local
+  station is much louder than the pulse, and it patches over each pulse in a few millionths of
+  a second by carrying every station on through the gap. If it ever finds itself patching more
+  than 1% of the time, it backs off by itself, so it can't chew up the program.
+- The Advanced window shows how many crashes they caught a minute and how much of the time the
+  noise blanker is working.
+
 ### The tuner
 
 - FM, AM, LW and SW keys, as on a world-band tuner: SW goes back to the shortwave band you were
@@ -133,8 +162,9 @@ so switching between them is instant.
 - **Loudness** to ITU BS.1770 / EBU R128: momentary, short-term, integrated, loudness range and
   true peak, the same numbers broadcasters work to.
 - **Modulation:** FM peak deviation, measured on its own wideband path so the receiver's
-  filters can't hide or inflate it, and AM peak modulation. Both include the FCC's "peaks of
-  frequent recurrence", with a chart of how often each level is reached.
+  filters can't hide or inflate it, and AM peak modulation, measured across the whole channel
+  whatever filter you listen through. Both include the FCC's "peaks of frequent recurrence",
+  with a chart of how often each level is reached.
 - **FM broadcast checks:** stereo pilot and RDS injection, subcarriers (SCA), and the carrier's
   frequency error.
 - **Scopes:**
@@ -187,7 +217,9 @@ then, from this folder,
 
 (`python3 quartz_tuner_ui.py` does the same thing.)
 
-Some useful options; `--help` lists them all:
+Some useful options; `./quartz_tuner_ui.py --help` lists them all, with the bench tools that
+come with it (checking a receiver without the window, recording AM for a bug report) and the
+tests:
 
 | Option | What it does |
 |---|---|
@@ -196,7 +228,7 @@ Some useful options; `--help` lists them all:
 | `--audio-device pulse` | Which sound output to use. On Linux, `pulse` or an ALSA name such as `plughw:0,0`. Leave it off for the system default. |
 | `--am-source native` | How the dongle reaches AM: `direct_q` (default), `native` (V4) or `upconverter` (with `--upconverter-hz`) |
 | `--log drive.csv` | FM: write the receiver's measurements to a spreadsheet file |
-| `--record-iq drive.cs8` | FM: record the raw radio signal (about 4.8 MB a second) |
+| `--record-iq drive.cs8` | FM: record the raw radio signal (about 4.8 MB a second). For AM and shortwave, `blanker_check.py --freq 1650e3 --secs 20` records instead. |
 
 Keyboard: Left and Right tune, Shift+Left and Shift+Right seek, 0 to 9 recall presets, M stores
 one, F and A pick FM and medium wave, O is mono, W steps to the next filter, P is power, and D or
@@ -214,6 +246,7 @@ so `git pull` won't touch your presets.
 |---|---|
 | `quartz_tuner_ui.py` | The tuner and monitor window. This is the one you run. |
 | `rx_check.py` | Checks a receiver's signal chain without the window, and says in plain words which part stops |
+| `blanker_check.py` | Records a few seconds of a noisy frequency and says what the noise is and what each blanker setting does to it |
 | `radio/` | The radio itself (below) |
 | `tests/` | Checks that run without GNU Radio or a dongle (see below) |
 | `docs/ROADMAP.md` | Where the project is going, phase by phase |
@@ -268,6 +301,16 @@ reason in the terminal. To see what's going on without the window, close the tun
 
 It runs the receiver for 10 seconds with sound and 10 seconds without, prints how many samples
 each stage moved every second, and says which part stopped. Paste what it prints into the chat.
+
+If the noise blanker doesn't seem to help on a noisy frequency, close the tuner and run
+
+    python3 blanker_check.py --freq 1230e3                # the frequency, in Hz
+    python3 blanker_check.py --freq 7.185e6 --band hf     # on the SSB and CW receiver
+
+It records 5 seconds from the dongle, then says how strong the stations around it are, what
+pulses it finds (and whether they come at the power line's rhythm), and how much crackle each
+blanker setting leaves. Paste what it prints into the chat; the recording it saves,
+`blanker_check.cs8`, shows the noise itself.
 
 On Linux, if the dongle won't open at all (`usb_claim_interface error -6`) even with nothing
 else running, the kernel's TV-tuner driver has it. Unplug the dongle, run
