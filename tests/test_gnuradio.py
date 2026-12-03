@@ -370,6 +370,219 @@ def restore_runs():
     check('  the audio flows', abs(on['rate'] / 48000 - 1) < 0.05, f"{on['rate'] / 1e3:.1f}k a second")
 
 
+def low_end():
+    """The bass stations send comes through as FM's does: tones at 40, 60 and 100 Hz on a mono
+    station within 2 dB of one at 1 kHz (two high-passes at 60 Hz cut 40 Hz 10 dB and 60 Hz 6 dB
+    before). On a C-QUAM station the 25 Hz pilot (4%) stays out of the sound: 40 dB or more
+    under a 30% tone at 1 kHz, where it would be 17.5 dB under unfiltered (the old filters
+    managed 34)."""
+    def run(am_tones, phase_tone=None, secs=5.0):
+        tb = receiver('AM', 1080e3, cnr_db=50.0, am_tones=am_tones, phase_tone=phase_tone)(freq=1080e3, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_auto_ceiling(8000)
+        tb.set_if_mode('fixed')
+        tb.set_stereo_system('auto')
+        tb.start()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < secs:
+            tb.update_blend()
+            time.sleep(0.02)
+        x = np.asarray(tb.audio_sink.left.data())[-2 * tb.audio_rate:]
+        st = tb.stereo_indicator
+        tb.stop()
+        tb.wait()
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        f = np.fft.rfftfreq(len(x), 1 / 48000)
+        return (lambda hz: 20 * math.log10(max(float(np.max(X[np.abs(f - hz) < 1.5])), 1e-12))), st
+    lv, _ = run(((40.0, 0.1), (60.0, 0.1), (100.0, 0.1), (1000.0, 0.1)))
+    ref = lv(1000.0)
+    got = {hz: lv(hz) - ref for hz in (40.0, 60.0, 100.0)}
+    check('the bass a station sends, as FM plays it', all(abs(v) < 2.0 for v in got.values()),
+          ', '.join(f"{hz:.0f} Hz {v:+.1f} dB" for hz, v in got.items()) + ' re 1 kHz')
+    lv, st = run(((1000.0, 0.3),), phase_tone=[(25.0, 0.04)], secs=6.0)
+    check('C-QUAM: the 25 Hz pilot kept out of the sound', st and lv(25.0) - lv(1000.0) < -40,
+          f"{lv(25.0) - lv(1000.0):+.1f} dB re the 1 kHz tone, stereo {st}")
+
+
+def noise_runs():
+    """Noise reduction (radio/nr.py) at 30 dB C/N, 8 kHz fixed, on against off: a 30% tone at 1 kHz
+    kept to 0.3 dB with the hiss between its harmonics down 6 dB or more, and the meter reading
+    it; a program (noise to 5 kHz, 20% rms) kept to 0.5 dB with the hiss above it down 6 dB;
+    the audio flowing."""
+    def run(on, **station):
+        tb = receiver('AM', 1080e3, cnr_db=30.0, **station)(freq=1080e3, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_auto_ceiling(8000)
+        tb.set_if_mode('fixed')
+        tb.set_noise_reduction(on)
+        tb.start()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 6.0:
+            tb.update_blend()
+            time.sleep(0.02)
+        took = time.monotonic() - t0
+        a = np.asarray(tb.audio_sink.left.data())
+        red = tb.nr_reduction_db
+        tb.stop()
+        tb.wait()
+        x = a[-3 * 48000:]
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+        f = np.fft.rfftfreq(len(x), 1 / 48000)
+        db = lambda m: 10 * math.log10(float(np.sum(X[m])) + 1e-30)
+        clear = np.abs(f - 1000 * np.round(f / 1000)) > 50             # between the tone's harmonics
+        return dict(tone=db(np.abs(f - 1000) < 5), hiss=db(clear & (f > 1500) & (f < 7500)),
+                    prog=db((f > 1000) & (f < 4000)), above=db((f > 5600) & (f < 7500)),
+                    red=red, rate=len(a) / took)
+    on, off = run(True, am_tones=((1000.0, 0.3),)), run(False, am_tones=((1000.0, 0.3),))
+    check('noise reduction on a tone: the tone kept', abs(on['tone'] - off['tone']) < 0.3,
+          f"{on['tone'] - off['tone']:+.2f} dB")
+    check('  the hiss between its harmonics down', on['hiss'] - off['hiss'] < -6, f"{on['hiss'] - off['hiss']:+.1f} dB")
+    check('  the meter reads it (at most 10 dB)', 5 < on['red'] <= 10 and off['red'] == 0,
+          f"{on['red']:.1f} dB, off {off['red']:.1f}")
+    check('  the audio flows', abs(on['rate'] / 48000 - 1) < 0.05, f"{on['rate'] / 1e3:.1f}k a second")
+    on, off = run(True, am_noise=5000), run(False, am_noise=5000)
+    check('on a program: the program kept', abs(on['prog'] - off['prog']) < 0.5, f"{on['prog'] - off['prog']:+.2f} dB")
+    check('  the hiss above it down', on['above'] - off['above'] < -6, f"{on['above'] - off['above']:+.1f} dB")
+
+
+def hum_runs():
+    """The hum filter on a station carrying the owner's hum (120 Hz at 2.6% of full modulation,
+    240 Hz 1.9%, 360 Hz 0.9%) under a 30% tone at 1 kHz, 50 dB C/N, on against off: 60 Hz mains
+    found within 20 s, notches at 120, 240 and 360 Hz, the lines in the sound 20 dB or more down,
+    the tone untouched, the audio flowing."""
+    hum = ((120.0, 0.026), (240.0, 0.019), (360.0, 0.009))
+
+    def run(on):
+        tb = receiver('AM', 1080e3, cnr_db=50.0, am_tones=((1000.0, 0.3),) + hum)(freq=1080e3, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_auto_ceiling(8000)
+        tb.set_if_mode('fixed')
+        tb.set_hum_filter(on)
+        tb.start()
+        t0, found = time.monotonic(), None
+        while time.monotonic() - t0 < 22.0:
+            tb.update_blend()
+            if found is None and any(tb.hum_notches):
+                found = time.monotonic() - t0
+            time.sleep(0.02)
+        took = time.monotonic() - t0
+        a = np.asarray(tb.audio_sink.left.data())
+        notches, mains = sorted(f for f in tb.hum_notches if f), tb.hum_mains
+        tb.stop()
+        tb.wait()
+        x = a[-3 * 48000:]
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        f = np.fft.rfftfreq(len(x), 1 / 48000)
+        lv = lambda hz: 20 * math.log10(max(float(np.max(X[np.abs(f - hz) < 1.0])), 1e-12))
+        return dict(found=found, notches=notches, mains=mains, lines=[lv(hz) for hz, _ in hum], tone=lv(1000.0),
+                    rate=len(a) / took)
+    on, off = run(True), run(False)
+    check('hum filter: 60 Hz mains found within 20 s', on['found'] is not None and on['found'] < 20
+          and on['mains'] is not None and abs(on['mains'] - 60.0) < 0.01,
+          f"after {on['found']:.0f} s, {on['mains']:.3f} Hz" if on['found'] else 'not found')
+    check('  notches at 120, 240 and 360 Hz', all(any(abs(n - hz) < 0.05 for n in on['notches']) for hz, _ in hum),
+          ', '.join(f"{n:.2f}" for n in on['notches']))
+    down = [a - b for a, b in zip(on['lines'], off['lines'])]
+    check('  the hum in the sound 20 dB down or more', max(down) < -20, ', '.join(f"{d:+.0f}" for d in down) + ' dB')
+    check('  the tone untouched', abs(on['tone'] - off['tone']) < 0.1, f"{on['tone'] - off['tone']:+.2f} dB")
+    check('  off: no notches', not off['notches'], '')
+    check('  the audio flows', abs(on['rate'] / 48000 - 1) < 0.05, f"{on['rate'] / 1e3:.1f}k a second")
+
+
+class Band(gr.hier_block2):
+    """A dongle with stations [(Hz, amplitude)] (1 kHz at 50%) and noise (30 dB C/N for an
+    amplitude of 0.001), whose retunes come through `lag` seconds late, as an RTL's queued
+    transfers do."""
+
+    def __init__(self, rate, stations, lag):
+        gr.hier_block2.__init__(self, 'band', gr.io_signature(0, 0, 0), gr.io_signature(1, 1, gr.sizeof_gr_complex))
+        self.stations, self.los = stations, []
+        tone = analog.sig_source_f(rate, analog.GR_SIN_WAVE, 1000.0, 0.5)
+        one = analog.sig_source_f(rate, analog.GR_CONST_WAVE, 0, 0, 1.0)
+        env, base, total = blocks.add_ff(), blocks.float_to_complex(), blocks.add_cc()
+        self.connect(tone, (env, 0))
+        self.connect(one, (env, 1))
+        self.connect(env, base)
+        for i, (hz, amp) in enumerate(stations):
+            lo, mix = analog.sig_source_c(rate, analog.GR_COS_WAVE, 0.0, amp), blocks.multiply_cc()
+            self.connect(base, (mix, 0))
+            self.connect(lo, (mix, 1))
+            self.connect(mix, (total, i))
+            self.los.append(lo)
+        noise = analog.noise_source_c(analog.GR_GAUSSIAN, math.sqrt(1e-6 * 1e-3 / 1e4 * rate), 3)
+        self.connect(noise, (total, len(stations)))
+        self.dly = blocks.delay(gr.sizeof_gr_complex, int(lag * rate))
+        self.thr = blocks.throttle(gr.sizeof_gr_complex, rate)
+        self.connect(total, self.dly, self.thr, self)
+        self._keep = (tone, one, env, base, noise)
+
+    def set_center_freq(self, f, *a):
+        for (hz, _), lo in zip(self.stations, self.los):
+            lo.set_frequency(hz - f)
+        return f
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        try:
+            return getattr(object.__getattribute__(self, '_impl'), name)
+        except AttributeError:
+            return lambda *a, **k: 0
+
+
+def tuning():
+    """Stepping between stations through a dongle that answers 0.3 s late: the sound mutes at the
+    retune and comes back on the new station at its own level. From a weak station to one 40 dB
+    stronger it used to burst 23 dB over it; onto an empty channel the noise played at full level
+    until its C/N was read."""
+    from radio.am import AMReceiver
+
+    def run(first, second, stations):
+        class Rx(AMReceiver):
+            def _make_source(self, args):
+                return Band(self.samp_rate, stations, 0.3)
+
+            def _make_audio_sink(self, rate, device):
+                return Speaker()
+        tb = Rx(freq=first, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_auto_ceiling(8000)
+        tb.set_if_mode('fixed')
+        tb.start()
+        t0, n_at = time.monotonic(), None
+        while time.monotonic() - t0 < 7.0:
+            tb.update_blend()
+            if n_at is None and time.monotonic() - t0 > 4.0:
+                n_at = len(tb.audio_sink.left.data())
+                tb.set_freq(second)
+            time.sleep(0.02)
+        x = np.asarray(tb.audio_sink.left.data())
+        tb.stop()
+        tb.wait()
+        w = tb.audio_rate // 50                                    # 20 ms
+        lv = [20 * math.log10(max(float(np.sqrt(np.mean(x[i:i + w] ** 2))), 1e-9)) for i in range(0, len(x) - w, w)]
+        k = n_at // w
+        before, after, steady = float(np.median(lv[k - 50:k])), lv[k:], float(np.median(lv[-25:]))
+        silent = next((i for i, v in enumerate(after) if v > steady - 20), len(after)) * 0.02
+        return max(after) - steady, steady - before, silent
+    st = [(750e3, 0.001), (740e3, 0.1)]
+    for a, b, name in ((750e3, 740e3, 'weak to 40 dB stronger'), (740e3, 750e3, 'strong to 40 dB weaker')):
+        over, rel, silent = run(a, b, st)
+        check(f'tuning {name}: no burst', over < 2.0, f"loudest 20 ms {over:+.1f} dB over the new station, "
+              f"quiet for {silent:.2f} s")
+    over, rel, silent = run(740e3, 760e3, st)
+    check('tuning onto an empty channel: no burst of noise', over < 2.0 and rel < -9,
+          f"loudest 20 ms {over:+.1f} dB over its settled level, which is {rel:+.1f} dB re the station")
+
+
 def pilot(name, phase_tone, want, system=None, mono_hint=False):
     """An AM station with a steady tone on its carrier's phase: is it taken for a stereo pilot?"""
     tb = receiver('AM', 1080e3, phase_tone=phase_tone)(freq=1080e3, agc=False)
@@ -435,6 +648,14 @@ def main():
     quiet_runs()
     print('AM: restore highs')
     restore_runs()
+    print('AM: the low end')
+    low_end()
+    print('AM: noise reduction')
+    noise_runs()
+    print('AM: hum filter')
+    hum_runs()
+    print('AM: tuning between stations')
+    tuning()
     run('FM', 90.5e6)
     print('Starting while the window asks for the audio lag')
     race('AM')

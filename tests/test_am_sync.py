@@ -11,7 +11,8 @@ SYNC. The audio is scored against the program: the distortion and noise left onc
 filter fitted to each 85 ms is taken out (the comb filtering an echo makes, which no detector
 can remove, doesn't count). Then AUTO on that station and on a steady one, an AM stereo pilot
 keeping the envelope even with SYNC chosen, and the audio flowing steadily. December 2026: the
-steady station's floor -27.3 dB; fading, the envelope -15.7 dB and sync -26.0 dB.
+steady station's floor -27.3 dB; fading, the envelope -15.7 dB and sync -26.0 dB; with the hiss
+reduction on (as the window starts it), -29.2, -15.8 and -27.3 dB.
 """
 import math
 import os

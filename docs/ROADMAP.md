@@ -10,7 +10,7 @@ listeners alike.
 
 **Next up:** Phase 6B, AM at its best whatever the band is doing: synchronous detection that
 rides out the mush zone, the IF width the station actually sends, and cancelling steady
-neighbours 10 kHz either side. Then the rest of Phase 6: noise reduction for AM, SSB and CW; a
+neighbours 10 kHz either side. Then the rest of Phase 6: noise reduction for SSB and CW; a
 passband shift, a notch and an AGC speed setting for SSB and CW, DSB, and DCS for narrowband
 FM. FM at a lower sample rate can go in any time. Phases 0 to 5 are done, and Phase 6's HF and
 narrowband FM receivers and blankers.
@@ -452,17 +452,28 @@ the monitor, and modes on the tuner.
     glitches in AM stereo muted, the loudest click 11 dB down). The trace tool's --lift shows
     the three blocks are all that changed in the AM and HF receivers. On the bench: to be heard
     again.
-- [ ] Noise reduction for AM and SSB (AM first: the hiss and white noise left inside the
-  station's width, now that AUTO sets the filter to it). FM's noise reducer carries over
-  (radio/fm/blocks.py `_NoiseReducer`: per-frequency gains in 21 ms frames, smoothed over
-  critical bands, at most 8 dB of cut so the hiss left masks any warble, gains rising within
-  about 5 ms and falling over 100 ms, engaging as the signal gets noisy, one frame of delay,
-  10 ms a call). FM measures its noise in the MPX gap above 15 kHz; AM has two references of
-  its own: the noise floor the C/N reading already measures (per Hz, through the known filter,
-  it gives the hiss at the detector), and, on a mono station, the out-of-phase part of the
-  signal after the carrier lock, which carries nothing but noise (on C-QUAM it carries L-R, so
-  there the floor). Where it engages on AM (FM: full at 5 dB C/N, none from 16) is to be set by
-  ear: AM hiss is audible on quiet passages well above 25 dB C/N.
+- [x] Noise reduction for AM (December 2026): radio/nr.py, the hiss inside the station's width.
+  FM's way (gains per critical band, its noise measured in the MPX gap) was tried first, in
+  simulation on the owner's Stereo Tool program at 30 dB C/N, and was nearly inert on dense
+  processed music (-1.2 dB of audible hiss). AM's noise is known instead: the C/N reading's
+  floor (or the floor right beside the station, up to 3 dB over it: about 2 dB on the owner's
+  recording), shaped by the channel and IF filters, half of it in each detected part. Per bin
+  (1024-sample frames, a quarter frame apart), the plain Wiener gain from the decision-directed
+  estimate (Ephraim and Malah), smoothed over three bins where the program is under 15 dB over
+  the noise, at most 10 dB of cut, opening within about 5 ms and closing over 100 ms, starting
+  closed. Chosen by ear from five WAVs of the owner's own station (33 dB C/N): FM's rule "very
+  good" but light, twice the noise "too much, can tell it's there", this one in between. Scored
+  ("heard hiss": noise over the program less 12 dB, per 21 ms and critical band, A-weighted):
+  -2.1 dB at 30 dB C/N, -2.3 in the quietest moments, 0.3 dB off 4 to 10 kHz; dense music covers
+  the hiss in most bins, so pauses and quiet passages gain most. L-R gets its own gains in
+  stereo. Smoothing every bin cost a tone between two bins 2.4 dB (its neighbours sit on the
+  window's nulls and read as noise): bins over 15 dB keep their own gain. One frame (21 ms) of
+  delay, 10 ms a call. Settings > AM clean-up > HISS REDUCTION (on); the Advanced window's
+  "Hiss taken off" meter. Tests: tests/test_nr.py (no GNU Radio) and test_gnuradio.py (a tone
+  kept to 0.1 dB, the hiss between its harmonics -10 dB; a program kept to 0.2 dB, the hiss above
+  it -10 dB). On the bench: to be heard.
+- [ ] Noise reduction for SSB and CW: radio/nr.py told the band's floor, as AM's is (no carrier
+  to measure against: the AGC's gain and the floor in the filter's width instead).
 - [x] Narrowband FM as a mode of its own (not broadcast FM narrowed). Two channel plans cover
   most of what's on the air:
   - 25 kHz channels, about +/-5 kHz deviation: most amateur FM (2 m, 70 cm, 10 m), NOAA
@@ -619,6 +630,38 @@ item's GNU Radio test should score the same way.
   4 to 6.5, where there was next to nothing; the program below unchanged; the audio flowing).
   Perhaps later: the level following the station's own top end, not a fixed -4 dB (learned on
   Stereo Tool's processing; other processors may want more or less).
+- [x] Bass as FM plays it (December 2026). Two first-order high-passes at 60 Hz (one against the
+  carrier's DC, one for the stereo pilot) cut 40 Hz by 10 dB and 60 Hz by 6 dB, where the owner's
+  Stereo Tool program runs 14 dB over the mids ("bass on AM is a bit weaker than FM"). Now one
+  Butterworth high-pass at 30 Hz and a notch at each stereo pilot (25 Hz C-QUAM, 15 Hz Kahn,
+  4 Hz wide), the same on L+R and both L-R decoders so the separation holds: -1.4 dB at 40 Hz,
+  -0.3 at 60, the pilot over 40 dB under a 30% tone (17 dB before). No bass boost: AM's bass was
+  all there, only filtered off. Test: test_gnuradio.py (40, 60, 100 Hz within 2 dB of 1 kHz).
+- [x] A tuning mute (December 2026). Stepping 750, 740, 730 kHz played "a loud crash in between
+  stations": an RTL goes on sending the old frequency for a while after a retune, and the new
+  station arrived as a step the carrier estimate took time to follow (from a weak station to
+  one 40 dB stronger, a burst 23 dB over the new station), and an empty channel's noise played
+  at full until its C/N was read. Now the sound mutes at the retune and comes back once the
+  new frequency is really there: the band in the wideband snapshot has moved by the tuning
+  step (or, with a step too big or a band too empty to see, the carrier's level jumping 6 dB;
+  1.5 s at most), then 0.1 s for the carrier estimate and a first C/N reading, then a fade in
+  over 0.15 s; the measurements start then too. Test: test_gnuradio.py, a band with an RTL's
+  0.3 s lag (weak to strong, strong to weak, onto an empty channel: the loudest 20 ms within
+  2 dB of where it settles; the old code +33, +31 and +68 dB).
+- [x] A hum filter (December 2026): radio/hum.py. The owner's recording carried 120 Hz at 2.6% of
+  full modulation, 240 Hz 1.9%, 360 Hz 0.9% (60 and 180 Hz weaker), on all four stations in it,
+  on the envelope and the phase alike: the dongle's supply (a laptop charger), not the stations.
+  The finder watches L+R at 4 kHz (8 s windows, 0.125 Hz bins, every 2 s) for steady lines at
+  the harmonics of 50 or 60 Hz, each within 0.1 Hz x its harmonic number of where the mains
+  puts it (a bass note held at 49.7 Hz fooled a looser search), needing the line at twice the
+  mains and another, none over 15% modulation (so a 1 kHz test tone, 20 x 50 Hz, isn't hum);
+  then six notches 2 Hz wide on the strongest, the same on L+R and L-R. On the owner's audio it
+  finds 120, 240, 480, 720, 840 and 900 Hz at 59.98 Hz after 12 s; the notches stay from station
+  to station. Now and then one lands on a harmonic with no hum on it (the noise there passing
+  for a line): 2 Hz wide, it takes nothing audible. Settings > AM clean-up > HUM FILTER (on);
+  a HUM lamp in the Advanced window. Tests: tests/test_hum.py (no GNU Radio) and test_gnuradio.py
+  (60.000 Hz found in 12 s, the hum 64 to 75 dB down, the tone untouched). Better still, on the
+  bench: the laptop on battery, or the dongle on a powered USB hub away from the charger.
 - Tried and set aside: combining the two sidebands frequency by frequency by their quality,
   the AM counterpart of FM's CMA equalizer. Synchronous detection already averages both
   sidebands, so a fade notch in one only halves that frequency, and the combiner came out

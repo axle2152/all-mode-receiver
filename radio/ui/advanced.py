@@ -414,6 +414,7 @@ class AdvancedWindow:
                     ('alert', 'ALERT', SEG_ON['poor'], TIPS['lamp_alert'])] if data else [])
                 + [('agc', 'AGC', SEG_ON['good'], TIPS['lamp_agc'])]
                 + ([('blank', 'BLANKER', SEG_ON['fair'], TIPS['lamp_blank'])] if blank else [])
+                + ([('hum', 'HUM', SEG_ON['fair'], TIPS['lamp_hum'])] if tb.has('am_hum') else [])
                 + [('clip', 'CLIP', SEG_ON['poor'], TIPS['lamp_clip'])])
             if data:
                 self._lamps.show('data', tb.rds_synced)
@@ -425,6 +426,8 @@ class AdvancedWindow:
             self._lamps.show('pilot', tb.pilot_on)
             self._lamps.show('agc', tb.agc_enabled)
             self._lamps.show('clip', tb.clip_pct > 0.01)
+            if tb.has('am_hum'):
+                self._lamps.show('hum', any(tb.hum_notches))
             self._meters.set_rows([
                 ('q', 'Signal quality', 'high', TIPS['am_quality'], None),
                 ('lvl', 'Carrier level', 'high', TIPS['am_level'], None),
@@ -434,6 +437,7 @@ class AdvancedWindow:
                 ('st', 'Stereo', 'help', TIPS['am_stereo'], None)]
                 + ([('data', meter[0], 'help', TIPS['am_data'], None)] if meter else [])
                 + ([('blk', 'Blocks lost', 'low', TIPS['am_blocks'], None)] if data else [])
+                + ([('nr', 'Hiss taken off', 'help', TIPS['am_nr'], None)] if tb.has('am_nr') else [])
                 + (self._blanker_rows('am') if blank else []))
             q = tb.cnr_db
             self._meters.show('q', q / 40, f"{q:4.1f} dB")
@@ -446,6 +450,10 @@ class AdvancedWindow:
                               f"{100 * tb.pilot_level:4.1f}%" if tb.pilot_on else 'none')
             self._meters.show('st', tb.current_blend if tb.pilot_on else 0,
                               f"{100 * tb.current_blend:3.0f}%" if tb.pilot_on else 'mono')
+            if tb.has('am_nr'):
+                r = tb.nr_reduction_db
+                self._meters.show('nr', r / 10 if tb.nr_on else 0,
+                                  ('none' if r < 0.05 else f"{-r:4.1f} dB") if tb.nr_on else 'off')
             if blank:
                 self._show_blankers(tb)
             if meter:

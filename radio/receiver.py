@@ -107,6 +107,10 @@ class Receiver(gr.top_block):
     #   'fm_bandwidth'  broadcast FM's filter: set_if_mode('auto' | 'wide' | 'narrow')
     #   'am_width'      set_auto_ceiling(hz), set_if_mode('auto' | 'fixed'), set_wide(on)
     #   'am_stereo'     set_stereo_system('auto' | 'cquam' | 'kahn')
+    #   'am_sync'       set_detector('auto' | 'envelope' | 'sync'), sync_k (0 envelope .. 1 sync)
+    #   'am_restore'    set_restore_highs(on)
+    #   'am_nr'         set_noise_reduction(on), nr_reduction_db (what it takes off just now)
+    #   'am_hum'        set_hum_filter(on), hum_notches (Hz, None for a notch not in use), hum_mains
     #   'nrsc'          set_nrsc_deemphasis(on)
     #   'blankers'      set_blankers(impulse, noise), blanker_stats()
     #   'rds'           station data in rds_ps, rds_rt, rds_pi and the other rds_ fields
