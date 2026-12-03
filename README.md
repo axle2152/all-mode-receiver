@@ -76,6 +76,10 @@ It also shows how many data groups arrive each second and how many are lost.
   Settings > AM detector: AUTO switches to it when the signal starts fading and back once it's
   steady; ENVELOPE is the ordinary way; SYNC keeps it on. AM stereo stations always play the
   ordinary way, which their stereo is built for.
+- **Quiet between stations.** Tuned to an empty frequency, or a station lost in the noise, an AM
+  radio of this kind would play the hiss at full blast, louder than a station. This one turns it
+  well down (by 15 dB when there's nothing there, less as a station comes up out of the noise,
+  not at all on a clear one).
 - **NRSC-1 de-emphasis**, to undo the treble boost many US AM stations transmit.
 - **Station data from add-ons.** With an add-on installed that decodes station data on AM
   (see `docs/ADDONS.md`), the tuner shows it the way it shows RDS on FM: call letters, name,

@@ -39,7 +39,7 @@ class FakeDongle(gr.hier_block2):
     receiver's sample rate and in real time. Retuning moves the station in the band."""
 
     def __init__(self, rate, mode, station_hz, cnr_db, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-                 neighbours=()):
+                 neighbours=(), on_air=True):
         gr.hier_block2.__init__(self, 'fake_dongle', gr.io_signature(0, 0, 0),
                                 gr.io_signature(1, 1, gr.sizeof_gr_complex))
         self.station_hz = self.centre = station_hz
@@ -88,7 +88,7 @@ class FakeDongle(gr.hier_block2):
                 self.connect(src, (total, i + 1))
             base = total
         self.lo = analog.sig_source_c(rate, analog.GR_COS_WAVE, 0.0, 1.0)
-        mix, scale, add = blocks.multiply_cc(), blocks.multiply_const_cc(amp), blocks.add_cc()
+        mix, scale, add = blocks.multiply_cc(), blocks.multiply_const_cc(amp if on_air else 0.0), blocks.add_cc()
         n0 = amp ** 2 * 10 ** (-cnr_db / 10) / 1e4 * rate      # noise for this C/N in 10 kHz
         noise = analog.noise_source_c(analog.GR_GAUSSIAN, math.sqrt(n0), 7)
         thr = blocks.throttle(gr.sizeof_gr_complex, rate)
@@ -130,7 +130,7 @@ class Speaker(gr.hier_block2):
 
 
 def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-             neighbours=()):
+             neighbours=(), on_air=True):
     """The real receiver class, with the pretend dongle and a silent sound card."""
     from radio.am import AMReceiver
     from radio.fm.receiver import FMStereoReceiver
@@ -139,7 +139,8 @@ def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 
 
     class Rx({'AM': AMReceiver, 'NFM': NFMReceiver, 'HF': HFReceiver}.get(band, FMStereoReceiver)):
         def _make_source(self, args):
-            return FakeDongle(self.samp_rate, band, station_hz, cnr_db, phase_tone, am_tones, am_noise, neighbours)
+            return FakeDongle(self.samp_rate, band, station_hz, cnr_db, phase_tone, am_tones, am_noise, neighbours,
+                              on_air)
 
         def _make_audio_sink(self, rate, device):
             return Speaker()
@@ -295,6 +296,43 @@ def neighbour_runs():
     check('  the whistle 25 dB or more down for it', w_on < w_off - 25, f"{w_on - w_off:+.1f} dB")
 
 
+def quiet_runs():
+    """An empty frequency (the same noise as a 40 dB C/N station, no station) plays its noise well
+    down: the envelope over a "carrier" that is only the noise's average played it as loud as
+    50% modulation. A station at 40 dB C/N plays at full level."""
+    def run(on_air, quiet=True, detector='auto'):
+        tb = receiver('AM', 1080e3, on_air=on_air)(freq=1080e3, agc=False)
+        if not quiet:
+            tb.QUIET_DB = 0.0                        # as it was, for comparison
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_detector(detector)
+        tb.start()
+        t0, ks = time.monotonic(), []
+        while time.monotonic() - t0 < 6.0:
+            tb.update_blend()
+            ks.append(tb.sync_k)
+            time.sleep(0.02)
+        x = np.asarray(tb.audio_sink.left.data())[-2 * tb.audio_rate:]
+        k, cn = tb._quiet_k, tb.cnr_db
+        tb.stop()
+        tb.wait()
+        return 20 * math.log10(max(float(np.sqrt(np.mean(x ** 2))), 1e-12)), k, cn, max(ks)
+    st, k_st, cn_st, _ = run(True)
+    em, k_em, cn_em, sk_em = run(False)
+    was, _, _, _ = run(False, quiet=False)
+    forced, _, _, _ = run(False, detector='sync')
+    check('a station (40 dB C/N): full level', k_st == 1.0, f"audio {st:.1f} dB, C/N {cn_st:.1f} dB")
+    check('an empty frequency: its noise 15 dB down', abs(20 * math.log10(k_em) + 15) < 0.5,
+          f"C/N reads {cn_em:.1f} dB, audio {20 * math.log10(k_em):+.1f} dB")
+    check('  well under the station (it used to run away, far over it)', em < st - 9,
+          f"noise {em - st:+.1f} dB re the station (without: {was - st:+.1f} dB)")
+    check('  AUTO stays on the envelope there (no carrier to lock to)', sk_em == 0.0, f"crossfade {sk_em:.2f}")
+    check('  SYNC chosen: the noise held too, not blown up', forced < em + 12,
+          f"{forced - em:+.1f} dB re the envelope's")
+
+
 def pilot(name, phase_tone, want, system=None, mono_hint=False):
     """An AM station with a steady tone on its carrier's phase: is it taken for a stereo pilot?"""
     tb = receiver('AM', 1080e3, phase_tone=phase_tone)(freq=1080e3, agc=False)
@@ -356,6 +394,8 @@ def main():
     station_width(10200, 10200)
     print('AM: a station 10 kHz away')
     neighbour_runs()
+    print('AM: an empty frequency')
+    quiet_runs()
     run('FM', 90.5e6)
     print('Starting while the window asks for the audio lag')
     race('AM')

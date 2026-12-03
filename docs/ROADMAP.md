@@ -72,6 +72,18 @@ the blanker row), and clicking Noise reduction switched static cut on.
 
 ## Smaller items, any time
 
+- [x] AM on an empty frequency (December 2026): the volume ran away until it clipped. Two causes.
+  The envelope over a "carrier" that is only the noise's average plays the noise as loud as 50%
+  modulation; and AUTO took the noise's swings for fading and put it through the synchronous
+  path, whose level, the narrow-filtered "carrier", is a sliver of the noise: some 30 dB more.
+  Now the audio comes down 15 dB at 3 dB C/N or under (an empty frequency reads about -10 dB),
+  less up to 12 dB, none above (QUIET_* in radio/am.py); AUTO goes synchronous only with a
+  carrier (the C/N held over its recent best at 10 dB or more); and the synchronous level never
+  falls under half the envelope's average (radio/sync.py), which only bites with next to no
+  carrier. tests/test_gnuradio.py, real GNU Radio: a station at 40 dB C/N at full level; the
+  same noise with no station, 13.3 dB under it (it was 31.7 dB over); AUTO stays on the envelope
+  there; SYNC chosen, the noise held. test_am_sync.py: the mush zone scores as before.
+
 - [x] AM neighbours found by their carriers, and a narrow notch at each one's whistle (December
   2026). On the owner's 10.2 kHz signal bright music (brass, bells) pulled the filter in: the
   neighbour reading was the loudest spectrum bin within 300 Hz of 10 kHz, and the station's own

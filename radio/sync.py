@@ -35,18 +35,25 @@ except ImportError:                      # the arithmetic still works for testin
 
 class SyncLevelCore:
     FLOOR = 1e-9                         # never 0/0
+    ENV_FLOOR = 0.5                      # the level never under this share of the envelope's average:
+                                         # with no carrier (an empty frequency) the narrow-filtered
+                                         # "carrier" is a sliver of the noise, and dividing by it blew
+                                         # the noise up some 30 dB; a real carrier is the envelope's
+                                         # average, so this only bites when there's next to none
+    ENV_S = 0.25                         # that average's time constant
 
     def __init__(self, rate, release_s=2.0):
         self.r = math.exp(-1.0 / (release_s * rate))
+        self.env_a = 1.0 - math.exp(-1.0 / (self.ENV_S * rate))
         self._lock = threading.Lock()
-        self.level = 0.0
+        self.level, self.env = 0.0, 0.0
         self.carrier = 0.0               # the carrier's amplitude over the last call (AUTO watches it:
                                          # through the narrow filter, noise pulses barely move it)
 
     def reset(self):
         """A new station: take its level afresh."""
         with self._lock:
-            self.level = 0.0
+            self.level, self.env = 0.0, 0.0
             self.carrier = 0.0
 
     def held(self, c):
@@ -73,7 +80,9 @@ class SyncLevelCore:
         if len(a):
             self.carrier = float(np.mean(a))
         i_sig = np.real(x * np.conj(c)) / np.maximum(a, self.FLOOR)
-        return i_sig / np.maximum(self.held(a), self.FLOOR)
+        if len(x):                                   # the envelope's average, a call at a time
+            self.env += (1 - (1 - self.env_a) ** len(x)) * (float(np.mean(np.abs(x))) - self.env)
+        return i_sig / np.maximum(self.held(a), max(self.ENV_FLOOR * self.env, self.FLOOR))
 
 
 if gr is not None:

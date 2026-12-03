@@ -61,6 +61,12 @@ def core():
     x = 0.3 * (1 + m) * np.exp(1j * 0.7)                 # a carrier at some phase, 50% modulated
     out = core_.process(x, np.full(len(x), 0.3 * np.exp(1j * 0.7)))
     check('the channel turned to the carrier: 1 + modulation', np.allclose(out, 1 + m), f"{np.max(np.abs(out - 1 - m)):.1e}")
+    core_ = SyncLevelCore(CH, 2.0)                        # no carrier: the narrow-filtered "carrier"
+    n = (rng.normal(size=CH) + 1j * rng.normal(size=CH)) * 0.01   # is a sliver of the noise
+    sliver = np.full(CH, 0.0005 + 0j)
+    out = np.concatenate([core_.process(n[i:i + 480], sliver[i:i + 480]) for i in range(0, CH, 480)])
+    rms = float(np.sqrt(np.mean(out[CH // 2:] ** 2)))
+    check('no carrier: held to the envelope, not blown up by the sliver', rms < 2.5, f"rms {rms:.2f} (by the sliver: ~14)")
 
 
 def station(fading=True, pilot=False, seed=3):

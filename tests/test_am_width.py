@@ -100,6 +100,7 @@ def main():
 
     station_width()
     neighbours()
+    quiet()
 
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0
@@ -228,6 +229,16 @@ def neighbours():
     tb.bw = 10200.0
     feed(psd(treble=True), 3.0)
     is_("the neighbours gone: no notch", (tb.adj_sides, tb.notch_on), ({}, False))
+
+def quiet():
+    """The audio comes down as the C/N falls toward nothing there: 15 dB down at 3 dB C/N or
+    under (an empty frequency reads about -10), nothing from 12 dB up, halfway between."""
+    print("\nQuiet on noise")
+    got = []
+    for cnr in (-9.0, 3.0, 7.5, 12.0, 40.0):
+        tb = settle(receiver(10200), cnr)
+        got.append(round(float(20 * np.log10(tb._quiet_k)), 1))
+    is_("audio level (dB) at C/N -9, 3, 7.5, 12, 40 dB", got, [-15.0, -15.0, -7.5, 0.0, 0.0])
 
 if __name__ == '__main__':
     sys.exit(main())

@@ -129,6 +129,9 @@ class AMReceiver(Receiver):
     SYNC_WIN_S       = 2.0          # within SYNC_WIN_S is fading (a steady station's: a fraction
                                     # of a dB, noise pulses or not)
     SYNC_HOLD_S      = 10.0         # ...synchronous until this long after the last fade
+    SYNC_MIN_CNR_DB  = 10.0         # ...and only with a carrier: the C/N held over its recent best,
+    SYNC_CNR_FALL    = 2.0          # falling this many dB a second (an empty frequency's noise swings
+                                    # too, and taking it for fading put it through the sync path)
     SYNC_SLEW        = 5.0          # the crossfade between the two, per second (200 ms)
     BW_SLEW_IN       = 2000.0       # Hz per second, narrowing
     BW_SLEW_OUT      = 4000.0       # Hz per second, widening
@@ -178,6 +181,13 @@ class AMReceiver(Receiver):
     CAR_FAST_FOR_S   = 0.2          # that long once samples arrive (after a retune, once the
                                     # new station's samples are through: TUNE_SETTLE_S more)
     FADE_IN_S        = 1.0          # the sound fades in over this, once at start
+    # Quiet on noise: with no station, the envelope over a "carrier" that is only the noise's own
+    # average plays the noise as loud as 50% modulation, louder than most programs. Under
+    # QUIET_CNR_DB the audio comes down, QUIET_DB at or below the first value (an empty frequency
+    # reads about -10 dB), nothing at or above the second, following the C/N over QUIET_S
+    QUIET_CNR_DB     = (3.0, 12.0)  # C/N, dB in 10 kHz
+    QUIET_DB         = 15.0         # well under a program (a sixth of the level)
+    QUIET_S          = 0.3
     IF_TAPS          = 97           # IF and audio filters: fixed length, fixed delay
     MPX_FULL         = 1.0          # ADV audio spectrum: 1.0 = 100% modulation
 
@@ -355,6 +365,7 @@ class AMReceiver(Receiver):
         # ---------------- audio back end ----------------
         self._out_gain, self._muted = (1.0, 1.0), False
         self._fade_k, self._fade_t0 = 0.0, None                  # silent until it fades in
+        self._quiet_k = 1.0                                       # quiet on noise (QUIET_DB)
         hr = 10 ** (-self._tone_atten_db(0, 0) / 20)
         self.audio_sink = self._make_audio_sink(self.audio_rate, audio_device)
         for idx, (ch, src) in enumerate((("l", self.mat_l), ("r", self.mat_r))):
@@ -439,6 +450,7 @@ class AMReceiver(Receiver):
         self.stereo_mode, self.stereo_system, self.pilot_hz = 'auto', 'cquam', 25   # auto: by the pilot
         self.detector, self.sync_k, self.sync_want = 'auto', 0.0, False   # envelope / synchronous
         self._sync_amps, self._fade_until, self._sync_t = [], -1e9, None
+        self._cnr_hold = -99.0
         self.auto_ceiling = self.AM_WIDE_HZ           # the chosen width: auto never opens wider
         self.notch_on = False
         self.current_blend, self.current_treble = 0.0, 1.0
@@ -519,7 +531,7 @@ class AMReceiver(Receiver):
 
     def _apply_gain(self):
         gl, gr_ = (0.0, 0.0) if self._muted else self._out_gain
-        k = 0.5 * self.AM_AUDIO_GAIN * self._fade_k
+        k = 0.5 * self.AM_AUDIO_GAIN * self._fade_k * self._quiet_k
         self.vol_l.set_k(k * gl)
         self.vol_r.set_k(k * gr_)
 
@@ -622,7 +634,7 @@ class AMReceiver(Receiver):
             self.car.set_taps(self._car_alpha(self.CAR_FAST_S))
             self.nb.core.reset()
             self.sync.core.reset()
-            self._sync_amps, self._fade_until = [], -1e9
+            self._sync_amps, self._fade_until, self._cnr_hold = [], -1e9, -99.0
             self._set_sync_k(1.0 if self.detector == 'sync' else 0.0)    # a new station: start clean
             self.ib.core.reset()
             self._reset_addons()
@@ -682,7 +694,10 @@ class AMReceiver(Receiver):
             lo, hi = min(a for _, a in self._sync_amps), max(a for _, a in self._sync_amps)
             if hi >= lo * 10 ** (self.SYNC_FADE_DB / 20):
                 self._fade_until = now + self.SYNC_HOLD_S
-        want = self.detector == 'sync' or (self.detector == 'auto' and now < self._fade_until)
+        if self._cnr_slow is not None:
+            self._cnr_hold = max(self._cnr_slow, self._cnr_hold - self.SYNC_CNR_FALL * dt)
+        carrier = self._cnr_hold >= self.SYNC_MIN_CNR_DB
+        want = self.detector == 'sync' or (self.detector == 'auto' and now < self._fade_until and carrier)
         self.sync_want = bool(want and not self.pilot_on)
         target = 1.0 if self.sync_want else 0.0
         if self.sync_k != target:
@@ -820,7 +835,8 @@ class AMReceiver(Receiver):
         src = {'direct_q': 'Q-branch direct sampling', 'native': 'native HF tuning',
                'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
         return (f"C/N      {self.cnr_db:5.1f} dB in 10 kHz   carrier {self.channel_dbfs:6.1f} dBFS"
-                f"{'  (PLL locked)' if self.locked else ''}\n"
+                + (f"   audio {20 * math.log10(self._quiet_k):+.0f} dB (noise)" if self._quiet_k < 0.99 else '')
+                + f"{'  (PLL locked)' if self.locked else ''}\n"
                 f"IF       {bw:23s} {mode:8s}  station {occ}  neighbours {adj}"
                 f"   carrier offset {self.carrier_hz:+6.1f} Hz\n"
                 f"Stereo   {'Kahn ISB' if self.stereo_system == 'kahn' else 'C-QUAM'} {st}   "
@@ -941,7 +957,22 @@ class AMReceiver(Receiver):
                 if not getattr(self, '_said', False):
                     self._said = True
                     print(f"AM measurement: {type(e).__name__}: {e}")
+            self._quiet(dt)
             self._update_addons(now)
+
+    def _quiet(self, dt):
+        """Bring the audio down as the C/N falls toward nothing there (QUIET_CNR_DB)."""
+        if self._cnr_slow is None:                        # just tuned: as it was until measured
+            return
+        lo, hi = self.QUIET_CNR_DB
+        frac = min(max((self._cnr_slow - lo) / (hi - lo), 0.0), 1.0)
+        target = 10 ** (-self.QUIET_DB * (1.0 - frac) / 20)
+        k = self._quiet_k + (1 - math.exp(-max(dt, 0.0) / self.QUIET_S)) * (target - self._quiet_k)
+        if abs(target - k) < 2e-3:
+            k = target
+        if k != self._quiet_k:
+            self._quiet_k = k
+            self._apply_gain()
 
     def _measure(self, now):
         self._detector_update(now, self.sync.core.carrier)    # the carrier through the narrow filter
