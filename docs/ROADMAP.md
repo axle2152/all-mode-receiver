@@ -590,7 +590,7 @@ item's GNU Radio test should score the same way.
   channel filter, which cuts at 14 kHz and would hide the outer sidebands, in GNU Radio's own
   blocks, for a few ms of delay. Perhaps later: following a slowly fading neighbour by learning
   how its two sidebands differ (our program is unrelated to theirs, so it averages out).
-- [ ] Perhaps: a "restore highs" switch, off by default, for stations narrower than 10.2 kHz
+- [x] Perhaps: a "restore highs" switch, off by default, for stations narrower than 10.2 kHz
   (what Creative's X-Fi Crystalizer and studio exciters were after). Nothing can restore what
   the station's filter took out, but the top octave can be made up so it rises and falls with
   the program. Measured on real processed program cut at 8 kHz: 8 to 10 kHz held 13.5 dB less
@@ -603,6 +603,22 @@ item's GNU Radio test should score the same way.
   and on a noisy station it would only copy noise up, so: clear signals only, starting at the
   measured station width, at a modest level, in plain FIR filters (a few ms). It needs a
   listening test more than a number.
+
+  Done (December 2026) after a listening test on the owner's program (WAVs made offline: the
+  octave below the edge shifted up, each slot's gain learned from real program on the first
+  half of the minute, scored on the second): from 8 kHz to 10.2 the made-up band came within
+  1 dB of the real one, its level following it (0.84); from 5 kHz to 10.2, two steps, it
+  sounded rough, and one step, 5 to 7.5 kHz, "better by far"; 10.2 to 12.5 sounded good, 10.2 to
+  15 (two steps) "a little chincy". So: one step, at most 2.5 kHz above the filter in use and
+  never past 12.5 kHz, at -4 dB (learned: -3.6 and -3.7), never from under 5 kHz ("it would
+  sound like a toy"), only once the width has settled, faded in from 25 to 35 dB C/N.
+  radio/am.py: per channel, a 513-tap complex band-pass (the band under the edge, analytic), a
+  frequency shift up a step and the program delayed 5.3 ms to match, before de-emphasis
+  (stations send it pre-emphasized). Settings > AM restore. Tests: test_am_width.py (when and
+  where) and test_gnuradio.py (real GNU Radio, an 8 kHz station: 8 to 10.5 kHz at -4.0 dB re
+  4 to 6.5, where there was next to nothing; the program below unchanged; the audio flowing).
+  Perhaps later: the level following the station's own top end, not a fixed -4 dB (learned on
+  Stereo Tool's processing; other processors may want more or less).
 - Tried and set aside: combining the two sidebands frequency by frequency by their quality,
   the AM counterpart of FM's CMA equalizer. Synchronous detection already averages both
   sidebands, so a fade notch in one only halves that frequency, and the combiner came out

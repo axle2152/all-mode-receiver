@@ -55,7 +55,7 @@ W = filter.window.WIN_HAMMING
 
 class AMReceiver(Receiver):
     BAND = 'AM'
-    FEATURES = frozenset({'mono', 'am_width', 'am_stereo', 'nrsc', 'blankers', 'am_sync'})
+    FEATURES = frozenset({'mono', 'am_width', 'am_stereo', 'nrsc', 'blankers', 'am_sync', 'am_restore'})
 
     # ---- source ----
     AM_SOURCE        = 'direct_q'   # 'direct_q' | 'native' | 'upconverter'
@@ -188,6 +188,22 @@ class AMReceiver(Receiver):
     QUIET_CNR_DB     = (3.0, 12.0)  # C/N, dB in 10 kHz
     QUIET_DB         = 15.0         # well under a program (a sixth of the level)
     QUIET_S          = 0.3
+    # Restore highs (off unless chosen): one step above the filter in use is made up from the band
+    # below, shifted up into it: the program's own timing and loudness, the fine detail invented.
+    # Chosen by ear on the owner's Stereo Tool program: one step sounds right (5 to 7.5 kHz, 8 to
+    # 10.5, 10.2 to 12.5), two steps rough or tinny; the level learned from real program, -3.6 to
+    # -3.7 dB. Only once the width has settled, and on a clear signal (it would copy hiss up)
+    RESTORE_STEP_HZ  = 2500.0       # at most this far above the filter's edge
+    RESTORE_TOP_HZ   = 12500.0      # ...and never past this
+    RESTORE_MIN_HZ   = 1000.0       # a step narrower than this isn't worth making
+    RESTORE_FROM_HZ  = 4800.0       # nothing from a filter under 5 kHz (a 5 kHz station's sits within
+                                    # a filter step, BW_STEP, under it): the narrowest tried by ear was
+                                    # 5 to 7.5; lower down it would sound like a toy (owner), and
+                                    # airband and CB are meant to be narrow
+    RESTORE_DB       = -4.0
+    RESTORE_CNR_DB   = (25.0, 35.0)  # off at or below, full at or above
+    RESTORE_TAPS     = 513          # the complex band-pass: fixed length, so the direct path's delay
+                                    # matches (5.3 ms); edges about 400 Hz wide
     IF_TAPS          = 97           # IF and audio filters: fixed length, fixed delay
     MPX_FULL         = 1.0          # ADV audio spectrum: 1.0 = 100% modulation
 
@@ -366,6 +382,7 @@ class AMReceiver(Receiver):
         self._out_gain, self._muted = (1.0, 1.0), False
         self._fade_k, self._fade_t0 = 0.0, None                  # silent until it fades in
         self._quiet_k = 1.0                                       # quiet on noise (QUIET_DB)
+        self.restore_on, self.restore_band, self._restore_k = False, None, 0.0   # restore highs
         hr = 10 ** (-self._tone_atten_db(0, 0) / 20)
         self.audio_sink = self._make_audio_sink(self.audio_rate, audio_device)
         for idx, (ch, src) in enumerate((("l", self.mat_l), ("r", self.mat_r))):
@@ -377,8 +394,21 @@ class AMReceiver(Receiver):
             setattr(self, f"nrsc_{ch}", nrsc)
             setattr(self, f"notch_{ch}", notch)
             setattr(self, f"vol_{ch}", vol)
+            # restore highs: the band under the edge, made analytic and shifted up a step, added to
+            # the program delayed to match (before de-emphasis: stations send it pre-emphasized)
+            rbp = filter.fir_filter_fcc(1, [0j] * self.RESTORE_TAPS)
+            rrot = blocks.rotator_cc(0.0)
+            rre = blocks.complex_to_real(1)
+            rk = blocks.multiply_const_ff(0.0)
+            rdly = blocks.delay(gr.sizeof_float, (self.RESTORE_TAPS - 1) // 2)
+            radd = blocks.add_ff(1)
+            for name, blk in (('rbp', rbp), ('rrot', rrot), ('rre', rre), ('rk', rk), ('rdly', rdly), ('radd', radd)):
+                setattr(self, f"{name}_{ch}", blk)
             self._make_tone(ch, hr)
-            c(src, lp, nrsc, notch, vol)
+            c(src, lp)
+            c(lp, rdly, (radd, 0))
+            c(lp, rbp, rrot, rre, rk, (radd, 1))
+            c(radd, nrsc, notch, vol)
             self._connect_tone(vol, ch, idx)
 
         # ---------------- measurements ----------------
@@ -824,6 +854,9 @@ class AMReceiver(Receiver):
         """ADV text for AM."""
         st = 'STEREO' if self.stereo_indicator else ('pilot, blended to mono' if self.pilot_on else 'mono')
         bw = f'{self.bw / 1e3:4.1f} kHz' + (' + notch' if self.notch_on else '')
+        rest = (f"   restore highs {self.restore_band[0] / 1e3:.1f}-{self.restore_band[1] / 1e3:.1f} kHz"
+                f" {100 * self._restore_k:.0f}%" if self.restore_on and self.restore_band and self._restore_k > 0
+                else '   restore highs waiting' if self.restore_on else '')
         adj = ', '.join(f"{'+' if sd > 0 else '-'}10 kHz {db:+.0f} dB (whistle {abs(hz):.0f} Hz)"
                         for sd, (hz, db) in sorted(self.adj_sides.items())) or 'none'
         mode = 'Wide key' if self.wide else self.if_mode
@@ -842,7 +875,7 @@ class AMReceiver(Receiver):
                 f"Stereo   {'Kahn ISB' if self.stereo_system == 'kahn' else 'C-QUAM'} {st}   "
                 f"pilot {self.pilot_hz} Hz {100 * self.pilot_level:4.1f}% "
                 f"({self.pilot_ratio_db:+5.1f} dB)  blend {self.current_blend:4.2f}\n"
-                f"Detector {self.detector}: {det}\n"
+                f"Detector {self.detector}: {det}{rest}\n"
                 f"Clip     {self.clip_pct:6.3f} %   source: {src}"
                 f"   blankers: {describe(self.ib_on, self.nb_level)}" + self._addons_readout())
 
@@ -958,6 +991,7 @@ class AMReceiver(Receiver):
                     self._said = True
                     print(f"AM measurement: {type(e).__name__}: {e}")
             self._quiet(dt)
+            self._restore(dt)
             self._update_addons(now)
 
     def _quiet(self, dt):
@@ -973,6 +1007,49 @@ class AMReceiver(Receiver):
         if k != self._quiet_k:
             self._quiet_k = k
             self._apply_gain()
+
+    def set_restore_highs(self, on):
+        """Restore highs: one step above the filter's edge made up from the band below it."""
+        with self._lock:
+            self.restore_on = bool(on)
+
+    def _restore_taps(self, lo, hi):
+        """A complex band-pass, lo to hi Hz, positive frequencies only, at a gain of 2: the band's
+        analytic signal (the positive half alone is half the band: its real part half as loud)."""
+        n, m = self.RESTORE_TAPS, (self.RESTORE_TAPS - 1) // 2
+        k = np.arange(n) - m
+        half = (hi - lo) / 2 / self.audio_rate
+        h = 2 * half * np.sinc(2 * half * k) * np.kaiser(n, 7.0)
+        h = 2.0 * h / np.sum(h) * np.exp(2j * np.pi * (lo + hi) / 2 / self.audio_rate * k)
+        return [complex(v) for v in h]
+
+    def _restore(self, dt):
+        """Restore highs: where, and how much (RESTORE_*)."""
+        edge = self.bw
+        step = min(self.RESTORE_STEP_HZ, edge / 2, self.RESTORE_TOP_HZ - edge)
+        settled = self.if_mode != 'auto' or self.station_set
+        on = (self.restore_on and settled and not self.wide and edge >= self.RESTORE_FROM_HZ
+              and step >= self.RESTORE_MIN_HZ and self._cnr_slow is not None)
+        frac = 0.0
+        if on:
+            lo, hi = self.RESTORE_CNR_DB
+            frac = min(max((self._cnr_slow - lo) / (hi - lo), 0.0), 1.0)
+            band = (edge, edge + step)
+            if self.restore_band is None or abs(band[0] - self.restore_band[0]) > 50 \
+                    or abs(band[1] - self.restore_band[1]) > 50:
+                self.restore_band = band               # the band under the edge, shifted up by edge/2
+                taps = self._restore_taps(edge / 2, edge / 2 + step)
+                for ch in ('l', 'r'):
+                    getattr(self, f"rbp_{ch}").set_taps(taps)
+                    getattr(self, f"rrot_{ch}").set_phase_inc(2 * math.pi * (edge / 2) / self.audio_rate)
+        k = self._restore_k + (1 - math.exp(-max(dt, 0.0) / 0.3)) * (frac - self._restore_k)
+        if abs(frac - k) < 2e-3:
+            k = frac
+        if k != self._restore_k:
+            self._restore_k = k
+            g = k * 10 ** (self.RESTORE_DB / 20)
+            for ch in ('l', 'r'):
+                getattr(self, f"rk_{ch}").set_k(g)
 
     def _measure(self, now):
         self._detector_update(now, self.sync.core.carrier)    # the carrier through the narrow filter

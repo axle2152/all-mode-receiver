@@ -75,6 +75,12 @@ TIPS = dict(
            "own treble doesn't count). Each one's whistle is notched out at its own pitch while the "
            "filter is open wide enough to hear it; a strong one also narrows the filter, against its "
            "splatter. 'none': no carrier there.",
+    amrestore="Restore highs: makes up the treble a narrower station leaves out, one step (about 2.5 kHz) "
+              "above where it stops, from the program just below: 5 to 7.5 kHz, 8 to 10.5, 10.2 to 12.5. "
+              "The timing and loudness are the program's own; the fine detail is invented, so it stops at "
+              "one step, and never from a filter under 5 kHz. Only once the filter has settled on the "
+              "station, and only on a clear signal "
+              "(it would copy hiss up too): it fades in between 25 and 35 dB of signal quality.",
     amdet="How AM is detected. ENVELOPE: as every ordinary AM radio does. SYNC: locked to the carrier, "
           "so when the carrier fades on its own (the mush zone at night, selective fading) the sound "
           "doesn't distort or swell. AUTO: the envelope while the carrier is steady, synchronous from "

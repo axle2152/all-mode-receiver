@@ -333,6 +333,43 @@ def quiet_runs():
           f"{forced - em:+.1f} dB re the envelope's")
 
 
+def restore_runs():
+    """Restore highs on an 8 kHz station (45 dB C/N, AUTO width): the step above, 8 to 10.5 kHz,
+    made up from 4 to 6.5 kHz at -4 dB; the program below untouched; the audio flowing."""
+    def run(on):
+        tb = receiver('AM', 1080e3, cnr_db=45.0, am_noise=8000)(freq=1080e3, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_auto_ceiling(10200)
+        tb.set_if_mode('auto')
+        tb.set_restore_highs(on)
+        tb.start()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 8.0:
+            tb.update_blend()
+            time.sleep(0.02)
+        took = time.monotonic() - t0
+        a = np.asarray(tb.audio_sink.left.data())
+        band, k = tb.restore_band, tb._restore_k
+        tb.stop()
+        tb.wait()
+        x = a[-3 * 48000:]
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+        f = np.fft.rfftfreq(len(x), 1 / 48000)
+        db = lambda lo, hi: 10 * math.log10(float(np.sum(X[(f >= lo) & (f < hi)])) + 1e-30)
+        return dict(band=band, k=k, hi=db(8600, 10200), src=db(4600, 6200), main=db(1000, 4000),
+                    rate=len(a) / took)
+    on, off = run(True), run(False)
+    check('restore highs on: 8 to 10.5 kHz, all the way', on['band'] is not None and abs(on['band'][0] - 8000) <= 200
+          and abs(on['band'][1] - 10500) <= 200 and on['k'] == 1.0, f"{on['band']}, {100 * on['k']:.0f}%")
+    check('  the step above at about -4 dB re the band it comes from', abs((on['hi'] - on['src']) + 4) < 2,
+          f"{on['hi'] - on['src']:+.1f} dB")
+    check('  where there was next to nothing', on['hi'] > off['hi'] + 15, f"{on['hi'] - off['hi']:+.1f} dB over off")
+    check('  the program below untouched', abs(on['main'] - off['main']) < 0.3, f"{on['main'] - off['main']:+.2f} dB")
+    check('  the audio flows', abs(on['rate'] / 48000 - 1) < 0.05, f"{on['rate'] / 1e3:.1f}k a second")
+
+
 def pilot(name, phase_tone, want, system=None, mono_hint=False):
     """An AM station with a steady tone on its carrier's phase: is it taken for a stereo pilot?"""
     tb = receiver('AM', 1080e3, phase_tone=phase_tone)(freq=1080e3, agc=False)
@@ -396,6 +433,8 @@ def main():
     neighbour_runs()
     print('AM: an empty frequency')
     quiet_runs()
+    print('AM: restore highs')
+    restore_runs()
     run('FM', 90.5e6)
     print('Starting while the window asks for the audio lag')
     race('AM')

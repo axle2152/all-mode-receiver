@@ -80,6 +80,13 @@ It also shows how many data groups arrive each second and how many are lost.
   radio of this kind would play the hiss at full blast, louder than a station. This one turns it
   well down (by 15 dB when there's nothing there, less as a station comes up out of the noise,
   not at all on a clear one).
+- **Restore highs** (off unless you turn it on, in Settings). A station that sends only 5 or
+  8 kHz of audio loses its sparkle; this makes up one more step of treble, about 2.5 kHz,
+  from the sound just below where the station stops: 5 kHz becomes 7.5, 8 becomes 10.5, and a
+  full 10.2 kHz station gets 12.5. The rhythm and loudness of the made-up treble come from the
+  program itself; the fine detail is invented, which is why it stops at one step. It only
+  works on a clear signal (on a weak one it would just add hiss) and never on a station narrower
+  than 5 kHz.
 - **NRSC-1 de-emphasis**, to undo the treble boost many US AM stations transmit.
 - **Station data from add-ons.** With an add-on installed that decodes station data on AM
   (see `docs/ADDONS.md`), the tuner shows it the way it shows RDS on FM: call letters, name,

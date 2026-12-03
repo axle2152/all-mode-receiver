@@ -112,6 +112,13 @@ class SettingsWindow:
                                    command=self._am_detector_changed, **rb)
                 w.pack(side=tk.LEFT, padx=1)
                 tips.bind(w, TIPS['amdet'])
+        if band_has('AM', 'am_restore'):
+            r = row(t, 'AM RESTORE')
+            self._amrest_var = tk.BooleanVar(value=self.am_restore)
+            w = tk.Checkbutton(r, text='Restore highs: one step above the station (clear signals)',
+                               variable=self._amrest_var, command=self._am_restore_changed, **cb)
+            w.pack(side=tk.LEFT)
+            tips.bind(w, TIPS['amrestore'])
         if any(band_has(b, 'blankers') for b in RECEIVERS):     # AM, shortwave, SSB, CW
             r = row(t, 'BLANKERS')
             self._ib_var = tk.BooleanVar(value=self.am_ib)
@@ -418,6 +425,12 @@ class SettingsWindow:
         self.am_ib, self.am_nb = bool(self._ib_var.get()), self._amnb_var.get()
         if self.tb is not None and self.tb.has('blankers'):
             self.tb.set_blankers(impulse=self.am_ib, noise=self.am_nb)
+        self._save_settings()
+
+    def _am_restore_changed(self):
+        self.am_restore = bool(self._amrest_var.get())
+        if self.tb is not None and self.tb.has('am_restore'):
+            self.tb.set_restore_highs(self.am_restore)
         self._save_settings()
 
     def _am_detector_changed(self):
