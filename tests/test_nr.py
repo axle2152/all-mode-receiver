@@ -6,9 +6,10 @@ test_nr.py - the AM noise reducer (radio/nr.py). Needs neither GNU Radio nor a d
 
 Off, or told no noise, it passes the sound through exactly, one frame (1024 samples) late. Told
 the hiss it gets (white noise, shaped as an 8 kHz IF filter shapes it, as loud as at 30 dB C/N),
-it takes the noise alone down by nearly its full depth (10 dB) and says so; keeps tones (one
-between two bins too, which lost 2.4 dB when every bin's gain was averaged with its neighbours')
-and a program's own band to a fraction of a dB, and takes the hiss above the program. L-R passes
+it takes the noise alone down by nearly its full depth (10 dB) and says so; keeps tones (a loud
+one in the middle of a band, with only hiss in the bands either side, and a weaker one between
+two bins, at a band's edge) and a program's own band to a fraction of a dB, and takes the hiss
+above the program. L-R passes
 untouched in mono and is worked on in stereo. Chunks of any size give the same sound as one
 long call, and a new station's reset starts the gains afresh, closed (the noise never comes
 through at full; a program opens them within 20 ms) without moving the delay.
@@ -98,15 +99,15 @@ def main():
     y, ref = run(core, np.vstack([tone + n, n]))
     lv = lambda s: 20 * math.log10(abs(np.dot(s, np.exp(-2j * np.pi * 1000.0 * t[N:N + len(s)]))) * 2 / len(s))
     kept = lv(y[0, RATE:]) - lv(ref[0, RATE:])
-    check('a tone in the hiss: kept', abs(kept) < 0.2, f"{kept:+.2f} dB")
-    tone2 = 0.05 * np.sin(2 * np.pi * 1100.0 * t)         # between two bins, its neighbours on the
-    core = NoiseReducerCore(RATE)                         # window's nulls (2.4 dB lost before)
+    check('a tone in the hiss (1 kHz, a band\'s middle): kept', abs(kept) < 0.2, f"{kept:+.2f} dB")
+    tone2 = 0.05 * np.sin(2 * np.pi * 1100.0 * t)         # between two bins, one of them in the band
+    core = NoiseReducerCore(RATE)                         # below; the Wiener rule's own cost 0.2 dB
     core.depth_db = 10.0
     core.set_noise(psd)
     y, ref = run(core, np.vstack([tone2 + n, n]))
     lv11 = lambda s: 20 * math.log10(abs(np.dot(s, np.exp(-2j * np.pi * 1100.0 * t[N:N + len(s)]))) * 2 / len(s))
     kept = lv11(y[0, RATE:]) - lv11(ref[0, RATE:])
-    check('  and one between two bins (1100 Hz)', abs(kept) < 0.2, f"{kept:+.2f} dB")
+    check('  and a weaker one between two bins (1100 Hz)', abs(kept) < 0.3, f"{kept:+.2f} dB")
 
     X = np.fft.rfft(rng.normal(size=secs))                # a program: noise to 5 kHz, 20% rms,
     f = np.fft.rfftfreq(secs, 1 / RATE)                   # 17 dB over the hiss

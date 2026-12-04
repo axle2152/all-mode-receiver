@@ -242,30 +242,33 @@ def quiet():
     is_("audio level (dB) at C/N -9, 3, 7.5, 12, 40 dB", got, [-15.0, -15.0, -7.5, 0.0, 0.0])
 
 def restore():
-    """Restore highs: off unless chosen; one step above a settled filter (2.5 kHz, never past
-    12.5 kHz, never from under 5 kHz); faded in between 25 and 35 dB C/N."""
+    """Restore highs: off unless chosen; only on a station that sends the full 10.2 kHz, measured,
+    through the full filter: 10.2 to 12.5 kHz; faded in between 25 and 35 dB C/N."""
     print("\nRestore highs")
     got = []
-    for chosen, width, cnr, settled, wide in ((False, 8000, 40, True, False), (True, 8000, 40, True, False),
-                                              (True, 8000, 30, True, False), (True, 8000, 20, True, False),
-                                              (True, 10200, 40, True, False), (True, 5000, 40, True, False),
-                                              (True, 4500, 40, True, False), (True, 8000, 40, False, False),
-                                              (True, 10200, 40, True, True)):
+    for chosen, width, cnr, settled, wide, mode in (
+            (False, 10200, 40, True, False, 'auto'), (True, 10200, 40, True, False, 'auto'),
+            (True, 10200, 30, True, False, 'auto'), (True, 10200, 20, True, False, 'auto'),
+            (True, 8000, 40, True, False, 'auto'), (True, 5000, 40, True, False, 'auto'),
+            (True, 10200, 40, False, False, 'auto'), (True, 10200, 40, True, True, 'auto'),
+            (True, 10200, 40, True, False, 'wide'), (True, 8000, 40, True, False, 'wide'),
+            (True, 10200, 40, True, False, 'narrow')):
         tb = receiver(10200)
         tb._measure_edge = lambda now, P: None
         tb.station_hz, tb.station_set = float(width), settled
         tb.set_restore_highs(chosen)
+        tb.set_if_mode(mode)
         if wide:
             tb.set_wide(True)
         settle(tb, cnr)
         got.append((tb.restore_band if tb._restore_k > 0 else None, round(tb._restore_k, 2)))
     is_("off unless chosen", got[0], (None, 0.0))
-    near = lambda b, lo, hi: b is not None and abs(b[0] - lo) <= R.BW_STEP and abs(b[1] - hi) <= R.BW_STEP
-    is_("8 kHz station, 40 dB C/N: 8-10.5 kHz, all the way", (near(got[1][0], 8000, 10500), got[1][1]), (True, 1.0))
+    is_("10.2 kHz station, 40 dB C/N: 10.2-12.5 kHz, all the way", got[1], ((10200.0, 12500.0), 1.0))
     is_("...30 dB: half; 20 dB: off", (got[2][1], got[3][1]), (0.5, 0.0))
-    is_("10.2 kHz: to 12.5 and no further; 5 kHz: to 7.5 (within a filter step)",
-        (near(got[4][0], 10200, 12500) and got[4][0][1] == 12500.0, near(got[5][0], 5000, 7500)), (True, True))
-    is_("4.5 kHz (under 5): off; not settled yet: off; Wide key: off", (got[6][1], got[7][1], got[8][1]), (0.0, 0.0, 0.0))
+    is_("8 kHz and 5 kHz stations: off", (got[4][1], got[5][1]), (0.0, 0.0))
+    is_("width not measured yet: off; Wide key: off", (got[6][1], got[7][1]), (0.0, 0.0))
+    is_("IF Wide: on a 10.2 kHz station only; IF Narrow: off", (got[8], got[9][1], got[10][1]),
+        (((10200.0, 12500.0), 1.0), 0.0, 0.0))
 
 if __name__ == '__main__':
     sys.exit(main())

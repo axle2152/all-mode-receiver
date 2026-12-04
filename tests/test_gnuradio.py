@@ -334,10 +334,11 @@ def quiet_runs():
 
 
 def restore_runs():
-    """Restore highs on an 8 kHz station (45 dB C/N, AUTO width): the step above, 8 to 10.5 kHz,
-    made up from 4 to 6.5 kHz at -4 dB; the program below untouched; the audio flowing."""
-    def run(on):
-        tb = receiver('AM', 1080e3, cnr_db=45.0, am_noise=8000)(freq=1080e3, agc=False)
+    """Restore highs on a 10.2 kHz station (45 dB C/N, AUTO width): 10.2 to 12.5 kHz, made up from
+    5.1 to 7.4 kHz at -4 dB; the program below untouched; the audio flowing. On an 8 kHz station:
+    nothing."""
+    def run(on, width=10200):
+        tb = receiver('AM', 1080e3, cnr_db=45.0, am_noise=width)(freq=1080e3, agc=False)
         tb.set_output_gain(0.5, 0.5)
         tb.set_tone(0, 0)
         tb.set_mute(False)
@@ -358,16 +359,18 @@ def restore_runs():
         X = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
         f = np.fft.rfftfreq(len(x), 1 / 48000)
         db = lambda lo, hi: 10 * math.log10(float(np.sum(X[(f >= lo) & (f < hi)])) + 1e-30)
-        return dict(band=band, k=k, hi=db(8600, 10200), src=db(4600, 6200), main=db(1000, 4000),
+        return dict(band=band, k=k, hi=db(10800, 12000), src=db(5700, 6900), main=db(1000, 4000),
                     rate=len(a) / took)
     on, off = run(True), run(False)
-    check('restore highs on: 8 to 10.5 kHz, all the way', on['band'] is not None and abs(on['band'][0] - 8000) <= 200
-          and abs(on['band'][1] - 10500) <= 200 and on['k'] == 1.0, f"{on['band']}, {100 * on['k']:.0f}%")
-    check('  the step above at about -4 dB re the band it comes from', abs((on['hi'] - on['src']) + 4) < 2,
+    check('restore highs on: 10.2 to 12.5 kHz, all the way', on['band'] == (10200.0, 12500.0) and on['k'] == 1.0,
+          f"{on['band']}, {100 * on['k']:.0f}%")
+    check('  the band above at about -4 dB re the band it comes from', abs((on['hi'] - on['src']) + 4) < 2,
           f"{on['hi'] - on['src']:+.1f} dB")
     check('  where there was next to nothing', on['hi'] > off['hi'] + 15, f"{on['hi'] - off['hi']:+.1f} dB over off")
     check('  the program below untouched', abs(on['main'] - off['main']) < 0.3, f"{on['main'] - off['main']:+.2f} dB")
     check('  the audio flows', abs(on['rate'] / 48000 - 1) < 0.05, f"{on['rate'] / 1e3:.1f}k a second")
+    narrow = run(True, width=8000)
+    check('  on an 8 kHz station: nothing', narrow['k'] == 0.0, f"{100 * narrow['k']:.0f}%")
 
 
 def low_end():

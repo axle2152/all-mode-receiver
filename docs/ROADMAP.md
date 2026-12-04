@@ -453,25 +453,27 @@ the monitor, and modes on the tuner.
     the three blocks are all that changed in the AM and HF receivers. On the bench: to be heard
     again.
 - [x] Noise reduction for AM (December 2026): radio/nr.py, the hiss inside the station's width.
-  FM's way (gains per critical band, its noise measured in the MPX gap) was tried first, in
-  simulation on the owner's Stereo Tool program at 30 dB C/N, and was nearly inert on dense
-  processed music (-1.2 dB of audible hiss). AM's noise is known instead: the C/N reading's
-  floor (or the floor right beside the station, up to 3 dB over it: about 2 dB on the owner's
-  recording), shaped by the channel and IF filters, half of it in each detected part. Per bin
-  (1024-sample frames, a quarter frame apart), the plain Wiener gain from the decision-directed
-  estimate (Ephraim and Malah), smoothed over three bins where the program is under 15 dB over
-  the noise, at most 10 dB of cut, opening within about 5 ms and closing over 100 ms, starting
-  closed. Chosen by ear from five WAVs of the owner's own station (33 dB C/N): FM's rule "very
-  good" but light, twice the noise "too much, can tell it's there", this one in between. Scored
-  ("heard hiss": noise over the program less 12 dB, per 21 ms and critical band, A-weighted):
-  -2.1 dB at 30 dB C/N, -2.3 in the quietest moments, 0.3 dB off 4 to 10 kHz; dense music covers
-  the hiss in most bins, so pauses and quiet passages gain most. L-R gets its own gains in
-  stereo. Smoothing every bin cost a tone between two bins 2.4 dB (its neighbours sit on the
-  window's nulls and read as noise): bins over 15 dB keep their own gain. One frame (21 ms) of
-  delay, 10 ms a call. Settings > AM clean-up > HISS REDUCTION (on); the Advanced window's
-  "Hiss taken off" meter. Tests: tests/test_nr.py (no GNU Radio) and test_gnuradio.py (a tone
-  kept to 0.1 dB, the hiss between its harmonics -10 dB; a program kept to 0.2 dB, the hiss above
-  it -10 dB). On the bench: to be heard.
+  AM's noise is known, not measured as FM's is in the MPX gap: the C/N reading's floor (or the
+  floor right beside the station, up to 3 dB over it: about 2 dB on the owner's recording),
+  shaped by the channel and IF filters, half of it in each detected part. In 1024-sample
+  frames, a quarter frame apart: the plain Wiener gain from the decision-directed estimate
+  (Ephraim and Malah), at most 10 dB of cut, opening within about 5 ms and closing over 100 ms,
+  starting closed. Five WAVs of the owner's own station (33 dB C/N) went to him: FM's rule (the
+  gains per critical band, spread back over the bins by straight lines) "very good" but light,
+  twice the noise "too much, can tell it's there", the same rule bin by bin in between. The bin
+  rule went in first (smoothed over three bins where the program was under 15 dB over the
+  noise; smoothing every bin had cost a tone between two bins 2.4 dB); after living with it
+  "a tad stronger than I had guessed", FM's rule took its place, with one change: a bin never
+  gets less than its own band's gain (straight lines alone took 0.7 dB off a lone 1 kHz tone
+  with only hiss in the bands beside it; the hiss taken stays the same to 0.1 dB). Scored on
+  the owner's Stereo Tool program ("heard hiss": noise over the program less 12 dB, per 21 ms
+  and critical band, A-weighted): -1.1 dB at 30 dB C/N, -1.3 in the quietest moments, 0.3 dB off
+  4 to 10 kHz (the bin rule: -2.0, -2.3, 0.3); -1.7 at 25 dB C/N, -0.8 at 35. Dense music covers
+  the hiss in most bands, so pauses and quiet passages gain most. L-R gets its own gains in
+  stereo. One frame (21 ms) of delay, 10 ms a call. Settings > AM clean-up > HISS REDUCTION (on);
+  the Advanced window's "Hiss taken off" meter. Tests: tests/test_nr.py (no GNU Radio) and
+  test_gnuradio.py (a tone kept to 0.1 dB, the hiss between its harmonics -10 dB; a program kept
+  to 0.2 dB, the hiss above it -10 dB). On the bench: the bin rule heard, FM's rule to be.
 - [ ] Noise reduction for SSB and CW: radio/nr.py told the band's floor, as AM's is (no carrier
   to measure against: the AGC's gain and the floor in the filter's width instead).
 - [x] Narrowband FM as a mode of its own (not broadcast FM narrowed). Two channel plans cover
@@ -630,6 +632,14 @@ item's GNU Radio test should score the same way.
   4 to 6.5, where there was next to nothing; the program below unchanged; the audio flowing).
   Perhaps later: the level following the station's own top end, not a fixed -4 dB (learned on
   Stereo Tool's processing; other processors may want more or less).
+
+  Narrowed (December 2026) after living with it: grainy at times, kinder to some music than
+  others, and in the owner's words "a gimmick and not really improving anything", like fake
+  stereo's delayed channel. It stays, off unless chosen, but only on a station that sends the
+  full 10.2 kHz, measured, heard through the full filter (in AUTO or WIDE; not the Wide key):
+  10.2 to 12.5 kHz, made up from 5.1 to 7.4. Tests: test_am_width.py (8 and 5 kHz stations, a
+  width not yet measured, NARROW: off) and test_gnuradio.py (a 10.2 kHz station: 10.2 to 12.5
+  kHz at about -4 dB re 5.1 to 7.4; nothing on an 8 kHz station).
 - [x] Bass as FM plays it (December 2026). Two first-order high-passes at 60 Hz (one against the
   carrier's DC, one for the stereo pilot) cut 40 Hz by 10 dB and 60 Hz by 6 dB, where the owner's
   Stereo Tool program runs 14 dB over the mids ("bass on AM is a bit weaker than FM"). Now one

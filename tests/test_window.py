@@ -686,7 +686,7 @@ def child(appdir, band, fonts, secs):
                     hf.append(f'Settings > AM detector: window {app.am_detector}, saved {saved.get("am_detector")}')
                 app._amdet_var.set('auto')
                 app._am_detector_changed()
-            rest_b = find(root, 'Restore highs: one step above the station (clear signals)')
+            rest_b = find(root, 'Restore highs: to 12.5 kHz on 10.2 kHz stations (clear signals)')
             if rest_b is None:
                 hf.append('Settings: no AM RESTORE row')
             else:

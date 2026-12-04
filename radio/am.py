@@ -214,18 +214,15 @@ class AMReceiver(Receiver):
     QUIET_CNR_DB     = (3.0, 12.0)  # C/N, dB in 10 kHz
     QUIET_DB         = 15.0         # well under a program (a sixth of the level)
     QUIET_S          = 0.3
-    # Restore highs (off unless chosen): one step above the filter in use is made up from the band
-    # below, shifted up into it: the program's own timing and loudness, the fine detail invented.
-    # Chosen by ear on the owner's Stereo Tool program: one step sounds right (5 to 7.5 kHz, 8 to
-    # 10.5, 10.2 to 12.5), two steps rough or tinny; the level learned from real program, -3.6 to
-    # -3.7 dB. Only once the width has settled, and on a clear signal (it would copy hiss up)
-    RESTORE_STEP_HZ  = 2500.0       # at most this far above the filter's edge
-    RESTORE_TOP_HZ   = 12500.0      # ...and never past this
-    RESTORE_MIN_HZ   = 1000.0       # a step narrower than this isn't worth making
-    RESTORE_FROM_HZ  = 4800.0       # nothing from a filter under 5 kHz (a 5 kHz station's sits within
-                                    # a filter step, BW_STEP, under it): the narrowest tried by ear was
-                                    # 5 to 7.5; lower down it would sound like a toy (owner), and
-                                    # airband and CB are meant to be narrow
+    # Restore highs (off unless chosen): on a station that sends the full 10.2 kHz, heard through
+    # the full filter, 10.2 to 12.5 kHz is made up from the band below (5.1 to 7.4 kHz), shifted up
+    # into it: the program's own timing and loudness, the fine detail invented. Tried by ear on the
+    # owner's Stereo Tool program, one step above narrower stations as well (5 to 7.5 kHz, 8 to
+    # 10.5): grainy at times, kinder to some music than others, and in the end a gimmick, like fake
+    # stereo, so it stays off unless chosen and works on full-width stations only (December 2026).
+    # Two steps sounded rough or tinny; the level learned from real program, -3.6 to -3.7 dB. Only
+    # once the station's width is measured, and on a clear signal (it would copy hiss up)
+    RESTORE_TOP_HZ   = 12500.0      # from the station's 10.2 kHz up to here
     RESTORE_DB       = -4.0
     RESTORE_CNR_DB   = (25.0, 35.0)  # off at or below, full at or above
     RESTORE_TAPS     = 513          # the complex band-pass: fixed length, so the direct path's delay
@@ -1178,7 +1175,7 @@ class AMReceiver(Receiver):
             self._hum_update()
 
     def set_restore_highs(self, on):
-        """Restore highs: one step above the filter's edge made up from the band below it."""
+        """Restore highs: 10.2 to 12.5 kHz made up from the band below, on a full-width station."""
         with self._lock:
             self.restore_on = bool(on)
 
@@ -1193,24 +1190,21 @@ class AMReceiver(Receiver):
         return [complex(v) for v in h]
 
     def _restore(self, dt):
-        """Restore highs: where, and how much (RESTORE_*)."""
-        edge = self.bw
-        step = min(self.RESTORE_STEP_HZ, edge / 2, self.RESTORE_TOP_HZ - edge)
-        settled = self.if_mode != 'auto' or self.station_set
-        on = (self.restore_on and settled and not self.wide and edge >= self.RESTORE_FROM_HZ
-              and step >= self.RESTORE_MIN_HZ and self._cnr_slow is not None)
+        """Restore highs: whether, and how much (RESTORE_*)."""
+        wide = self.AM_WIDE_HZ
+        on = (self.restore_on and self.station_set and (self.station_hz or 0.0) >= wide
+              and self.bw >= wide and not self.wide and self._cnr_slow is not None)
         frac = 0.0
         if on:
             lo, hi = self.RESTORE_CNR_DB
             frac = min(max((self._cnr_slow - lo) / (hi - lo), 0.0), 1.0)
-            band = (edge, edge + step)
-            if self.restore_band is None or abs(band[0] - self.restore_band[0]) > 50 \
-                    or abs(band[1] - self.restore_band[1]) > 50:
-                self.restore_band = band               # the band under the edge, shifted up by edge/2
-                taps = self._restore_taps(edge / 2, edge / 2 + step)
+            band = (wide, self.RESTORE_TOP_HZ)
+            if self.restore_band != band:
+                self.restore_band = band               # the band under it, shifted up by half the width
+                taps = self._restore_taps(wide / 2, wide / 2 + band[1] - band[0])
                 for ch in ('l', 'r'):
                     getattr(self, f"rbp_{ch}").set_taps(taps)
-                    getattr(self, f"rrot_{ch}").set_phase_inc(2 * math.pi * (edge / 2) / self.audio_rate)
+                    getattr(self, f"rrot_{ch}").set_phase_inc(2 * math.pi * (wide / 2) / self.audio_rate)
         k = self._restore_k + (1 - math.exp(-max(dt, 0.0) / 0.3)) * (frac - self._restore_k)
         if abs(frac - k) < 2e-3:
             k = frac

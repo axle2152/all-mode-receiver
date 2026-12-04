@@ -115,7 +115,7 @@ class SettingsWindow:
         if band_has('AM', 'am_restore'):
             r = row(t, 'AM RESTORE')
             self._amrest_var = tk.BooleanVar(value=self.am_restore)
-            w = tk.Checkbutton(r, text='Restore highs: one step above the station (clear signals)',
+            w = tk.Checkbutton(r, text='Restore highs: to 12.5 kHz on 10.2 kHz stations (clear signals)',
                                variable=self._amrest_var, command=self._am_restore_changed, **cb)
             w.pack(side=tk.LEFT)
             tips.bind(w, TIPS['amrestore'])

@@ -88,10 +88,11 @@ It also shows how many data groups arrive each second and how many are lost.
   while the AM stereo pilot tone stays out of the sound.
 - **Hiss reduction** (on unless you turn it off, in Settings > AM clean-up). Takes the background
   hiss down inside the station's own width, where no filter can reach it. The radio knows how
-  much hiss to expect from the signal quality, and turns down each narrow slice of the sound
-  only while the hiss there is louder than the program, never by more than 10 dB, so the treble
-  and the music stay as they were. Pauses and quiet passages gain the most; loud, busy music
-  already covers most of the hiss.
+  much hiss to expect from the signal quality, and turns down each band of the sound (narrow in
+  the bass, wider in the treble, the way the ear hears) only while the hiss there is louder than
+  the program, never by more than 10 dB, so the treble and the music stay as they were. It is
+  the same rule FM's noise reduction uses. Pauses and quiet passages gain the most; loud, busy
+  music already covers most of the hiss.
 - **Hum filter** (on unless you turn it off, in Settings > AM clean-up). A dongle powered from a
   laptop's charger, or sharing a USB port with mains-powered gear, can hum on every station: a
   buzz at 120 Hz and its multiples (100 Hz where the mains is 50 Hz). The radio listens for
@@ -99,13 +100,13 @@ It also shows how many data groups arrive each second and how many are lost.
   only 2 Hz wide, too narrow to hear. It needs about 12 seconds to find them, and keeps them
   from station to station. Running the laptop on its battery, or giving the dongle a powered
   USB hub away from the charger, cures the cause.
-- **Restore highs** (off unless you turn it on, in Settings). A station that sends only 5 or
-  8 kHz of audio loses its sparkle; this makes up one more step of treble, about 2.5 kHz,
-  from the sound just below where the station stops: 5 kHz becomes 7.5, 8 becomes 10.5, and a
-  full 10.2 kHz station gets 12.5. The rhythm and loudness of the made-up treble come from the
-  program itself; the fine detail is invented, which is why it stops at one step. It only
-  works on a clear signal (on a weak one it would just add hiss) and never on a station narrower
-  than 5 kHz.
+- **Restore highs** (off unless you turn it on, in Settings). On a station that sends the
+  full 10.2 kHz of audio, it adds a little more sparkle above that, up to 12.5 kHz, made up
+  from the sound just below. The rhythm and loudness of the made-up treble come from the
+  program itself, but the fine detail is invented, so think of it as an effect, like the fake
+  stereo of old radios, rather than a repair: some music suits it, some sounds grainy. It only
+  works on a clear signal (on a weak one it would just add hiss) and leaves narrower stations
+  alone.
 - **NRSC-1 de-emphasis**, to undo the treble boost many US AM stations transmit.
 - **Station data from add-ons.** With an add-on installed that decodes station data on AM
   (see `docs/ADDONS.md`), the tuner shows it the way it shows RDS on FM: call letters, name,
