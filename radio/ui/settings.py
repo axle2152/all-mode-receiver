@@ -112,6 +112,27 @@ class SettingsWindow:
                                    command=self._am_detector_changed, **rb)
                 w.pack(side=tk.LEFT, padx=1)
                 tips.bind(w, TIPS['amdet'])
+        if band_has('AM', 'am_restore'):
+            r = row(t, 'AM RESTORE')
+            self._amrest_var = tk.BooleanVar(value=self.am_restore)
+            w = tk.Checkbutton(r, text='Restore highs: to 12.5 kHz on 10.2 kHz stations (clear signals)',
+                               variable=self._amrest_var, command=self._am_restore_changed, **cb)
+            w.pack(side=tk.LEFT)
+            tips.bind(w, TIPS['amrestore'])
+        if band_has('AM', 'am_nr') or band_has('AM', 'am_hum'):
+            r = row(t, 'AM CLEAN-UP')
+            if band_has('AM', 'am_nr'):
+                self._amnr_var = tk.BooleanVar(value=self.am_nr)
+                w = tk.Checkbutton(r, text='HISS REDUCTION', variable=self._amnr_var,
+                                   command=self._am_nr_changed, **cb)
+                w.pack(side=tk.LEFT)
+                tips.bind(w, TIPS['amnr'])
+            if band_has('AM', 'am_hum'):
+                self._amhum_var = tk.BooleanVar(value=self.am_hum)
+                w = tk.Checkbutton(r, text='HUM FILTER', variable=self._amhum_var,
+                                   command=self._am_hum_changed, **cb)
+                w.pack(side=tk.LEFT, padx=(14, 0))
+                tips.bind(w, TIPS['amhum'])
         if any(band_has(b, 'blankers') for b in RECEIVERS):     # AM, shortwave, SSB, CW
             r = row(t, 'BLANKERS')
             self._ib_var = tk.BooleanVar(value=self.am_ib)
@@ -418,6 +439,24 @@ class SettingsWindow:
         self.am_ib, self.am_nb = bool(self._ib_var.get()), self._amnb_var.get()
         if self.tb is not None and self.tb.has('blankers'):
             self.tb.set_blankers(impulse=self.am_ib, noise=self.am_nb)
+        self._save_settings()
+
+    def _am_restore_changed(self):
+        self.am_restore = bool(self._amrest_var.get())
+        if self.tb is not None and self.tb.has('am_restore'):
+            self.tb.set_restore_highs(self.am_restore)
+        self._save_settings()
+
+    def _am_nr_changed(self):
+        self.am_nr = bool(self._amnr_var.get())
+        if self.tb is not None and self.tb.has('am_nr'):
+            self.tb.set_noise_reduction(self.am_nr)
+        self._save_settings()
+
+    def _am_hum_changed(self):
+        self.am_hum = bool(self._amhum_var.get())
+        if self.tb is not None and self.tb.has('am_hum'):
+            self.tb.set_hum_filter(self.am_hum)
         self._save_settings()
 
     def _am_detector_changed(self):

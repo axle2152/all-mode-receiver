@@ -75,6 +75,24 @@ TIPS = dict(
            "own treble doesn't count). Each one's whistle is notched out at its own pitch while the "
            "filter is open wide enough to hear it; a strong one also narrows the filter, against its "
            "splatter. 'none': no carrier there.",
+    amrestore="Restore highs: on a station that sends the full 10.2 kHz, makes up treble above it, to "
+              "12.5 kHz, from the program just below (5.1 to 7.4 kHz). The timing and loudness are the "
+              "program's own; the fine detail is invented, so it's an effect, not a repair: some music "
+              "suits it, some sounds grainy. Narrower stations are left alone. Only once the radio has "
+              "measured the station's width, through the full filter, and only on a clear signal (it "
+              "would copy hiss up too): it fades in between 25 and 35 dB of signal quality.",
+    amhum="Hum filter: a dongle powered from a laptop's charger, or sharing a USB port with mains "
+          "gear, can hum on every station (120, 240, 360 Hz in North America; 100, 200, 300 Hz where "
+          "the mains is 50 Hz). The radio listens for those steady lines, exactly where the mains puts "
+          "them, and takes each out with a notch 2 Hz wide, too narrow to hear. It needs about 12 "
+          "seconds to find them, and keeps them from station to station. Better still: run the laptop "
+          "on its battery, or move the dongle off the charger's USB port.",
+    amnr="Hiss reduction: takes the background hiss down inside the station's own width, where no "
+         "filter can reach it. The radio knows how much hiss to expect from the signal quality, and "
+         "turns down each band of the sound (narrow in the bass, wider in the treble, as the ear "
+         "hears) only while the hiss there is louder than the program: never more than 10 dB, so the "
+         "treble and the music stay as they were. The same rule as FM's noise reduction. Speech "
+         "pauses and quiet passages gain the most; loud, busy music already covers the hiss.",
     amdet="How AM is detected. ENVELOPE: as every ordinary AM radio does. SYNC: locked to the carrier, "
           "so when the carrier fades on its own (the mush zone at night, selective fading) the sound "
           "doesn't distort or swell. AUTO: the envelope while the carrier is steady, synchronous from "
@@ -95,6 +113,9 @@ TIPS = dict(
           "crashes, sparks.",
     hf_nb="Noise blanker: share of the time it's patching pulses. It raises its own threshold if this "
           "passes 1%, so it never eats the signal.",
+    lamp_hum="The hum filter has found mains hum and is notching it out (the Advanced text says where).",
+    am_nr="How much the hiss reduction is taking off just now, averaged across the station's width: "
+          "a dB or two on a strong station's music, more in pauses and on weaker stations (at most 10).",
     lamp_blank="A blanker is catching noise pulses or glitches.",
     am_stereo="How much stereo is let through. Weak signals blend toward mono.",
     am_level="Carrier level at the receiver, in dB below full scale.",

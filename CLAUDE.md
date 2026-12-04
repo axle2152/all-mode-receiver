@@ -17,7 +17,10 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   receivers (GNU Radio top blocks); `sync.py` the AM receiver's synchronous detection (its level,
   numpy, tested without GNU Radio, in a Python block); `blanker.py` the impulse and noise blankers AM and HF share
   (a numpy core, tested without GNU Radio, in a Python block; the noise blanker predicts the
-  band, so test it on a band with strong stations, not one station in noise); `ui/bandplan.py` the bands, modes and filters behind the
+  band, so test it on a band with strong stations, not one station in noise); `nr.py` the AM
+  receiver's hiss reduction (told its noise from the C/N reading, numpy, tested without GNU
+  Radio) and `hum.py` its hum filter (finds mains hum lines in L+R; the notches are GNU Radio
+  biquads in `am.py`); `ui/bandplan.py` the bands, modes and filters behind the
   Bands & Modes unit (a dot-matrix menu display, `vfd.MenuVfd`, with soft keys); `meters.py` the read-only metering taps; `addons.py` finds installed add-ons;
   `ui/` is the window (`app.py` with the Settings and Advanced windows as mixins in
   `settings.py` and `advanced.py`; displays, widgets, artwork, fonts, theme, constants in
@@ -84,6 +87,8 @@ Run before every commit:
     python3 tests/test_bandplan.py
     python3 tests/test_agc.py
     python3 tests/test_blanker.py
+    python3 tests/test_nr.py
+    python3 tests/test_hum.py
     python3 tests/test_window.py          # needs a screen; headless Linux: xvfb-run -a ...
     python3 tests/test_gnuradio.py        # needs GNU Radio (apt install gnuradio gr-osmosdr)
     python3 tests/test_nfm.py             # needs GNU Radio; narrow FM on a pretend repeater

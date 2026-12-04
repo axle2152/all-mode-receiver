@@ -157,6 +157,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self.am_wide    = bool(saved.get('am_wide', False))
         self.am_stereo  = saved.get('am_stereo', 'auto')
         self.am_detector = saved.get('am_detector', 'auto')
+        self.am_restore = bool(saved.get('am_restore', False))
+        self.am_nr = bool(saved.get('am_nr', True))
+        self.am_hum = bool(saved.get('am_hum', True))
         self.am_ib      = saved.get('am_ib', True)
         self.am_nb      = saved.get('am_nb', 'off')
         self.am_normal_hz = saved.get('am_normal_hz', 8000)
@@ -343,6 +346,12 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             out['am_stereo'] = raw['am_stereo']
         if raw.get('am_detector') in ('auto', 'envelope', 'sync'):
             out['am_detector'] = raw['am_detector']
+        if isinstance(raw.get('am_restore'), bool):
+            out['am_restore'] = raw['am_restore']
+        if isinstance(raw.get('am_nr'), bool):
+            out['am_nr'] = raw['am_nr']
+        if isinstance(raw.get('am_hum'), bool):
+            out['am_hum'] = raw['am_hum']
         if isinstance(raw.get('am_ib'), bool):
             out['am_ib'] = raw['am_ib']
         if raw.get('am_nb') in ('off', 'low', 'med', 'high'):
@@ -507,6 +516,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             'am_wide': bool(self.am_wide),
             'am_stereo': self.am_stereo,
             'am_detector': self.am_detector,
+            'am_restore': bool(self.am_restore),
+            'am_nr': bool(self.am_nr),
+            'am_hum': bool(self.am_hum),
             'am_ib': bool(self.am_ib),
             'am_nb': self.am_nb,
             'am_normal_hz': int(self.am_normal_hz),
@@ -685,6 +697,12 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             tb.set_stereo_system(self.am_stereo)
         if tb.has('am_sync'):
             tb.set_detector(self.am_detector)
+        if tb.has('am_restore'):
+            tb.set_restore_highs(self.am_restore)
+        if tb.has('am_nr'):
+            tb.set_noise_reduction(self.am_nr)
+        if tb.has('am_hum'):
+            tb.set_hum_filter(self.am_hum)
         if tb.has('blankers'):
             tb.set_blankers(impulse=self.am_ib, noise=self.am_nb)
         self._mode_applied = None                      # a new receiver: send it all (a new one can
