@@ -54,7 +54,9 @@ class Addon:
 
     def update(self, now):
         """Called about every 20 ms from the receiver's own update, holding its lock.
-        Return a dict of station data (see below), or None for nothing new."""
+        Return a dict of station data (see below), or None for nothing new. The receiver keeps
+        what was reported last until the next retune, so once synced has been reported true,
+        report it false when it goes (returning None leaves the lamps lit)."""
 
     def readout(self):
         """A line for the Advanced window, under the station details, or ''."""
