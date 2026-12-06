@@ -19,8 +19,9 @@ without the dongle:
   - each blanker setting run over the same samples: the pulses it patched, and the crackle
     left in the channel you'd hear
 
-Paste what it prints into the chat. If you can, attach blanker_check.cs8 too, so the noise
-itself can be played through the receiver and looked at.
+Paste what it prints into the chat. If you can, attach blanker_check.cs8 and
+blanker_check.cs8.json too (the recording, and the frequency and readings it was made with),
+so the noise itself can be played through the receiver and looked at.
 """
 import argparse
 import json
@@ -157,8 +158,9 @@ def stations(x, meta, n=4096):
     P = np.fft.fftshift(P / segs)
     f = np.fft.fftshift(np.fft.fftfreq(n, 1 / meta['rate']))
     floor = float(np.median(P))
+    # (the dongle's own DC offset sits at its centre, which the receivers keep clear of stations)
     peaks = [i for i in range(3, n - 3) if P[i] == P[i - 3:i + 4].max() and P[i] > 100 * floor
-             and abs(f[i]) < 0.45 * meta['rate']]
+             and 1e3 < abs(f[i]) < 0.45 * meta['rate']]
     peaks.sort(key=lambda i: -P[i])
     kept = []
     for i in peaks:
@@ -168,9 +170,10 @@ def stations(x, meta, n=4096):
     tuned = f.searchsorted(-meta['lo_offset'])
     near = slice(max(0, tuned - 3), tuned + 4)
     tuned_db = 10 * math.log10(float(P[near].max()) / top) if kept else None
+    over = 10 * math.log10(float(P[near].max()) / floor)          # the tuned carrier over the noise
     dial = lambda i: meta['freq'] + meta['lo_offset'] + f[i]      # noqa: E731
     return [(dial(i), 10 * math.log10(P[i] / top)) for i in kept[:6]], tuned_db, \
-        10 * math.log10(floor / top) if kept else None
+        10 * math.log10(floor / top) if kept else None, over
 
 
 def fmt_hz(hz):
@@ -250,7 +253,11 @@ def analyse(path, meta):
     med = float(np.median(np.abs(x[::4])))
     print(f"The dongle's samples: median {20 * math.log10(max(med, 1e-9)):.1f} dBFS, "
           f"{100 * clip:.3f}% at full scale (clipping)")
-    st, tuned_db, floor_db = stations(x, meta)
+    st, tuned_db, floor_db, over_db = stations(x, meta)
+    if not st:
+        print('No stations at all in the 960 kHz the dongle sends, only its own noise.')
+    elif over_db < 10:
+        print(f"Nothing at {fmt_hz(meta['freq'])} stands out of the noise ({over_db:.0f} dB over it).")
     if st:
         print('Strongest stations in the 960 kHz the dongle sends (dB against the strongest):')
         for hz, db in st:
@@ -293,7 +300,15 @@ def analyse(path, meta):
     gain = off['crackle'] - best['crackle']
     print('\n=== In plain words ===')
     few = cen is None or cen['by'][15] < 1
-    if few:
+    if not st and meta['band'] == 'am':
+        print('The dongle heard no stations at all, so this says nothing about the noise on a station.\n'
+              'Most dongles (an RTL-SDR Blog V3, a Nooelec NESDR) reach AM by direct sampling: run it\n'
+              'again without --am-source. --am-source native is only for a dongle that tunes HF itself\n'
+              '(an RTL-SDR Blog V4).')
+    elif not st or over_db < 10:
+        print(f"Nothing stands out of the noise at {fmt_hz(meta['freq'])}: check the frequency, and run\n"
+              'it again tuned to a station.')
+    elif few:
         print('Hardly any pulses stand clear of the band here, so there is little for a blanker to\n'
               'catch: the noise you hear is more likely hiss or a steady buzz, which noise reduction\n'
               '(next on the list) is for.')
@@ -309,7 +324,8 @@ def analyse(path, meta):
         print(f'{100 * clip:.2f}% of the samples are at full scale: the dongle is overloaded, and its clipping\n'
               'makes noise of its own that no blanker removes.')
     print('\nPlease paste everything above into the chat' +
-          (f', and attach {os.path.basename(path)} if you can.' if os.path.exists(path) else '.'))
+          (f', and attach {os.path.basename(path)} and {os.path.basename(path)}.json if you can.'
+           if os.path.exists(path) else '.'))
 
 
 def main():

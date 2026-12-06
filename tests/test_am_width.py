@@ -100,6 +100,8 @@ def main():
 
     station_width()
     neighbours()
+    quiet()
+    restore()
 
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0
@@ -228,6 +230,45 @@ def neighbours():
     tb.bw = 10200.0
     feed(psd(treble=True), 3.0)
     is_("the neighbours gone: no notch", (tb.adj_sides, tb.notch_on), ({}, False))
+
+def quiet():
+    """The audio comes down as the C/N falls toward nothing there: 15 dB down at 3 dB C/N or
+    under (an empty frequency reads about -10), nothing from 12 dB up, halfway between."""
+    print("\nQuiet on noise")
+    got = []
+    for cnr in (-9.0, 3.0, 7.5, 12.0, 40.0):
+        tb = settle(receiver(10200), cnr)
+        got.append(round(float(20 * np.log10(tb._quiet_k)), 1))
+    is_("audio level (dB) at C/N -9, 3, 7.5, 12, 40 dB", got, [-15.0, -15.0, -7.5, 0.0, 0.0])
+
+def restore():
+    """Restore highs: off unless chosen; only on a station that sends the full 10.2 kHz, measured,
+    through the full filter: 10.2 to 12.5 kHz; faded in between 25 and 35 dB C/N."""
+    print("\nRestore highs")
+    got = []
+    for chosen, width, cnr, settled, wide, mode in (
+            (False, 10200, 40, True, False, 'auto'), (True, 10200, 40, True, False, 'auto'),
+            (True, 10200, 30, True, False, 'auto'), (True, 10200, 20, True, False, 'auto'),
+            (True, 8000, 40, True, False, 'auto'), (True, 5000, 40, True, False, 'auto'),
+            (True, 10200, 40, False, False, 'auto'), (True, 10200, 40, True, True, 'auto'),
+            (True, 10200, 40, True, False, 'wide'), (True, 8000, 40, True, False, 'wide'),
+            (True, 10200, 40, True, False, 'narrow')):
+        tb = receiver(10200)
+        tb._measure_edge = lambda now, P: None
+        tb.station_hz, tb.station_set = float(width), settled
+        tb.set_restore_highs(chosen)
+        tb.set_if_mode(mode)
+        if wide:
+            tb.set_wide(True)
+        settle(tb, cnr)
+        got.append((tb.restore_band if tb._restore_k > 0 else None, round(tb._restore_k, 2)))
+    is_("off unless chosen", got[0], (None, 0.0))
+    is_("10.2 kHz station, 40 dB C/N: 10.2-12.5 kHz, all the way", got[1], ((10200.0, 12500.0), 1.0))
+    is_("...30 dB: half; 20 dB: off", (got[2][1], got[3][1]), (0.5, 0.0))
+    is_("8 kHz and 5 kHz stations: off", (got[4][1], got[5][1]), (0.0, 0.0))
+    is_("width not measured yet: off; Wide key: off", (got[6][1], got[7][1]), (0.0, 0.0))
+    is_("IF Wide: on a 10.2 kHz station only; IF Narrow: off", (got[8], got[9][1], got[10][1]),
+        (((10200.0, 12500.0), 1.0), 0.0, 0.0))
 
 if __name__ == '__main__':
     sys.exit(main())

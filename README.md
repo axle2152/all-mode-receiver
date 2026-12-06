@@ -76,6 +76,37 @@ It also shows how many data groups arrive each second and how many are lost.
   Settings > AM detector: AUTO switches to it when the signal starts fading and back once it's
   steady; ENVELOPE is the ordinary way; SYNC keeps it on. AM stereo stations always play the
   ordinary way, which their stereo is built for.
+- **Quiet between stations.** Tuned to an empty frequency, or a station lost in the noise, an AM
+  radio of this kind would play the hiss at full blast, louder than a station. This one turns it
+  well down (by 15 dB when there's nothing there, less as a station comes up out of the noise,
+  not at all on a clear one).
+- **Quiet while tuning.** Step from station to station (750, 740, 730...) and there's no crash
+  of noise or burst of a loud station in between: the sound mutes for the moment it takes the
+  new frequency to arrive (the dongle goes on sending the old one for a fraction of a second),
+  then the new station fades in.
+- **Full bass.** The bass stations send comes through as it does on FM, flat down to 40 Hz,
+  while the AM stereo pilot tone stays out of the sound.
+- **Hiss reduction** (on unless you turn it off, in Settings > AM clean-up). Takes the background
+  hiss down inside the station's own width, where no filter can reach it. The radio knows how
+  much hiss to expect from the signal quality, and turns down each band of the sound (narrow in
+  the bass, wider in the treble, the way the ear hears) only while the hiss there is louder than
+  the program, never by more than 10 dB, so the treble and the music stay as they were. It is
+  the same rule FM's noise reduction uses. Pauses and quiet passages gain the most; loud, busy
+  music already covers most of the hiss.
+- **Hum filter** (on unless you turn it off, in Settings > AM clean-up). A dongle powered from a
+  laptop's charger, or sharing a USB port with mains-powered gear, can hum on every station: a
+  buzz at 120 Hz and its multiples (100 Hz where the mains is 50 Hz). The radio listens for
+  those steady tones, exactly where the mains puts them, and takes each one out with a notch
+  only 2 Hz wide, too narrow to hear. It needs about 12 seconds to find them, and keeps them
+  from station to station. Running the laptop on its battery, or giving the dongle a powered
+  USB hub away from the charger, cures the cause.
+- **Restore highs** (off unless you turn it on, in Settings). On a station that sends the
+  full 10.2 kHz of audio, it adds a little more sparkle above that, up to 12.5 kHz, made up
+  from the sound just below. The rhythm and loudness of the made-up treble come from the
+  program itself, but the fine detail is invented, so think of it as an effect, like the fake
+  stereo of old radios, rather than a repair: some music suits it, some sounds grainy. It only
+  works on a clear signal (on a weak one it would just add hiss) and leaves narrower stations
+  alone.
 - **NRSC-1 de-emphasis**, to undo the treble boost many US AM stations transmit.
 - **Station data from add-ons.** With an add-on installed that decodes station data on AM
   (see `docs/ADDONS.md`), the tuner shows it the way it shows RDS on FM: call letters, name,
@@ -277,6 +308,8 @@ samples:
     python3 tests/test_display.py        # the frequency display reads every band right
     python3 tests/test_bandplan.py       # the bands, their usual modes, channels and repeater offsets
     python3 tests/test_agc.py            # the SSB/CW AGC: steady level, no overshoot, hang and decay
+    python3 tests/test_nr.py             # AM hiss reduction: hiss down, tones and program kept
+    python3 tests/test_hum.py            # AM hum filter: finds mains hum, not music or test tones
     python3 tests/test_window.py         # the whole window runs on AM and FM
 
 With GNU Radio installed (still no dongle needed), these run the real receivers on pretend

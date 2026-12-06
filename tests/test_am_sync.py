@@ -11,7 +11,8 @@ SYNC. The audio is scored against the program: the distortion and noise left onc
 filter fitted to each 85 ms is taken out (the comb filtering an echo makes, which no detector
 can remove, doesn't count). Then AUTO on that station and on a steady one, an AM stereo pilot
 keeping the envelope even with SYNC chosen, and the audio flowing steadily. December 2026: the
-steady station's floor -27.3 dB; fading, the envelope -15.7 dB and sync -26.0 dB.
+steady station's floor -27.3 dB; fading, the envelope -15.7 dB and sync -26.0 dB; with the hiss
+reduction on (as the window starts it), -28.9, -15.7 and -27.1 dB (the bin rule: -29.2, -15.8, -27.3).
 """
 import math
 import os
@@ -61,6 +62,12 @@ def core():
     x = 0.3 * (1 + m) * np.exp(1j * 0.7)                 # a carrier at some phase, 50% modulated
     out = core_.process(x, np.full(len(x), 0.3 * np.exp(1j * 0.7)))
     check('the channel turned to the carrier: 1 + modulation', np.allclose(out, 1 + m), f"{np.max(np.abs(out - 1 - m)):.1e}")
+    core_ = SyncLevelCore(CH, 2.0)                        # no carrier: the narrow-filtered "carrier"
+    n = (rng.normal(size=CH) + 1j * rng.normal(size=CH)) * 0.01   # is a sliver of the noise
+    sliver = np.full(CH, 0.0005 + 0j)
+    out = np.concatenate([core_.process(n[i:i + 480], sliver[i:i + 480]) for i in range(0, CH, 480)])
+    rms = float(np.sqrt(np.mean(out[CH // 2:] ** 2)))
+    check('no carrier: held to the envelope, not blown up by the sliver', rms < 2.5, f"rms {rms:.2f} (by the sliver: ~14)")
 
 
 def station(fading=True, pilot=False, seed=3):
