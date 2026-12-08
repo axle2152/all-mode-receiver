@@ -218,6 +218,16 @@ so switching between them is instant.
   left it and picks its usual mode. On the channelized bands (CB, FRS/GMRS, weather, MURS,
   marine, TV) the radio goes channel to channel and shows the channel number, and you can give
   each a home channel. Hide the unit, and the tuner and monitor make a plain broadcast radio.
+- **Band plans for where you are** (Settings > Region): the Americas, Europe & Africa, the UK &
+  Ireland, Asia-Pacific, Japan, Australia or New Zealand. Medium wave steps 9 kHz outside the
+  Americas, FM uses the local band and de-emphasis (Japan's 76-95 MHz; 50 microseconds almost
+  everywhere but the Americas, so it doesn't sound dull), and the amateur bands, repeater offsets,
+  airband channels (8.33 kHz in Europe) and marine channel numbers follow the region. Personal
+  radio follows too: PMR446 in Europe, the UK's own CB channels, UHF CB in Australia (PRS in New
+  Zealand), Japan's eight CB channels. Analog TV uses the region's old channels, PAL or NTSC, for
+  listening to an old VCR or game console's RF output; channels since given to mobile phones are
+  left off. A band the region doesn't have, like NOAA weather or MURS outside the US, isn't
+  offered.
 - Panels that size themselves to your screen, so the lettering stays readable on a laptop, a
   big monitor or a 4K screen (or pick a size in Settings).
 - An Advanced window with the full diagnostics.

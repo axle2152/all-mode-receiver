@@ -12,8 +12,10 @@ listeners alike.
 rides out the mush zone, the IF width the station actually sends, and cancelling steady
 neighbours 10 kHz either side. Then the rest of Phase 6: noise reduction for SSB and CW; a
 passband shift, a notch and an AGC speed setting for SSB and CW, DSB, and DCS for narrowband
-FM. FM at a lower sample rate can go in any time. Phases 0 to 5 are done, and Phase 6's HF and
-narrowband FM receivers and blankers.
+FM. FM at a lower sample rate can go in any time, and AM at 9 kHz channel spacing for the
+regions that use it. Phases 0 to 5 are done (regions and tuning steps in December 2026; the split
+layout for small screens is the one left), and Phase 6's HF and narrowband FM receivers and
+blankers.
 
 ## Phase 0: Linux and the README (done)
 
@@ -410,7 +412,7 @@ the monitor, and modes on the tuner.
   69.3 stay apart), shown in the second text row (PL 100.0, or TSQ 100.0 with tone squelch),
   and kept out of the speaker; Tone squelches on the tone heard or a preset's; Rev at the band
   plan's offset or a preset's (GMRS +5 MHz on 15-22). DCS still to come.
-- [ ] Regions, chosen in Settings, because band edges and channel spacing depend on where you
+- [x] Regions, chosen in Settings, because band edges and channel spacing depend on where you
   are:
   - AM: 530 to 1700 kHz in 10 kHz steps in the Americas; 531 to 1602 kHz in 9 kHz steps in
     Europe, Africa and most of Asia (to 1701 kHz in Australia); long wave, 153 to 279 kHz in
@@ -423,10 +425,59 @@ the monitor, and modes on the tuner.
     2, 1 and 3), and a few by country (60 m).
   - Public service and utility bands differ by country too (airband channels 8.33 kHz apart
     in much of Europe and 25 kHz in the US; CB on AM in the US and mostly FM in Europe).
-- [ ] Tuning steps by mode, with a setting to change them: 5 kHz for AM and narrowband FM on
+
+  Done (December 2026), Settings > Region, seven of them (radio/ui/bandplan.py set_region; the
+  Americas exactly as before, band for band): the Americas; Europe & Africa and the UK & Ireland
+  (ITU Region 1: MW 531-1602 kHz in 9 kHz, FM 87.5-108 in 100 kHz, IARU Region 1's bands with 40 m
+  to 7.2 and 80 m to 3.8, a 4 m band, 2 m repeaters -600 kHz on 145.6-145.8, 70 cm -7.6 MHz, or
+  the UK's reversed pairs, +1.6 MHz on 433.0-433.375; airband 8.33 kHz; CB on its 40 CEPT
+  channels in FM, the UK's 27/81 channels too, PMR446's 16); Asia-Pacific (Region 3: MW 9 kHz,
+  40 m to 7.2, 2 m 144-148, no repeater offsets built in, as they vary by country; CB on AM);
+  Japan (FM 76-95 MHz since the wide-FM extension, no 60 m, 2 m 144-146, repeaters only on 70 cm
+  (outputs 439-440, -5 MHz) and 23 cm; its eight 27 MHz CB channels); Australia (MW to 1701 kHz,
+  40 m to 7.3, 70 cm 420-450 with the WIA's -7 MHz pairs (2015), 2 m -600 kHz under 147.0 and
+  +600 above, UHF CB's 80 channels with repeaters 750 kHz up on 1-8 and 41-48, 22-23 and 61-63
+  left off); New Zealand (the same UHF CB as PRS, 70 cm -5 MHz). Outside the Americas marine VHF
+  takes the international channel table (the coast's side of the duplex ones, 87 and 88 as
+  ship-to-ship) and there are no NOAA weather, MURS, FRS/GMRS or police and fire bands (public
+  safety is digital nearly everywhere else). FM's de-emphasis follows too: 50 us outside the
+  Americas (the FM receiver's new set_deemphasis; 75 us still everywhere in the Americas, where
+  the receiver's trace is identical to before). Settings keep every region's bands, presets and
+  home channels, so going back finds them; a band the new region lacks moves to FM.
+
+  Analog TV by region too (the owner's: for an old VCR or game console's RF modulator), each
+  channel on its sound carrier, and without the channels since given to mobile phones: Europe,
+  Africa and Asia-Pacific the CCIR plan (E2-E12 at 7 MHz, UHF 21-48 at 8 MHz, sound 5.5 MHz over
+  the picture, PAL's 50 us); the UK & Ireland System I (UHF 21-48, sound 6.0 MHz over: a
+  modulator's channel 36 is 597.25 MHz); Japan NTSC-J (J1-J12, 7 and 8 overlapping, UHF 13-52,
+  75 us); Australia (0-12 with 10 and 11 where they've been since 2001, UHF 28-51 at 7 MHz;
+  channel 0 typed as 0 alone); New Zealand (1-11, UHF 21-48). BTSC was never used with PAL or
+  SECAM (only Brazil's PAL-M): PAL's stereo was A2 (Zweikanalton: Germany, Australia...) or
+  NICAM (the UK, Scandinavia, New Zealand...), and Japan's was EIAJ; the radio plays each one's
+  mono sound, and their stereo could come as add-ons like BTSC.
+
+  Tests: test_bandplan.py (every band in every region sane, homes in their bands, the groups'
+  lines fit; each region's TV, CB, PMR446, UHF CB and marine tables; edges, offsets and steps
+  that differ), test_window.py (Settings > Region: Europe's 9 kHz MW, PMR446 and PAL TV, Japan's
+  FM, Australia's channel 0 and UHF CB, back to the Americas from a band it lacks; saved),
+  test_gnuradio.py (real GNU Radio: a 9.1 kHz tone 3.25 dB louder at 50 us than 75, 1.1 kHz
+  0.54 dB, as calculated). Not done: Eastern Europe's OIRT band and TV channels, China's TV
+  channels (System D), and the NTSC countries of Asia-Pacific (South Korea, Taiwan, the
+  Philippines: their TV channels are the Americas' table).
+- [ ] AM at 9 kHz channel spacing. The AM receiver is built round neighbours 10 kHz away: it
+  finds a neighbour by its carrier at 10 kHz, notches the whistle near 10 kHz, opens to 10.2 kHz
+  (NRSC-1, a US rule) and reads the station's width against the noise at 11-12 kHz. In a 9 kHz
+  region neighbours sit 9 kHz away: their whistles aren't notched and don't narrow the filter,
+  and the width reading waits while a neighbour fills 11-12 kHz. Tuning in 9 kHz steps works
+  already (Settings > Region); the receiver's neighbour handling wants the channel spacing as a
+  setting, tested in GNU Radio as the 10 kHz case is.
+- [x] Tuning steps by mode, with a setting to change them: 5 kHz for AM and narrowband FM on
   the shortwave and amateur bands, 10 Hz or 1 Hz for SSB and CW. Done so far: SSB and CW step
   100 Hz (Fine tune 10 Hz), and a band key brings back exactly where the band was left. The
   setting is still to come.
+  Done (December 2026): Settings > SSB / CW step (10, 50, 100, 500 Hz or 1 kHz) and fine tune (1 or
+  10 Hz); the Bands & Modes display shows the step. AM and narrow FM keep their band's steps (5 kHz
+  on shortwave, the band plan's on the amateur bands). Test: test_window.py (500 Hz and 1 Hz on 20 m).
 - [x] Channelized bands (the owner's idea): CB (40), FRS/GMRS (22; GMRS repeater pairs on
   15-22), weather (WX1-7), MURS (1-5) and marine VHF (US numbering; 18A shows as 18) tune
   channel to channel, in channel order (CB's 23 between 22 and 24), the number keys pick a

@@ -39,7 +39,7 @@ class FakeDongle(gr.hier_block2):
     receiver's sample rate and in real time. Retuning moves the station in the band."""
 
     def __init__(self, rate, mode, station_hz, cnr_db, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-                 neighbours=(), on_air=True):
+                 neighbours=(), on_air=True, fm_tone=1000.0):
         gr.hier_block2.__init__(self, 'fake_dongle', gr.io_signature(0, 0, 0),
                                 gr.io_signature(1, 1, gr.sizeof_gr_complex))
         self.station_hz = self.centre = station_hz
@@ -75,8 +75,8 @@ class FakeDongle(gr.hier_block2):
                 self.connect(base, (turned, 0))
                 self.connect(total, pm, (turned, 1))
                 self._keep, base = (tones, total, pm), turned
-        else:                                  # 1 kHz tone at 50 kHz deviation, mono
-            tone = analog.sig_source_f(rate, analog.GR_SIN_WAVE, 1000.0, 1.0)
+        else:                                  # 1 kHz tone (or fm_tone) at 50 kHz deviation, mono
+            tone = analog.sig_source_f(rate, analog.GR_SIN_WAVE, fm_tone, 1.0)
             base = analog.frequency_modulator_fc(2 * math.pi * 50e3 / rate)
             self.connect(tone, base)
             amp = 0.3
@@ -130,7 +130,7 @@ class Speaker(gr.hier_block2):
 
 
 def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-             neighbours=(), on_air=True):
+             neighbours=(), on_air=True, fm_tone=1000.0):
     """The real receiver class, with the pretend dongle and a silent sound card."""
     from radio.am import AMReceiver
     from radio.fm.receiver import FMStereoReceiver
@@ -140,7 +140,7 @@ def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 
     class Rx({'AM': AMReceiver, 'NFM': NFMReceiver, 'HF': HFReceiver}.get(band, FMStereoReceiver)):
         def _make_source(self, args):
             return FakeDongle(self.samp_rate, band, station_hz, cnr_db, phase_tone, am_tones, am_noise, neighbours,
-                              on_air)
+                              on_air, fm_tone)
 
         def _make_audio_sink(self, rate, device):
             return Speaker()
@@ -207,6 +207,34 @@ def run(band, freq):
         check('no stereo pilot on a mono station', not tb.stereo_indicator, f"pilot {tb.pilot_level:.3f}")
     tb.stop()
     tb.wait()
+
+
+def deemphasis():
+    """Broadcast FM's de-emphasis, 75 us (the Americas) or 50 us (most of the world): a 9.1 kHz tone
+    (its lines well clear of the DC canceller) plays 3.25 dB louder at 50, its 1 kHz neighbour
+    the same."""
+    def level(us, hz):
+        tb = receiver('FM', 90.5e6, fm_tone=hz)(freq=90.5e6, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_deemphasis(us)
+        tb.start()
+        time.sleep(4.0)
+        x = np.asarray(tb.audio_sink.left.data())[-2 * tb.audio_rate:]
+        tb.stop()
+        tb.wait()
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        f = np.fft.rfftfreq(len(x), 1 / tb.audio_rate)
+        return 20 * math.log10(float(np.sqrt(np.sum(X[np.abs(f - hz) < 30] ** 2))) + 1e-12)
+    w = 2 * math.pi * 9100.0
+    want = 10 * math.log10((1 + (w * 75e-6) ** 2) / (1 + (w * 50e-6) ** 2))
+    hi = level(50, 9100.0) - level(75, 9100.0)
+    lo = level(50, 1100.0) - level(75, 1100.0)
+    w1 = 2 * math.pi * 1100.0
+    want_lo = 10 * math.log10((1 + (w1 * 75e-6) ** 2) / (1 + (w1 * 50e-6) ** 2))
+    check(f'50 us plays 9.1 kHz {want:.2f} dB louder than 75 us', abs(hi - want) < 0.4, f'{hi:+.2f} dB')
+    check(f'and 1.1 kHz {want_lo:.2f} dB', abs(lo - want_lo) < 0.3, f'{lo:+.2f} dB')
 
 
 def peak_mod():
@@ -660,6 +688,8 @@ def main():
     print('AM: tuning between stations')
     tuning()
     run('FM', 90.5e6)
+    print('FM de-emphasis (Settings > Region)')
+    deemphasis()
     print('Starting while the window asks for the audio lag')
     race('AM')
     race('FM')

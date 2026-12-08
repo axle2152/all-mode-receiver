@@ -41,7 +41,17 @@ TIPS = dict(
     lamp_sql="A station is opening the squelch.",
     lamp_tone="A CTCSS (PL) tone is heard.",
     lamp_tsq="Tone squelch is on: the speaker plays only while its tone is heard.",
-    chsteps="CB, FRS/GMRS, weather, MURS, marine radio and TV come in numbered channels. BY CHANNEL: the "
+    region="Where you listen. The bands follow its plans: medium wave in 10 kHz steps in the Americas, "
+           "9 kHz elsewhere; FM's band, steps and de-emphasis (Japan's 76-95 MHz); the amateur bands and "
+           "repeater offsets; the airband's channels (8.33 kHz in Europe); marine channel numbers; CB, "
+           "PMR446, UHF CB and the rest of personal radio; analog TV's channels (NTSC or PAL). A band "
+           "the region doesn't have isn't offered.",
+    ssbstep="How far the tuning keys move on SSB and CW (and the raster they keep to): 10 Hz to creep "
+            "onto a voice, 1 kHz to cross a band quickly. Held, they search as ever.",
+    ssbfine="How far Fine tune nudges on SSB and CW: 10 Hz, or 1 Hz to put a CW note or a voice exactly "
+            "where you want it.",
+    chsteps="CB, FRS/GMRS, weather, MURS, marine radio and TV come in numbered channels (and PMR446, the UK's "
+            "CB and UHF CB in their regions). BY CHANNEL: the "
             "tuning keys step channel to channel, the number keys pick a channel, and CH shows its number. "
             "ORDINARY STEPS: their usual spacing, like any other band.",
     homech="On a channelized band, press Memory twice to make the channel you're on its home channel. "

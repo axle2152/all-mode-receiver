@@ -21,7 +21,9 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   receiver's hiss reduction (told its noise from the C/N reading, numpy, tested without GNU
   Radio) and `hum.py` its hum filter (finds mains hum lines in L+R; the notches are GNU Radio
   biquads in `am.py`); `ui/bandplan.py` the bands, modes and filters behind the
-  Bands & Modes unit (a dot-matrix menu display, `vfd.MenuVfd`, with soft keys); `meters.py` the read-only metering taps; `addons.py` finds installed add-ons;
+  Bands & Modes unit (a dot-matrix menu display, `vfd.MenuVfd`, with soft keys), for seven
+  regions (Settings > Region: `set_region` swaps `BANDS`, `BY_KEY` and `HOME`, so read them
+  through the module; settings keep any region's band keys, `ALL_KEYS`); `meters.py` the read-only metering taps; `addons.py` finds installed add-ons;
   `ui/` is the window (`app.py` with the Settings and Advanced windows as mixins in
   `settings.py` and `advanced.py`; displays, widgets, artwork, fonts, theme, constants in
   their own modules).

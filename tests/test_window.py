@@ -438,6 +438,48 @@ def child(appdir, band, fonts, secs):
             app._direct_enter()
             if (app.bandkey, round(app.freq)) != ('FM', 87750000):
                 mine.append(f'typed 87.75 on FM: {app.bandkey} at {app.freq / 1e6:g} MHz (want FM)')
+            # Settings > Region: another region's plan, its bands and channels, and back
+            press(kb['MW'])
+            app._set_region('europe')
+            if (BP.REGION, app.region, app.bandkey) != ('europe', 'europe', 'MW') or 'WX' in BP.BY_KEY \
+                    or (round(app.freq) - 531000) % 9000 or not 531e3 <= app.freq <= 1602e3:
+                mine.append(f'Europe from MW: region {BP.REGION}/{app.region}, {app.bandkey} at '
+                            f'{app.freq / 1e3:g} kHz (want MW on its 9 kHz steps)')
+            press(key_for_band('PMR446'))
+            labels = app._menu_state()['rows'][3]
+            if (app.bandkey, app.mode, round(app.freq), ch()) != ('PMR446', 'NFM2', 446006250, '1') \
+                    or 'PMR' not in labels or 'FRS' in labels:
+                mine.append(f'Europe, PMR446: {app.bandkey} in {app.mode} at {app.freq / 1e6:g} MHz, '
+                            f'CH {ch()!r}, keys {labels!r}')
+            press(key_for_band('TV'))                   # where TV was left (US 7: Europe's 5), then 2
+            near = ch()
+            app._pick(2)
+            if (near, round(app.freq), ch()) != ('5', 53750000, '2') or not status().startswith('PAL TV VHF LOW') \
+                    or BP.fm_deemphasis_us(app.bandkey) != 50:
+                mine.append(f'Europe, TV: first CH {near!r}, then {app.freq / 1e6:g} MHz, CH {ch()!r}, '
+                            f'status {status()!r}')
+            app._set_region('japan')
+            press(key_for_band('FM'))
+            if (BP.REGION, app.bandkey) != ('japan', 'FM') or not 76e6 <= app.freq <= 95e6:
+                mine.append(f'Japan, FM: {BP.REGION}, {app.bandkey} at {app.freq / 1e6:g} MHz (want 76-95)')
+            app._set_region('australia')
+            press(key_for_band('TV'))
+            app._digit(0)
+            app._entry_timeout()                        # 0 alone: Australia's channel 0
+            if (round(app.freq), ch()) != (51750000, '0'):
+                mine.append(f'Australia, TV 0: {app.freq / 1e6:g} MHz, CH {ch()!r}')
+            press(key_for_band('UHFCB'))
+            if (app.bandkey, ch(), app.mode) != ('UHFCB', '11', 'NFM2'):
+                mine.append(f'Australia, UHF CB: {app.bandkey}, CH {ch()!r} in {app.mode} (want 11, NFM2)')
+            app._set_region('americas')                 # no UHF CB there: FM
+            if (BP.REGION, app.bandkey) != ('americas', 'FM') or not 87.5e6 <= app.freq <= 107.9e6:
+                mine.append(f'back to the Americas from UHF CB: {BP.REGION}, {app.bandkey} at {app.freq / 1e6:g} MHz')
+            press(kb['MW'])
+            if (round(app.freq) - 530000) % 10000:
+                mine.append(f'Americas MW: {app.freq / 1e3:g} kHz (want its 10 kHz steps)')
+            with open(os.path.join(appdir, 'quartz_tuner_settings.json')) as f:
+                if json.load(f).get('region') != 'americas':
+                    mine.append('the region was not saved')
             # presets are by band: the same number holds a different station on each
             press(kb['FM'])
             app._tune_to(90.9e6)
@@ -642,6 +684,15 @@ def child(appdir, band, fonts, secs):
             app._step(+1, manual=True)
             if round(app.freq) != 14200200:
                 hf.append(f'a step from 14200.11 kHz: {app.freq:.0f} Hz (want back on 100 Hz: 14200200)')
+            app._ssb_tuning_changed('ssb_step', 500)    # Settings > SSB / CW step and fine tune
+            app._ssb_tuning_changed('ssb_fine', 1)
+            app._step(+1, manual=True)
+            app._fine(-1)
+            if (round(app.freq), 'STEP 500 Hz' in app._menu_state()['rows'][0]) != (14200499, True):
+                hf.append(f'500 Hz step and 1 Hz fine tune from 14200.2 kHz: {app.freq:.0f} Hz (want 14200499), '
+                          f'status {app._menu_state()["rows"][0]!r}')
+            app._ssb_tuning_changed('ssb_step', 100)
+            app._ssb_tuning_changed('ssb_fine', 10)
             root.after(3000, hf_2)                     # the HF receiver starts
 
         def hf_2():
@@ -908,7 +959,8 @@ def run(band, fonts):
                                text=True, timeout=SECS + 60)
             out = p.stdout
         except subprocess.TimeoutExpired as e:
-            out = (e.stdout or '') + '\nRESULT FAIL (timed out)'
+            out = e.stdout.decode(errors='replace') if isinstance(e.stdout, bytes) else (e.stdout or '')
+            out += '\nRESULT FAIL (timed out)'
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     ok = 'RESULT PASS' in out

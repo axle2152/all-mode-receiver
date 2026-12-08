@@ -96,7 +96,14 @@ display shows above them
                     CTCSS (PL) tone heard (or stored with the preset): only that
                     repeater's transmissions play. A preset stored on a repeater keeps
                     its offset, tone and tone squelch.
-    Channels        CB, FRS/GMRS, Weather, MURS, Marine and TV go channel to channel: the
+    Regions         Settings > Region: the band plans of the Americas, Europe & Africa, the
+                    UK & Ireland, Asia-Pacific, Japan, Australia or New Zealand (band edges
+                    and steps, FM's band and de-emphasis, amateur bands and repeaters, the
+                    airband's channels, marine, CB and personal radio, TV channels).
+                    Settings > SSB / CW: the tuning keys' step (10 Hz to 1 kHz) and Fine
+                    tune's (1 or 10 Hz).
+    Channels        CB, FRS/GMRS, Weather, MURS, Marine and TV (and PMR446, UK CB, UHF CB and
+                    PRS in their regions) go channel to channel: the
                     tuning keys step channels (CB's 23 comes between 22 and 24, as on a
                     CB), the number keys pick one (4 then 0 = channel 40), and CH shows
                     its number. TV is the sound of analog (NTSC) TV on channels 2 to 36

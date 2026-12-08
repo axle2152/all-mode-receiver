@@ -59,6 +59,8 @@ SIG_FALL_PER_S = 8.0 * SIG_STEPS / 9      # steps a second: the bar falls as fas
 
 OUTPUT_DB_DEFAULT = -6.0
 OUTPUT_DB_CHOICES = (-12.0, -9.0, -6.0, -3.0, 0.0)
+SSB_STEPS  = (10, 50, 100, 500, 1000)          # Settings > SSB / CW: the tuning keys' step, Hz
+SSB_FINES  = (1, 10)                           # ...and Fine tune's
 BADGE_DEFAULT     = 'Stereo Tuner'
 
 # Monitor

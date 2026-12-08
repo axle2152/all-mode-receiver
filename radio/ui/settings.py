@@ -4,9 +4,10 @@ radio/ui/settings.py - The Settings window: reception, panel, and the display co
 import time
 import tkinter as tk
 
+from . import bandplan as BP
 from . import fonts
 from .backend import RECEIVERS, band_has
-from .constants import AM_WIDTHS, OUTPUT_DB_CHOICES, UI_SIZES
+from .constants import AM_WIDTHS, OUTPUT_DB_CHOICES, SSB_FINES, SSB_STEPS, UI_SIZES
 from .theme import BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, FACE_FG
 from .tips import TIPS
 from .widgets import SilverButton
@@ -97,6 +98,27 @@ class SettingsWindow:
                            command=self._override_changed, **cb)
         w.pack(side=tk.LEFT)
         tips.bind(w, TIPS['override'])
+        r = row(t, 'REGION')
+        self._region_var = tk.StringVar(value=self.region)
+        for i, reg in enumerate(BP.REGIONS):
+            if i == 4:
+                r = row(t, '')
+            w = tk.Radiobutton(r, text=reg.name.upper(), value=reg.key, variable=self._region_var, width=16,
+                               command=lambda: self._set_region(self._region_var.get()), **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['region'])
+        if band_has('HF', 'hf_mode'):
+            hz = lambda v: f'{v} Hz' if v < 1000 else f'{v // 1000} kHz'
+            for title, choices, attr, tip in (('SSB / CW STEP', SSB_STEPS, 'ssb_step', 'ssbstep'),
+                                              ('SSB / CW FINE TUNE', SSB_FINES, 'ssb_fine', 'ssbfine')):
+                r = row(t, title)
+                var = tk.IntVar(value=getattr(self, attr))
+                setattr(self, f'_{attr}_var', var)
+                for v in choices:
+                    w = tk.Radiobutton(r, text=hz(v), value=v, variable=var, width=7, **rb,
+                                       command=lambda a=attr, x=var: self._ssb_tuning_changed(a, x.get()))
+                    w.pack(side=tk.LEFT, padx=1)
+                    tips.bind(w, TIPS[tip])
         r = row(t, 'AM STEREO')
         self._ams_var = tk.StringVar(value=self.am_stereo)
         for val, caption in (('auto', 'AUTO'), ('cquam', 'C-QUAM'), ('kahn', 'KAHN ISB')):
@@ -334,6 +356,11 @@ class SettingsWindow:
     def _squelch_level_changed(self):
         self.squelch_level = int(self._sql_var.get())
         self._apply_mode()
+        self._save_settings()
+
+    def _ssb_tuning_changed(self, attr, value):
+        """Settings > SSB / CW step or fine tune."""
+        setattr(self, attr, value)
         self._save_settings()
 
     def _band_key_goes_changed(self):

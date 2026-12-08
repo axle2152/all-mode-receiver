@@ -27,6 +27,7 @@ from .constants import (
     OVER_LAMP_S, PILOT_COMP, POWER_SLEEP_S, RDS_CAL_STEREO_TOOL, RDS_COMP, RDS_CREST,
     RDS_RT_PAUSE_S, RDS_SCROLL_S, RTL_RANGE, SEEK_CONFIRM_N, SEEK_MIN_CNR_DB, SEEK_QUICK_N,
     SEEK_TIMEOUT_S, SETTINGS_FALLBACK, SETTINGS_NAME, SIG_FALL_PER_S, SIG_RANGE, SIG_STEPS, SQUELCH_DEFAULT,
+    SSB_FINES, SSB_STEPS,
     TUNED_HYST_DB, TUNED_SETTLE_S, TUNER_MIN, UI_TICK_MS, XOVER_HZ, _ASSET_DIR,
     FIT_WIDTH, SCALE_MAX, SCALE_MIN, UI_SIZES)
 from .crt import Crt
@@ -61,15 +62,11 @@ MENU_GROUPS = (('broadcast', 'Broadcast'), ('shortwave', 'Shortwave'), ('amateur
                ('public', 'Public'), ('personal', 'Personal'), ('mode', 'Mode'))
 # Soft-key labels: four characters at most, so the five cells over each key leave a space between
 # neighbours (the dot matrix's 50 columns, 18 px apart at 100%)
-MENU_LABEL = {'AIR': 'AIR', 'MARINE': 'MAR', 'WX': 'WX', 'PUBLIC': 'POL', 'FRS': 'FRS', 'MURS': 'MURS'}
+MENU_LABEL = {'AIR': 'AIR', 'MARINE': 'MAR', 'WX': 'WX', 'PUBLIC': 'POL', 'FRS': 'FRS', 'MURS': 'MURS',
+              'PMR446': 'PMR', 'CBUK': 'UKCB'}
 MODE_SOFT = (('AM', 'AM'), ('SAM_U', 'SAMU'), ('SAM_L', 'SAML'), ('FM', 'FM'), ('NFM', 'NFM'),
              ('NFM2', 'NFMN'), ('USB', 'USB'), ('LSB', 'LSB'), ('CW', 'CW'))
 MORE = 'MORE'                           # the last key of a long group's page: the next page
-GROUP_INFO = {'broadcast': 'long and medium wave (AM), FM, NTSC TV',
-              'shortwave': 'broadcast bands, 120 m to 11 m, in AM',
-              'amateur': '160 m to 23 cm, each part in its own mode',
-              'public': 'air (AM), marine, weather, police, fire',
-              'personal': 'CB (AM), FRS/GMRS and MURS'}
 MODE_GLOSSARY = ('SAM: sync AM, one sideband', 'NFMN: 2.5 kHz')   # after the mode in use, on the Mode row
 TUNER_BANDS = (('FM', 'FM'), ('AM', 'MW'), ('LW', 'LW'), ('SW', None))   # the tuner's band keys
 
@@ -130,6 +127,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._mode_applied = None
         self.hf_widths = dict(BP.DEFAULT_FILTER)        # the HF receiver's filter, by mode
         self.hf_widths.update(saved.get('hf_widths', {}))
+        self.ssb_step = saved.get('ssb_step', BP.MODE_STEP['USB'])   # SSB and CW: tuning keys (Hz)
+        self.ssb_fine = saved.get('ssb_fine', BP.FINE_STEP['USB'])   # ...and Fine tune
 
         pick = lambda key, default: saved.get(key, delco.get(key, default))
         self.presets    = (saved.get('presets') or self._presets_from(saved.get('channels'))   # by band
@@ -292,6 +291,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         out = {}
         num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
         self.override = raw.get('override') is True
+        self.region = raw.get('region') if raw.get('region') in BP.REGION_KEYS else 'americas'
+        BP.set_region(self.region)                      # first: it decides which bands there are
         if raw.get('band') in FREQ_ATTR:
             out['band'] = raw['band']
         v = raw.get('last_fm_mhz')
@@ -306,6 +307,10 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         v = raw.get('last_hf_khz')
         if num(v) and RTL_RANGE[0] / 1e3 <= v <= RTL_RANGE[1] / 1e3:
             out['hf_freq'] = v * 1e3
+        if raw.get('ssb_step') in SSB_STEPS:
+            out['ssb_step'] = raw['ssb_step']
+        if raw.get('ssb_fine') in SSB_FINES:
+            out['ssb_fine'] = raw['ssb_fine']
         if isinstance(raw.get('hf_widths'), dict):
             out['hf_widths'] = {m: int(v) for m, v in raw['hf_widths'].items()
                                 if m in BP.FILTERS and v in BP.FILTERS[m]}
@@ -318,7 +323,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         if isinstance(raw.get('presets'), dict):
             out['presets'] = {key: [self._parse_channel(c) for c in lst]
                               for key, lst in raw['presets'].items()
-                              if key in BP.BY_KEY and isinstance(lst, list) and len(lst) == N_CHANNELS}
+                              if key in BP.ALL_KEYS and isinstance(lst, list) and len(lst) == N_CHANNELS}
         for key in ('fm_mono', 'power', 'agc', 'monitor', 'bands', 'peak_hold', 'squelch'):
             if isinstance(raw.get(key), bool):
                 out[key] = raw[key]
@@ -395,8 +400,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         if raw.get('menu_group') in dict(MENU_GROUPS):
             out['menu_group'] = raw['menu_group']
         if isinstance(raw.get('home_channels'), dict):
-            out['home_channels'] = {key: float(v) for key, v in raw['home_channels'].items()
-                                    if key in BP.BY_KEY and num(v) and BP.channel_at(BP.band(key), v)}
+            out['home_channels'] = {key: float(v) for key, v in raw['home_channels'].items()   # other
+                                    if key in BP.ALL_KEYS and num(v)                            # regions' kept
+                                    and (key not in BP.BY_KEY or BP.channel_at(BP.band(key), v))}
         if isinstance(raw.get('channel_steps'), bool):
             out['channel_steps'] = raw['channel_steps']
         if raw.get('band_key_goes') in ('home', 'last'):
@@ -405,7 +411,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             out['mode'] = raw['mode']
         if isinstance(raw.get('band_freqs'), dict):
             out['band_freqs'] = {key: float(v) for key, v in raw['band_freqs'].items()
-                                 if isinstance(key, str) and key.split('#')[0] in BP.BY_KEY and num(v)
+                                 if isinstance(key, str) and key.split('#')[0] in BP.ALL_KEYS and num(v)
                                  and RTL_RANGE[0] <= v <= RTL_RANGE[1]}
         if isinstance(raw.get('pi_calls'), dict):
             out['pi_calls'] = self._clean_calls(raw['pi_calls'])
@@ -482,6 +488,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             'last_nfm_mhz': round(last['NFM'] / 1e6, 6),
             'last_hf_khz': round(last['HF'] / 1e3, 3),
             'hf_widths': dict(sorted(self.hf_widths.items())),
+            'ssb_step': self.ssb_step,
+            'ssb_fine': self.ssb_fine,
             'squelch': bool(self.squelch_on),
             'squelch_level': int(self.squelch_level),
             'presets': {key: [self._channel_text(c) for c in lst] for key, lst in self.presets.items() if any(lst)},
@@ -501,6 +509,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             'bands': bool(self.bands_on),
             'ui_size': self.ui_size,
             'bandkey': self.bandkey,
+            'region': self.region,
             'mode': self.mode,
             'last_sw': self.last_sw,
             'menu_group': self.menu_group,
@@ -719,16 +728,20 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 
     def _apply_mode(self, tb=None):
         """What the window keeps for the mode, sent when it changes: narrow FM's width (from the
-        mode), squelch and tone squelch; the HF receiver's mode and filter. Neither restarts."""
+        mode), squelch and tone squelch; the HF receiver's mode and filter; broadcast FM's
+        de-emphasis for the band and region. None restarts."""
         tb = tb or self.tb
         if tb is None:
             return
         m = self._hf_mode()
+        deemph = BP.fm_deemphasis_us(self.bandkey) if tb.has('fm_deemphasis') else None
         want = (id(tb), self._nfm_width(), self.squelch_level if self.squelch_on else 0, self.tsq_hz,
-                m, self.hf_widths[m])
+                m, self.hf_widths[m], deemph)
         if want == self._mode_applied:
             return
         self._mode_applied = want
+        if deemph is not None:                          # the region's FM, or the TV band's system
+            tb.set_deemphasis(deemph)
         if tb.has('nfm_width'):
             tb.set_width(want[1])
         if tb.has('squelch'):
@@ -1084,12 +1097,17 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         return BP.band(self.bandkey).group == 'shortwave' if key is None else self.bandkey == key
 
     def _fine(self, direction):
-        """Fine tune: a small nudge off the band's raster (AM 100 Hz, SSB and CW 10 Hz...)."""
+        """Fine tune: a small nudge off the band's raster (AM 100 Hz, SSB and CW 10 Hz or 1 Hz...)."""
         if not self.power_on:
             return
         self._seek_cancel()
         self._memory_until = 0.0
-        self._tune_to(self.freq + direction * BP.FINE_STEP[self.mode], snap=False)
+        fine = self.ssb_fine if self.mode in BP.MODE_STEP else BP.FINE_STEP[self.mode]
+        self._tune_to(self.freq + direction * fine, snap=False)
+
+    def _mode_step(self):
+        """The tuning keys' step for the mode where finer than the band's: SSB and CW (Settings)."""
+        return self.ssb_step if self.mode in BP.MODE_STEP else None
 
     def _band_for_family(self, freq, family, prefer=None):
         """The band freq falls in that the receiver `family` ('AM', 'FM') plays in its usual mode:
@@ -1107,8 +1125,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _band_freqs_now(self):
         """band_freqs with the band (and range) in use at the frequency it's on now."""
         out = dict(self.band_freqs)
-        b, f = BP.band(self.bandkey), self._out_freq()
-        if BP.in_band(b, f):
+        b, f = BP.BY_KEY.get(self.bandkey), self._out_freq()   # None: not in this region's plan
+        if b is not None and BP.in_band(b, f):
             out[self.bandkey] = f
             if b.ranges:
                 out[f'{self.bandkey}#{self._range_index(b, f)}'] = f
@@ -1126,10 +1144,14 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             if b.ranges and key == self.bandkey:
                 i = (self._range_index(b, self.freq) + 1) % len(b.ranges)
                 freq = self.band_freqs.get(f'{key}#{i}', BP.home(b, i))
+                if not BP.in_band(b, freq):
+                    freq = BP.home(b, i)
             elif self.band_key_goes == 'home' and key in self.home_channels:
                 freq = self.home_channels[key]
             else:
                 freq = self.band_freqs.get(key, BP.home(b))
+            if not BP.in_band(b, freq):                # left there under another region's plan
+                freq = BP.home(b)
         if b.channels and self.channel_steps and not exact:
             freq = BP.nearest_channel(b, freq)
         else:                                          # typed, recalled, or where it was left
@@ -1157,6 +1179,29 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._save_settings()
         self._refresh_keys()
         return True
+
+    def _set_region(self, key):
+        """Settings > Region: that region's band plan. The band in use stays if the region has it
+        (where you are, if it's in the band, else where it was left there), else FM; on the new
+        plan's steps or channels, in its usual mode there."""
+        if key == self.region or key not in BP.REGION_KEYS:
+            return
+        self.band_freqs = self._band_freqs_now()
+        BP.set_region(key)
+        self.region = key
+        b = BP.BY_KEY.get(self.bandkey) or BP.band('FM')
+        here = self._out_freq()
+        freq = here if BP.in_band(b, here) else self.band_freqs.get(b.key, BP.home(b))
+        if not BP.in_band(b, freq):
+            freq = BP.home(b)
+        self.bandkey = b.key                            # (off, it tunes there when it comes on)
+        self.menu_group, self.menu_page = b.group, self._page_of(b.group)
+        if self.power_on:
+            self._band_key(b.key, freq=freq)
+        self._menu_band = self.bandkey
+        self._refresh_keys()
+        self._refresh_menu(force=True)
+        self._save_settings()
 
     def _go_to(self, freq, family=None, mode=None):
         """Tune to a frequency typed or recalled, exactly (27.150 MHz on CB stays 27.150, between
@@ -1279,7 +1324,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _step_hz(self):
         """The tuning keys' step: the band's, or finer on SSB and CW (100 Hz)."""
         st = BP.step(self._plan(), self.freq)
-        return min(st, BP.MODE_STEP.get(self.mode, st))
+        return min(st, self._mode_step() or st)
 
     def _next_freq(self, direction):
         """One step up or down: the next channel on a channelized band, else the band's step."""
@@ -1514,7 +1559,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _entry_timeout(self):
         self._entry_job = None
         e, self._entry = self._entry, None
-        if e:
+        if e or (e == 0 and self._channels_on()):     # Australia's TV starts at channel 0
             self._pick(e)
 
     def _entry_cancel(self):
@@ -2018,7 +2063,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         lo, hi, _, _ = BP.range_for(b, self._out_freq())
         if self._in_khz(b):
             return f'{lo / 1e3:g}-{hi / 1e3:g} kHz'
-        return f'{lo / 1e6:.3f}-{hi / 1e6:.3f} MHz'
+        p = next((p for p in (3, 4, 5) if all(abs(f / 1e6 - round(f / 1e6, p)) < 1e-9 for f in (lo, hi))), 5)
+        return f'{lo / 1e6:.{p}f}-{hi / 1e6:.{p}f} MHz'          # PMR446's 446.00625 needs five
 
     def _menu_info(self):
         """The second row: about the band in use (its range and modes, or a repeater's input and
@@ -2033,7 +2079,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             return self._fit_row([f'REPEATER  {out / 1e6:.3f} out, {(out + off) / 1e6:.3f} in',
                                   f'TONE {tone:.1f} HEARD' if tone else ''])
         if g != b.group:
-            return self._fit_row([title, GROUP_INFO[g]])
+            return self._fit_row([title, BP.group_info(g)])
         if b.channels:
             what = [f'{len(b.channels)} CHANNELS', BP.MODE_TEXT.get(b.mode, '')]
             home = self.home_channels.get(b.key)
@@ -2089,8 +2135,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                 self.menu_page = self._page_of(self.menu_group)
         b, out = self._plan(), self._out_freq()
         name = BP.display_name(b, out) if BP.in_band(b, out) else 'OUT OF BAND'
-        step = BP.MODE_STEP.get(self.mode)
-        status = self._fit_row([name, self._mode_detail(), f'STEP {step} Hz' if step else ''])
+        step = self._mode_step()
+        step = (f'STEP {step} Hz' if step < 1000 else f'STEP {step // 1000} kHz') if step else ''
+        status = self._fit_row([name, self._mode_detail(), step])
         here = self.mode if self.menu_group == 'mode' else self.bandkey
         w = MENU_COLS // N_SOFT                         # the cells over each key
         labels, cursor = '', None

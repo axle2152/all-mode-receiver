@@ -105,6 +105,7 @@ class Receiver(gr.top_block):
     #   'fm_helpers'    set_enhancements(blend, hicut), set_dip_hicut(on), set_noise_reduction(on)
     #   'echo'          the echo canceller: set_eq_mode(mode), eq_taps()
     #   'fm_bandwidth'  broadcast FM's filter: set_if_mode('auto' | 'wide' | 'narrow')
+    #   'fm_deemphasis' set_deemphasis(us): broadcast FM's de-emphasis, 75 (the Americas) or 50
     #   'am_width'      set_auto_ceiling(hz), set_if_mode('auto' | 'fixed'), set_wide(on)
     #   'am_stereo'     set_stereo_system('auto' | 'cquam' | 'kahn')
     #   'am_sync'       set_detector('auto' | 'envelope' | 'sync'), sync_k (0 envelope .. 1 sync)
