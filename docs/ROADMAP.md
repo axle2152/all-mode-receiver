@@ -446,8 +446,14 @@ the monitor, and modes on the tuner.
   was left; frequencies between them aren't TV. 87.75 MHz typed on FM stays FM. Tests:
   test_bandplan.py (the channel table, the steps over the gaps, the ranges, which band a
   frequency is in) and test_window.py (the key, 2 then 4, a step from 6, TV again and again).
-  Still open: a mono TV station plays about 9.5 dB quieter than an FM station (25 kHz of
-  deviation against 75); BTSC stereo is already raised to FM's level by its add-on.
+  Named NTSC TV on the displays (NTSC TV VHF LOW, VHF HIGH, UHF): analog only. Digital TV (ATSC)
+  carries its sound in the data of the whole 6 MHz channel, more than an RTL-SDR takes in.
+  Left as it is (the owner's call, December 2026): a mono TV station plays about 9.5 dB quieter
+  than an FM station (25 kHz of deviation is TV sound's 100%, against FM's 75). TV sets are built
+  for 25 kHz, but radios with a TV band played it through their FM detector, quieter, and the
+  TV sound still on the air in the US (the FM6 stations on 87.75 MHz, grandfathered in 2023 beside
+  their digital picture) mostly runs FM radio's 75 kHz with a 19 kHz pilot: a fixed boost would
+  overload it. BTSC stereo is raised to FM's level by its add-on, from its pilot.
 - [x] Presets by band (the owner's choice over pages): 24 for each band, except the
   channelized ones; a preset stores band, mode, frequency and filter, and on narrow FM the
   repeater offset (or Rev) and the PL tone. Existing presets carry over (FM to FM, AM to the

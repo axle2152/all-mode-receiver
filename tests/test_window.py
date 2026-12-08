@@ -420,7 +420,7 @@ def child(appdir, band, fonts, secs):
                             f'CH {ch()!r} (want FM on 59.75, channel 2)')
             app._digit(2)
             app._digit(4)
-            if (round(app.freq), ch()) != (535750000, '24') or not status().startswith('TV UHF') \
+            if (round(app.freq), ch()) != (535750000, '24') or not status().startswith('NTSC TV UHF') \
                     or 'CHANNEL 24' not in status():
                 mine.append(f'2 then 4 on TV: {app.freq / 1e6:g} MHz, CH {ch()!r}, status {status()!r}')
             app._pick(6)

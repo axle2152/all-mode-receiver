@@ -120,8 +120,8 @@ def main():
         check(f'TV channel {n} sounds on {f:g} MHz', got is not None and abs(got - f * M) < 1, f'{(got or 0) / M:g}')
     steps = [B.channel_at(tv, B.next_channel(tv, B.channel_freq(tv, n), +1)) for n in (4, 6, 13, 36)]
     check('TV steps 4>5, 6>7, 13>14, 36>2 over the gaps', steps == ['5', '7', '14', '2'], ' '.join(steps))
-    check('TV steps through VHF low, VHF high and UHF', [r[3] for r in tv.ranges] ==
-          ['TV VHF LOW', 'TV VHF HIGH', 'TV UHF'])
+    check('TV steps through VHF low, VHF high and UHF, named NTSC', [r[3] for r in tv.ranges] ==
+          ['NTSC TV VHF LOW', 'NTSC TV VHF HIGH', 'NTSC TV UHF'])
     check('off a channel, TV tunes in 10 kHz steps', abs(B.snap(tv, 535.7537 * M) - 535.75 * M) < 1
           and B.step(tv, 535.75 * M) == 10 * k)
 

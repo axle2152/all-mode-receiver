@@ -99,10 +99,12 @@ display shows above them
     Channels        CB, FRS/GMRS, Weather, MURS, Marine and TV go channel to channel: the
                     tuning keys step channels (CB's 23 comes between 22 and 24, as on a
                     CB), the number keys pick one (4 then 0 = channel 40), and CH shows
-                    its number. TV is the sound of TV channels 2 to 36 (analog TV's FM
-                    sound, 5.75 MHz above the channel's lower edge: channel 6 is 87.75
+                    its number. TV is the sound of analog (NTSC) TV on channels 2 to 36
+                    (FM, 5.75 MHz above the channel's lower edge: channel 6 is 87.75
                     MHz); TV pressed again goes to the next range: VHF low (2-6), VHF
-                    high (7-13), UHF (14-36). Memory pressed twice makes the channel you're on the
+                    high (7-13), UHF (14-36). Digital TV (ATSC) can't be heard: its
+                    sound is in the data of the whole 6 MHz channel, more than the
+                    dongle takes in. Memory pressed twice makes the channel you're on the
                     band's home channel; its band key then goes there (Settings >
                     Reception: their band key, home channel or where I left it; channel
                     bands, by channel or ordinary steps).

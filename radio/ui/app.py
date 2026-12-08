@@ -65,7 +65,7 @@ MENU_LABEL = {'AIR': 'AIR', 'MARINE': 'MAR', 'WX': 'WX', 'PUBLIC': 'POL', 'FRS':
 MODE_SOFT = (('AM', 'AM'), ('SAM_U', 'SAMU'), ('SAM_L', 'SAML'), ('FM', 'FM'), ('NFM', 'NFM'),
              ('NFM2', 'NFMN'), ('USB', 'USB'), ('LSB', 'LSB'), ('CW', 'CW'))
 MORE = 'MORE'                           # the last key of a long group's page: the next page
-GROUP_INFO = {'broadcast': 'long and medium wave (AM), FM, TV sound',
+GROUP_INFO = {'broadcast': 'long and medium wave (AM), FM, NTSC TV',
               'shortwave': 'broadcast bands, 120 m to 11 m, in AM',
               'amateur': '160 m to 23 cm, each part in its own mode',
               'public': 'air (AM), marine, weather, police, fire',

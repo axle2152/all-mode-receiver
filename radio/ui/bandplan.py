@@ -102,7 +102,9 @@ def _tv_sound(n):
 # TV: 2 to 36. Analog (NTSC) TV is gone, and since the 600 MHz auction channels 38 up are mobile
 # phone spectrum (37 was always radio astronomy's); the radio hears a channel's sound, FM like a
 # broadcast station's but +/-25 kHz (BTSC stereo with that add-on). Its own transmitters, or
-# what's left on the air.
+# what's left on the air (FM6 stations on 87.75 MHz, beside their digital picture). Analog only:
+# digital TV (ATSC) carries its sound in the data of the whole 6 MHz channel, more than an RTL-SDR
+# takes in (2.4 Msps).
 TV_CHANNELS = _chans((n, _tv_sound(n)) for n in range(2, 37))
 
 
@@ -131,10 +133,10 @@ BANDS = (
     _b('LW', 'LW', 'broadcast', 'LONG WAVE', 153 * k, 279 * k, 9 * k, 'AM'),
     _b('MW', 'MW', 'broadcast', 'MEDIUM WAVE', 530 * k, 1710 * k, 10 * k, 'AM'),
     _b('FM', 'FM', 'broadcast', 'FM BROADCAST', 87.5 * M, 107.9 * M, 200 * k, 'FM'),
-    _b('TV', 'TV', 'broadcast', 'TV SOUND', 54 * M, 608 * M, 10 * k, 'FM',      # off a channel: 10 kHz steps
-       ranges=((54 * M, 88 * M, 10 * k, 'TV VHF LOW'),                          # (stations sat 10 kHz off,
-               (174 * M, 216 * M, 10 * k, 'TV VHF HIGH'),                       # against co-channel beats)
-               (470 * M, 608 * M, 10 * k, 'TV UHF')),
+    _b('TV', 'TV', 'broadcast', 'NTSC TV SOUND', 54 * M, 608 * M, 10 * k, 'FM',  # off a channel: 10 kHz steps
+       ranges=((54 * M, 88 * M, 10 * k, 'NTSC TV VHF LOW'),                     # (stations sat 10 kHz off,
+               (174 * M, 216 * M, 10 * k, 'NTSC TV VHF HIGH'),                  # against co-channel beats)
+               (470 * M, 608 * M, 10 * k, 'NTSC TV UHF')),
        channels=TV_CHANNELS),
     # ---- amateur (US privileges, simplified: CW at the bottom, then phone)
     _b('HAM160', '160', 'amateur', '160 m AMATEUR', 1800 * k, 2000 * k, 1 * k, 'LSB',

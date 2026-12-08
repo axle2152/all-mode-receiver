@@ -209,8 +209,10 @@ so switching between them is instant.
 - A **Bands & Modes** unit in the style of 1980s and 90s gear: a dot-matrix display, with a row
   of keys under it that do whatever the display shows above them. A group key (Broadcast,
   Shortwave, Amateur, Public, Personal) puts that group's bands on those keys: the shortwave
-  broadcast bands, long wave, medium wave, FM and the sound of TV channels 2 to 36, the amateur
-  bands from 160 m to 23 cm, air, marine, weather, public safety, CB, FRS/GMRS and MURS. The Mode key puts every mode there
+  broadcast bands, long wave, medium wave, FM and the sound of analog (NTSC) TV on channels 2 to
+  36, the amateur bands from 160 m to 23 cm, air, marine, weather, public safety, CB, FRS/GMRS
+  and MURS. (Today's digital TV can't be heard: its sound comes only from decoding the whole
+  channel, more than the dongle can take in.) The Mode key puts every mode there
   instead. The display also shows the band's range and modes, the filters on offer (stepped with
   the Filter keys), and narrow FM's squelch and repeater details. Each band remembers where you
   left it and picks its usual mode. On the channelized bands (CB, FRS/GMRS, weather, MURS,
