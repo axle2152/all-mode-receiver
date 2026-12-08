@@ -951,6 +951,9 @@ class FMStereoReceiver(Receiver):
     def sig_quality_db(self):
         return self.channel_dbfs
 
+    def source_freq(self):
+        return self.rf_freq(self.freq) + self.LO_NUDGE
+
     def rf_freq(self, freq):
         """RF frequency actually received for a channel (87.7 -> 87.75 MHz)."""
         khz = int(round(freq / 1e3))
@@ -1344,15 +1347,16 @@ class FMStereoReceiver(Receiver):
         tap (de-emphasis) or the channel filter and the audio sink, plus the fixed
         delays after the tap (noise reducer, treble path). The sound card's own
         buffer, or Bluetooth, isn't included. None if the counters aren't there."""
-        if not self._counting():
-            return None
-        try:
-            played = self.audio_sink.nitems_read(0)
-            to_audio = self.audio_rate / self.mpx_rate
-            tap = self.deemph_l.nitems_written(0) * to_audio
-            front = self.rf_filter.nitems_written(0) * to_audio
-        except Exception:
-            return None
+        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
+            if not self._counting():
+                return None
+            try:
+                played = self.audio_sink.nitems_read(0)
+                to_audio = self.audio_rate / self.mpx_rate
+                tap = self.deemph_l.nitems_written(0) * to_audio
+                front = self.rf_filter.nitems_written(0) * to_audio
+            except Exception:
+                return None
         fixed = self.NR_FFT + getattr(self, '_tr_delay', 0) * to_audio
         r = float(self.audio_rate)
         return max(0.0, tap - played + fixed) / r, max(0.0, front - played + fixed) / r

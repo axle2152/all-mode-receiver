@@ -22,6 +22,7 @@ KEY_DN_TOP, KEY_DN_BOT = (52, 53, 57), (36, 37, 40)
 KEY_SIDE   = (17, 18, 20)
 KEY_HI     = (104, 106, 112)
 KEY_TEXT   = (232, 232, 226)
+REC_RED    = (214, 58, 46)                # the record key's dot
 
 PHOSPHOR     = np.array((95, 243, 208), np.float32)    # VFD blue-green
 PHOSPHOR_HOT = np.array((255, 118, 84), np.float32)    # red-filtered segments
@@ -57,6 +58,7 @@ COLOR_ITEMS = {
               ('leg_USB', 'USB', _PH), ('leg_LSB', 'LSB', _PH), ('leg_CW', 'CW', _PH),
               ('leg_TONE', 'TONE', _PH),
               ('leg_TUNED', 'TUNED', _PH), ('leg_MEMORY', 'MEMORY', _PH),
+              ('leg_PLAY', 'PLAY (a recording)', _PH), ('leg_REC', 'REC', _HOT),
               ('signal', 'Signal bar', _PH), ('sig_label', 'Meter scale, UNCAL', _PH),
               ('ch_label', 'CH label', _PH), ('ch_digits', 'Channel digits', _PH),
               ('rds_call', 'RDS call letters', _PH), ('rds_ps', 'RDS station name', _PH),
@@ -133,6 +135,7 @@ REV_KEY, TONE_KEY = (30, 107, 100, 133), (108, 107, 178, 133)
 
 # Monitor layout
 RESET_KEY  = (30, 107, 104, 133)
+REC_KEY, PLAY_KEY, STOP_KEY = (30, 159, 86, 185), (95, 159, 151, 185), (160, 159, 216, 185)   # Recorder
 CRT_WIN    = (836, 20, 1156, 180)
 CRT_BOX    = (839, 23, 1153, 177)
 PPM_KEY    = (1192, 51, 1250, 83)
@@ -178,6 +181,8 @@ LINE2_N     = DOT_COLS
 DOT_FIELDS  = (('call', 0, 4), ('ps', 5, 8), ('rt', 14, 17))   # name, first cell, characters
 DOT_BLUR    = 1.3                     # dots glow less than the big segments
 ALWAYS_LIT  = ('CH',)
+LEGENDS2    = (('PLAY', 12), ('REC', 56))  # under the frequency digits: playing a recording, recording
+LEG2_Y      = 93
 
 # Monitor VFD layout, relative to VFD_BOX
 MON_LAB_PX, MON_SMALL_PX = 12.0, 11.0     # row and readout labels; scales and units

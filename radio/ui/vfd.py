@@ -20,7 +20,7 @@ from .theme import (
     LEG_Y, MB_ROWS, MB_SCALE, MB_SEGS, MB_X0, MB_X1, MHZ_Y, MON_STATS, NUMS, NUM_H, NUM_PITCH,
     NUM_T, NUM_W, PHOSPHOR, Q_SCALE, SCALES, SCALE_Y, SIG_BOT, SIG_H0, SIG_H1, SIG_PITCH,
     SIG_RISE, SIG_W, SIG_X, SS, STAT_Y, S_SCALE, UNCAL_Y, UNIT_X, VFD_BOX, ghost_of, rgb_of,
-    LEG_PX, LINE2_N, LINE2_TOP, MON_LAB_PX, MON_SMALL_PX, SCALE_PX, UNIT_PX,
+    LEG_PX, LEG2_Y, LEGENDS2, LINE2_N, LINE2_TOP, MON_LAB_PX, MON_SMALL_PX, SCALE_PX, UNIT_PX,
     MENU_BOX, MENU_COLS, MENU_ROWS, MENU_ROW_Y, MENU_X0)
 
 
@@ -338,7 +338,7 @@ class TunerVfd(VfdBase):
         return [('seg',) + slot + (sg,) for sg in SEGMENTS.get(ch, '') if sg in avail]
 
     def _all_keys(self, ghost=False):
-        keys = [('leg', n) for n, _ in LEGENDS] + [('leg', n) for n in ALWAYS_LIT]
+        keys = [('leg', n) for n, _ in LEGENDS + LEGENDS2] + [('leg', n) for n in ALWAYS_LIT]
         keys += [('unit', 'kHz'), ('unit', 'MHz')] + [('dp', i) for i in range(len(DIG_X))]
         keys += [('bar', i) for i in range(SIG_STEPS)]
         keys += [('stxt', t) for t, _ in S_SCALE] + [('stxt', 'S'), ('uncal',)]
@@ -437,6 +437,8 @@ class TunerVfd(VfdBase):
             name = key[1]
             if name == 'CH':
                 x, y = CH_LABEL_X, CH_TOP + CH_H
+            elif name in dict(LEGENDS2):                # PLAY, REC: under the frequency digits
+                x, y = dict(LEGENDS2)[name], LEG2_Y
             else:
                 x, y = dict(LEGENDS)[name], LEG_Y
             draw_text(d, x * k, y * k, name, self.leg_font, 255, tracking=0.6 * k)

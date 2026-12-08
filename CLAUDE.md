@@ -24,6 +24,12 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   Bands & Modes unit (a dot-matrix menu display, `vfd.MenuVfd`, with soft keys), for seven
   regions (Settings > Region: `set_region` swaps `BANDS`, `BY_KEY` and `HOME`, so read them
   through the module; settings keep any region's band keys, `ALL_KEYS`); `meters.py` the read-only metering taps; `addons.py` finds installed add-ons;
+  `recorder.py` recordings: IQ playback in place of the dongle (`played(cls, path, meta)`
+  overrides `_make_source`), the audio writer (MP3 with the optional `lameenc` package, else
+  WAV, on a thread of its own) and the disk reserve. The receivers' recorders
+  (`start_iq_recording`, `start_audio_recording` in `receiver.py`) join the flowgraph only while
+  recording, through `lock()`/`unlock()`: traces unchanged, but GNU Radio's sample counters
+  start again from zero each time (the watchdog takes any change as samples arriving);
   `ui/` is the window (`app.py` with the Settings and Advanced windows as mixins in
   `settings.py` and `advanced.py`; displays, widgets, artwork, fonts, theme, constants in
   their own modules).
@@ -62,7 +68,12 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   that feature (`tb.has('am_width')`); building windows before a receiver runs, it asks
   `radio.ui.backend.band_has()`. No `hasattr` probing and no do-nothing stand-ins: a new
   mode is a new `Receiver` subclass that declares what it can do.
-- Settings files live beside `quartz_tuner_ui.py` (`radio.TOP_DIR`), never inside the package.
+- Settings files live beside `quartz_tuner_ui.py` (`radio.TOP_DIR`), never inside the package;
+  recordings in `recordings/` there by default (Settings > Recorder), ignored by git.
+- The window's recorder (`app.py`, `_rec_*`): a recording attaches to `_live_tb`, set by the
+  backend thread once a receiver has started and cleared before it stops, both under
+  `_rec_lock`; `_rec_attach` carries a recording into the next receiver. While IQ records,
+  `_iq_locked()` refuses anything that would retune the dongle.
 - `fonts.UI_FAMILY` and `fonts.FACE_FONT` are reassigned at start-up (Nimbus Sans): read them
   through the module, never `from .fonts import UI_FAMILY`.
 
@@ -97,6 +108,7 @@ Run before every commit:
     python3 tests/test_hf.py              # needs GNU Radio; SSB, CW, sync AM on pretend signals
     python3 tests/test_blanker_rx.py      # needs GNU Radio; the blankers in the AM and HF receivers
     python3 tests/test_am_sync.py         # needs GNU Radio; AM synchronous detection in a mush zone
+    python3 tests/test_recorder.py        # needs GNU Radio; IQ and audio recording, playback
     python3 addons/crosby/test_crosby.py  # needs GNU Radio; after changing radio/fm/ or add-ons
     python3 addons/btsc/test_btsc.py      # needs GNU Radio and scipy; the same
 

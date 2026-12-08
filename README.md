@@ -132,7 +132,8 @@ FRS/GMRS, MURS and public safety.
   70 cm, 1.6 MHz on 1.25 m), to hear whether the other station is close enough to reach directly.
 - **Both widths:** 5 kHz deviation (25 kHz channels) and 2.5 kHz (12.5 kHz channels), played
   equally loud. The Filter keys step between them.
-- **Repeater presets** remember the offset and the tone, and tone squelch if it was on.
+- **Repeater presets** remember the offset and the tone, and tone squelch if it was on, and
+  can carry a name (the repeater's call sign, say) that the display shows while you're there.
 - It follows a dongle's frequency error by itself (AFC), and sets the dongle's gain on its own
   so the S-meter always knows it.
 
@@ -190,6 +191,21 @@ so switching between them is instant.
   nameplate, even hand-drawn digits for the frequency display.
 - It remembers your station, presets and settings.
 
+### Recording and playing back
+
+- **Record what you hear** as MP3 or WAV: press Rec on the monitor unit (or R). The recording
+  carries on when you change band or station. MP3 needs one small extra package
+  (`pip install lameenc`); without it the radio records WAV.
+- **Record the raw radio signal** (IQ): everything the dongle hears, about 0.9 MHz of the band
+  around the station (2.2 MHz on FM). Play it back later with Play and tune around inside it as
+  if it were on the air: a night's DX or a band opening, heard again whenever you like. It takes
+  about 7 GB an hour (17 on FM), and the tuning stays put while it records.
+- Recording stops by itself before the disk fills up, and Settings > Recorder shows how many
+  hours the free space holds. Recordings go into a `recordings` folder beside the program (or
+  wherever you choose), named for the date, time, frequency and mode.
+- Play also takes recordings made with `rtl_sdr` (it asks the sample rate and frequency the
+  first time).
+
 ### The monitor
 
 - **Audio meters:** left and right, PPM or VU ballistics, with peak hold.
@@ -245,6 +261,9 @@ Hover the mouse over almost anything for a plain-words explanation of what it sh
   (`--am-source native`), or an external upconverter (`--am-source upconverter`).
 - **GNU Radio 3.10** with **gr-osmosdr**.
 - **Python 3.10 or newer**, with numpy, Pillow (including ImageTk) and Tk.
+- Optional: the **lameenc** package, to record MP3. On Windows, `pip install lameenc` in the
+  radioconda prompt; on Ubuntu, `pip install --user lameenc` (add `--break-system-packages` on
+  Ubuntu 23.04 and newer). Without it, recordings of the sound are WAV.
 - **Windows** (radioconda) **or Linux** (Ubuntu 22.04 or newer).
 
 ## Running it
@@ -274,11 +293,11 @@ tests:
 | `--audio-device pulse` | Which sound output to use. On Linux, `pulse` or an ALSA name such as `plughw:0,0`. Leave it off for the system default. |
 | `--am-source native` | How the dongle reaches AM: `direct_q` (default), `native` (V4) or `upconverter` (with `--upconverter-hz`) |
 | `--log drive.csv` | FM: write the receiver's measurements to a spreadsheet file |
-| `--record-iq drive.cs8` | FM: record the raw radio signal (about 4.8 MB a second). For AM and shortwave, `blanker_check.py --freq 1650e3 --secs 20` records instead. |
+| `--record-iq drive.cs8` | FM: record the raw radio signal from the start (about 4.8 MB a second). The Rec key records on any band. |
 
 Keyboard: Left and Right tune, Shift+Left and Shift+Right seek, 0 to 9 recall presets, M stores
-one, F and A pick FM and medium wave, O is mono, W steps to the next filter, P is power, and D or
-Enter starts direct frequency entry.
+one, F and A pick FM and medium wave, O is mono, W steps to the next filter, P is power, R starts
+and stops recording, and D or Enter starts direct frequency entry.
 
 The window looks best with the Nimbus Sans font (`fonts-urw-base35` on Ubuntu, usually already
 installed). Without it, it uses DejaVu or Liberation.
@@ -309,6 +328,7 @@ Inside `radio/`:
 | `fm/` | The FM stereo receiver, with its RDS decoder. `python3 -m radio.fm --freq 90.5e6` runs it without the window. |
 | `meters.py` | Audio and signal metering taps for the monitor |
 | `addons.py` | Finds and runs add-ons, if any are installed |
+| `recorder.py` | Recording the radio signal and the sound, and playing a recording back |
 | `ui/` | The window: the tuner and monitor, the Settings and Advanced windows, the displays and meters |
 
 ## Checks

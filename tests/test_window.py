@@ -165,7 +165,7 @@ def child(appdir, band, fonts, secs):
         root.after(250, sample)
 
     def finish():
-        if 'keys' in done and not done['keys'] and time.monotonic() - t_start < secs + 20:
+        if 'keys' in done and not done['keys'] and time.monotonic() - t_start < secs + 40:
             root.after(500, finish)                     # the key checks are still going
             return
         path = getattr(F.font('vfd', 20), 'path', None)
@@ -852,6 +852,137 @@ def child(appdir, band, fonts, secs):
             press(kb['MW' if band == 'AM' else 'FM'])
             problems.extend(hf)
             real_print('INFO SSB, CW, sync AM and Width:', 'ok' if not hf else '; '.join(hf))
+            rec_0(time.monotonic())
+
+        # ---- the recorder (Rec, Play, Stop on the Monitor unit) and preset names
+        import json as _json
+        import wave
+        import numpy as np
+        from collections import namedtuple
+        rc = []
+        usage = A.shutil.disk_usage
+        Usage = namedtuple('Usage', 'total used free')
+        app.rec_folder = os.path.join(appdir, 'recordings')
+        rec_key, stop_key, play_key = (key_for(f) for f in (app._rec_key, app._stop_key, app._play_key))
+        msg = lambda: app._dm_msg[0] if app._dm_msg else ''
+        lit = lambda name: name in app._vfd_state()['legends']
+
+        def rec_0(t0):
+            if (app._live_tb is None or app._live_tb is not app.tb or app._restart_req) \
+                    and time.monotonic() - t0 < 8:
+                root.after(200, lambda: rec_0(t0))          # the receiver is still starting
+                return
+            rec_1()
+
+        def rec_1():
+            if None in (rec_key, stop_key, play_key):
+                rc.append('Rec, Play or Stop key missing')
+                return rec_end()
+            app.rec_what, app.rec_audio_fmt = 'both', 'wav'
+            tb = app.tb
+            press(rec_key)
+            r = app._rec
+            if r is None or not rec_key._down or not lit('REC'):
+                rc.append(f'Rec: not recording ({msg()!r}; receiver started {app._live_tb is app.tb}, '
+                          f'restart asked {app._restart_req}, {app._status})')
+                return rec_end()
+            meta = A.REC.read_meta(r['base'] + '.cs8')
+            if not os.path.exists(r['base'] + '.wav') or not meta or meta['rate'] != tb.samp_rate \
+                    or meta['rf_center_hz'] != tb.rf_center_hz() or meta['band'] != app.band:
+                rc.append(f'Rec: files {os.listdir(app.rec_folder)}, IQ notes {meta}')
+            f0 = app.freq                               # recording IQ, tuning is held
+            app._step(+1, manual=True)
+            if app.freq != f0 or 'STOP IT TO TUNE' not in msg() or app._band_key('FM' if band == 'AM' else 'MW'):
+                rc.append(f'IQ recording: tuning not held ({app.freq} from {f0}, {msg()!r})')
+            A.shutil.disk_usage = lambda p: Usage(1 << 40, 0, 600 << 20)   # 600 MB left
+            app._rec_tick(time.monotonic() + 5)
+            if app._rec is not None or 'DISK NEARLY FULL' not in msg():
+                rc.append(f'disk nearly full: still recording ({msg()!r})')
+            press(rec_key)
+            if app._rec is not None or msg() != 'REC: DISK NEARLY FULL':
+                rc.append(f'disk nearly full: Rec started ({msg()!r})')
+            A.shutil.disk_usage = usage
+            app.rec_what = 'audio'                      # audio: carries on across a change of band
+            press(rec_key)
+            r = app._rec
+            app._step(+1, manual=True)
+            if r is None or r['iq'] is not None or app.freq == f0:
+                rc.append(f'audio recording: {r}, tuned {app.freq} from {f0}')
+                return rec_end()
+            press(kb['FM' if band == 'AM' else 'MW'])
+            root.after(3000, rec_2)
+
+        def rec_2():
+            r = app._rec
+            if r is None or app._live_tb is None or r['tb'] is not app._live_tb:
+                rc.append('audio recording: not carried on into the new receiver')
+            press(stop_key)
+            if app._rec is not None or not msg().startswith('REC STOPPED') or lit('REC'):
+                rc.append(f'Stop: still recording ({msg()!r})')
+            try:
+                with wave.open(r['base'] + '.wav') as w:
+                    if (w.getnchannels(), w.getframerate()) != (2, 48000):
+                        rc.append(f'audio recording: WAV {w.getnchannels()} ch {w.getframerate()} Hz')
+            except Exception as e:
+                rc.append(f'audio recording: WAV unreadable ({e})')
+            # preset names: kept in the settings file, shown on the dot matrix, named in Settings
+            c = app._parse_channel('NFM 146.94 OFS-600 PL100.0 TSQ "W4DOC"')
+            if not c or c.get('name') != 'W4DOC' or \
+                    app._channel_text(c) != 'NFM 146.94 OFS-600 PL100.0 TSQ "W4DOC"':
+                rc.append(f'preset name: read {c}, written {c and app._channel_text(c)!r}')
+            lst = app._band_presets()
+            lst[0] = {'band': app.band, 'freq': app._out_freq(), 'mode': app.mode, 'name': 'Club net'}
+            if app._text_lines(app.tb, ('', '', ''))[0] != ('', '', 'CLUB NET'):
+                rc.append(f'preset name: tuner shows {app._text_lines(app.tb, ("", "", ""))[0]}')
+            app._toggle_settings()
+            app._tab_var.set('presets')
+            app._presets_refresh()
+            row = app._pre_rows[0]
+            if row[1].get() != 'Club net' or 'MHz' not in row[0].cget('text') and 'kHz' not in row[0].cget('text'):
+                rc.append(f'Settings > Presets: {row[0].cget("text")!r} {row[1].get()!r}')
+            row[1].set('  W4DOC  "net" ')
+            app._preset_named(0)
+            app._toggle_settings()
+            saved = _json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
+            if lst[0].get('name') != "W4DOC 'net'" or \
+                    not any(t and t.endswith('''"W4DOC 'net'"''') for t in saved['presets'].get(app.bandkey, [])):
+                rc.append(f"preset named in Settings: {lst[0].get('name')!r}")
+            # Play: an IQ recording in place of the dongle (here, a short one made up)
+            tb = app.tb
+            path = os.path.join(appdir, 'made_up.cs8')
+            (np.random.default_rng(1).integers(-20, 20, 200000, dtype=np.int8)).tofile(path)
+            A.REC.write_meta(path, {'format': 'cs8', 'rate': float(tb.samp_rate),
+                                    'rf_center_hz': tb.rf_center_hz(), 'freq': app.freq, 'band': app.band,
+                                    'mode': app.mode})
+            app._play_file(path)
+            root.after(3000, rec_3)
+
+        def rec_3():
+            tb = app._live_tb
+            if app._playback is None or tb is None or type(tb.src).__name__ != 'PlaybackSource' \
+                    or not play_key._down or not lit('PLAY'):
+                rc.append(f"Play: playing {app._playback is not None}, source "
+                          f"{type(tb.src).__name__ if tb else None}")
+            app.rec_what = 'iq'
+            press(rec_key)
+            if app._rec is not None or 'NO IQ' not in msg():
+                rc.append(f'Play: IQ recording started ({msg()!r})')
+            press(stop_key)
+            if app._playback is not None or lit('PLAY'):
+                rc.append('Stop: still playing')
+            root.after(3000, rec_4)
+
+        def rec_4():
+            tb = app._live_tb
+            if tb is None or type(tb.src).__name__ == 'PlaybackSource':
+                rc.append('Stop: the dongle did not come back')
+            press(kb['MW' if band == 'AM' else 'FM'])
+            rec_end()
+
+        def rec_end():
+            A.shutil.disk_usage = usage
+            problems.extend(rc)
+            real_print('INFO recorder and preset names:', 'ok' if not rc else '; '.join(rc))
             done['keys'] = True
 
     def stereo_checks():
@@ -969,7 +1100,7 @@ def run(band, fonts):
             cmd += ['--fonts', fonts]
         try:
             p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               text=True, timeout=SECS + 60)
+                               text=True, timeout=SECS + 80)
             out = p.stdout
         except subprocess.TimeoutExpired as e:
             out = e.stdout.decode(errors='replace') if isinstance(e.stdout, bytes) else (e.stdout or '')

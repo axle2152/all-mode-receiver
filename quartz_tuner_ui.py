@@ -19,14 +19,16 @@ Tuner (top unit)
     Monitor         latching: shows or hides the monitor unit
     Advanced        the Advanced window (diagnostics); down while it's open
     Settings        reception (FM helpers, AM stereo, blankers, filters, squelch,
-                    gain, S-meter), panel (nameplate, size, monitor) and display
-                    colours; down while it's open
+                    gain, S-meter), panel (nameplate, size, monitor), the recorder,
+                    preset names and display colours; down while it's open
     Tuning down/up  tap: one channel (100 Hz on SSB and CW). Hold: search to the next
                     station. Either key stops a search that is running.
     0 to 9          presets 1 to 24, each band its own (3-9 recall at once; 1 or 2
                     wait a moment for a second digit; 0 then a digit = 01 to 09). On
                     a channelized band (CB, FRS/GMRS, Weather...) they pick channels.
-    Memory          then a preset number: stores the station you're on, on this band
+    Memory          then a preset number: stores the station you're on, on this band.
+                    Settings > Presets names them (a repeater's call sign): the name
+                    shows on the text row while you're there.
     S units         latching: the signal bar in S units, or (up) signal quality;
                     see Display below
     Band            FM, AM (medium wave), LW: those broadcast bands. SW: the shortwave
@@ -47,7 +49,9 @@ Tuner (top unit)
                     outside every band it needs Band limits: Override.
     Display         TUNED = the retune has settled and there is a carrier the
                     receiver can hold (narrow FM: one that would open the squelch);
-                    STEREO = the back end's stereo indicator; TONE = tone squelch on.
+                    STEREO = the back end's stereo indicator; TONE = tone squelch on;
+                    REC = recording; PLAY = an IQ recording playing in place of the
+                    dongle.
                     The text: the station's own data (RDS, RBDS, PMDS) and its
                     programme type, else the band. (The mode and filter are on the
                     Bands & Modes display; with that unit hidden, the second row.)
@@ -146,10 +150,19 @@ Monitor (bottom unit; needs rx_meters.py next to fm_stereo.py)
     Screen          goniometer and phase correlation on the left; on the right
                     the channel before/after the equalizer (IF), the composite
                     spectrum (MPX) or the multipath echo profile (Echo)
+    Rec             records what Settings > Recorder says: AUDIO (what you hear, MP3
+                    with pip install lameenc, else WAV; it carries on when you change
+                    band), IQ (what the dongle sends, for Play; tuning is held while it
+                    records) or BOTH, into recordings/ beside this file. Pressed again,
+                    or Stop: the recording ends. It stops by itself before the disk
+                    is down to 1 GB.
+    Play            plays an IQ recording in place of the dongle (.cs8 made here, or
+                    rtl_sdr's .cu8), tuned where it was made; tune around inside it
+                    as on the air. Stop: the dongle again.
 
 Keyboard: Left / Right tune, Shift+Left / Right search, 0 to 9 presets, M memory,
 F / A band (FM, AM), O mono, W the next filter, P power, D or Enter direct frequency entry,
-S signal meter (quality or S units).
+S signal meter (quality or S units), R record (and stop).
 Mouse wheel over the tuner display tunes.
 
 Hand-drawn digits: vfd_0.png ... vfd_9.png in a 'vfd' folder next to this file

@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from .fonts import draw_text, font, text_width
 from .theme import (
     GLASS_BEVEL, GLASS_DUST, GLASS_FRESNEL, GLASS_HAZE, GLASS_SHEEN, GLASS_SMOKE, GLASS_STREAK,
-    GLASS_TINT, GLASS_UNDER, KEY_BOT, KEY_DN_BOT, KEY_DN_TOP, KEY_HI, KEY_SIDE, KEY_TEXT,
+    GLASS_TINT, GLASS_UNDER, KEY_BOT, KEY_DN_BOT, KEY_DN_TOP, KEY_HI, KEY_SIDE, KEY_TEXT, REC_RED,
     KEY_TOP, PLATE_RGB, SS)
 
 
@@ -117,6 +117,15 @@ def render_key(w, h, s, legend, pressed, icon=None, size=13.0):
     x = W / 2 - total / 2
     if icon == 'left':
         d.polygon([(x, cy), (x + tri, cy - tri * 0.62), (x + tri, cy + tri * 0.62)], fill=KEY_TEXT)
+        x += tri + gap
+    elif icon in ('rec', 'play', 'stop'):           # a tape deck's transport keys
+        a = tri * 0.5                              # (not h: that's the key's height)
+        if icon == 'rec':                          # the red record dot
+            d.ellipse([x, cy - a, x + tri, cy + a], fill=REC_RED)
+        elif icon == 'play':
+            d.polygon([(x + tri, cy), (x, cy - a * 1.15), (x, cy + a * 1.15)], fill=KEY_TEXT)
+        else:
+            d.rectangle([x + tri * 0.05, cy - a * 0.9, x + tri * 0.95, cy + a * 0.9], fill=KEY_TEXT)
         x += tri + gap
     if legend:
         draw_text(d, x, cy, legend, f, KEY_TEXT, vanchor='m')

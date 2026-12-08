@@ -254,4 +254,17 @@ TIPS = dict(
              "stereo subcarrier (the 1958 standard is 50%). The line under the station details has more.",
     am_blocks="Station data blocks that failed their check lately. Blocks the decoder could repair "
               "don't count.",
+    recwhat="What Rec records. AUDIO: what you hear, as MP3 or WAV; it carries on when you change "
+            "band. IQ: what the dongle sends, every station in its 0.9 or 2.2 MHz, to play back later "
+            "with Play and tune around in; 1.9 MB a second (4.8 on FM), and tuning is held while it "
+            "records. BOTH: the two at once.",
+    recfmt="MP3: 160 kbps, about 70 MB an hour. WAV: uncompressed, 690 MB an hour; a WAV carries on "
+           "in a new file every 3.9 GB.",
+    recmp3="MP3 needs the lameenc package: pip install lameenc (in radioconda's prompt on Windows; "
+           "on Ubuntu, pip install --user lameenc, with --break-system-packages on 23.04 and newer). "
+           "Until then, audio is recorded as WAV.",
+    recdir="Where recordings go: named for when, where and the mode (2026-12-08_190312_146.94MHz_NFM). "
+           "An IQ recording's .json beside it says where it was tuned, for Play. OPEN shows the folder.",
+    prename="A name for this preset, shown on the tuner's text row while you're on it (station data "
+            "from the station itself comes first). A repeater's call sign, a club's name.",
 )

@@ -610,6 +610,9 @@ class AMReceiver(Receiver):
         lo = f + self.LO_OFFSET
         return lo + self.UPCONVERTER_HZ if self.am_source == 'upconverter' else lo
 
+    def source_freq(self):
+        return self._lo(self.freq)
+
     def _lp_taps(self, hz):
         """Windowed-sinc low-pass, fixed length (fixed delay) so it can slide."""
         n, m = self.IF_TAPS, (self.IF_TAPS - 1) // 2
@@ -946,14 +949,15 @@ class AMReceiver(Receiver):
         """How far the sound card trails what this receiver measures, in seconds:
         (meters, front end), from the samples queued between the audio low-pass
         (the meter tap) or the channel translator and the audio sink."""
-        if not self._counting():
-            return None
-        try:
-            played = self.audio_sink.nitems_read(0)
-            tap = self.notch_l.nitems_written(0) * self.audio_rate / self.ch_rate
-            front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-        except Exception:
-            return None
+        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
+            if not self._counting():
+                return None
+            try:
+                played = self.audio_sink.nitems_read(0)
+                tap = self.notch_l.nitems_written(0) * self.audio_rate / self.ch_rate
+                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
+            except Exception:
+                return None
         r = float(self.audio_rate)
         return max(0.0, tap - played) / r, max(0.0, front - played) / r
 

@@ -340,6 +340,9 @@ class NFMReceiver(TunerGain, Receiver):
         self.tone_squelch = None if hz is None else float(hz)
         self.tone_ok = self.tone_squelch is not None and self.ctcss_hz == self.tone_squelch
 
+    def source_freq(self):
+        return self.freq + self.LO_OFFSET
+
     def set_freq(self, freq):
         with self._lock:
             old = self.freq
@@ -376,14 +379,15 @@ class NFMReceiver(TunerGain, Receiver):
 
     def audio_lag(self):
         """(meters, front end) seconds the sound card trails the measurements, or None."""
-        if not self._counting():
-            return None
-        try:
-            played = self.audio_sink.nitems_read(0)
-            tap = self.gate.nitems_written(0)
-            front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-        except Exception:
-            return None
+        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
+            if not self._counting():
+                return None
+            try:
+                played = self.audio_sink.nitems_read(0)
+                tap = self.gate.nitems_written(0)
+                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
+            except Exception:
+                return None
         r = float(self.audio_rate)
         return max(0.0, tap - played) / r, max(0.0, front - played) / r
 

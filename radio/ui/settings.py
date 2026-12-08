@@ -1,20 +1,26 @@
 """
-radio/ui/settings.py - The Settings window: reception, panel, and the display colours.
+radio/ui/settings.py - The Settings window: reception, panel, the recorder, preset names and the
+display colours.
 """
+import os
+import shutil
+import subprocess
+import sys
 import time
 import tkinter as tk
 
 from . import bandplan as BP
 from . import fonts
+from .. import recorder as REC
 from .backend import RECEIVERS, band_has
-from .constants import AM_WIDTHS, OUTPUT_DB_CHOICES, SSB_FINES, SSB_STEPS, UI_SIZES
-from .theme import BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, FACE_FG
+from .constants import AM_WIDTHS, N_CHANNELS, OUTPUT_DB_CHOICES, SSB_FINES, SSB_STEPS, UI_SIZES
+from .theme import BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, DOT_FIELDS, FACE_FG
 from .tips import TIPS
 from .widgets import SilverButton
 
 
 class SettingsWindow:
-    """The Settings window: reception, panel, and the display colours."""
+    """The Settings window: reception, panel, the recorder, preset names and the display colours."""
 
     # ------------------------------------------------------------------
     # Settings window: reception, panel, and the display colours
@@ -48,7 +54,10 @@ class SettingsWindow:
                     f.grid()
                 else:
                     f.grid_remove()
-        for name, text in (('reception', 'RECEPTION'), ('panel', 'PANEL'), ('colors', 'COLOURS')):
+            self._rec_info()
+            self._presets_refresh()
+        for name, text in (('reception', 'RECEPTION'), ('panel', 'PANEL'), ('recorder', 'RECORDER'),
+                           ('presets', 'PRESETS'), ('colors', 'COLOURS')):
             tk.Radiobutton(bar, text=text, value=name, variable=self._tab_var, width=12, command=show,
                            **rb).pack(side=tk.LEFT, padx=1)
             f = tk.Frame(body, bg=P)
@@ -300,6 +309,76 @@ class SettingsWindow:
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['rdsscale'])
 
+        # ---- recorder (the keys are on the Monitor unit)
+        t = tabs['recorder']
+        note = dict(font=('Courier', 8), fg='#6f8f8a', bg=P, anchor='w')
+        r = row(t, 'REC RECORDS')
+        self._recwhat_var = tk.StringVar(value=self.rec_what)
+        for val, txt in (('audio', 'AUDIO'), ('iq', 'IQ'), ('both', 'BOTH')):
+            w = tk.Radiobutton(r, text=txt, value=val, variable=self._recwhat_var, width=9,
+                               command=self._rec_what_changed, **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['recwhat'])
+        r = row(t, 'AUDIO AS')
+        mp3 = REC.mp3_available()
+        self._recfmt_var = tk.StringVar(value=self.rec_audio_fmt)
+        for val, txt in (('mp3', 'MP3'), ('wav', 'WAV')):
+            w = tk.Radiobutton(r, text=txt, value=val, variable=self._recfmt_var, width=9,
+                               command=self._rec_fmt_changed, **rb)
+            if val == 'mp3' and not mp3:
+                w.config(state=tk.DISABLED)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['recfmt' if mp3 else 'recmp3'])
+        if not mp3:
+            w = tk.Label(r, text='MP3 needs lameenc:  pip install lameenc', **note)
+            w.pack(side=tk.LEFT, padx=(14, 0))
+            tips.bind(w, TIPS['recmp3'])
+        r = row(t, 'FOLDER')
+        self._recdir_label = tk.Label(r, text='', width=46, **dict(note, fg='#cfcfcf'))
+        self._recdir_label.pack(side=tk.LEFT)
+        tips.bind(self._recdir_label, TIPS['recdir'])
+        for text, cmd in (('CHANGE', self._rec_folder_pick), ('OPEN', self._rec_folder_open)):
+            w = tk.Button(r, text=text, command=cmd, **dict(font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', relief=tk.FLAT, activebackground='#3a3a3a', activeforeground='#ffffff'))
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['recdir'])
+        r = row(t, '')
+        self._recinfo_label = tk.Label(r, text='', **note)
+        self._recinfo_label.pack(side=tk.LEFT)
+        for i, line in enumerate(('Rec, Play and Stop are on the Monitor unit; R on the keyboard is Rec.',
+                                  'A recording stops by itself before the disk fills.',
+                                  'IQ is everything the dongle hears, for Play later; tuning is held while '
+                                  'it records.',
+                                  "Play takes the .cs8 recordings made here, and rtl_sdr's .cu8.")):
+            tk.Label(t, text=line, font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P).pack(
+                anchor='w', pady=(10 if i == 0 else 0, 0))
+        self._rec_info()
+
+        # ---- preset names
+        t = tabs['presets']
+        self._pre_title = tk.Label(t, text='', anchor='w', **lab)
+        self._pre_title.pack(anchor='w', pady=(6, 4))
+        grid = tk.Frame(t, bg=P)
+        grid.pack(anchor='w')
+        name_n = DOT_FIELDS[2][2]
+        self._pre_rows, self._pre_shown = [], None
+        for i in range(N_CHANNELS):
+            col, rw = divmod(i, (N_CHANNELS + 1) // 2)
+            tk.Label(grid, text=f'{i + 1:2d}', font=('Courier', 9), fg='#7fbfb3', bg=P).grid(
+                row=rw, column=3 * col, sticky='e', padx=(0 if col == 0 else 24, 6), pady=1)
+            freq = tk.Label(grid, text='', font=('Courier', 9), fg='#cfcfcf', bg=P, width=17, anchor='w')
+            freq.grid(row=rw, column=3 * col + 1, sticky='w')
+            var = tk.StringVar()
+            e = tk.Entry(grid, textvariable=var, width=name_n + 1, bg='#2a2a2a', fg='#cfcfcf',
+                         insertbackground='#cfcfcf', relief=tk.FLAT, highlightthickness=0)
+            e.grid(row=rw, column=3 * col + 2, sticky='w', pady=1)
+            e.bind('<Return>', lambda ev, i=i: self._preset_named(i))
+            e.bind('<FocusOut>', lambda ev, i=i: self._preset_named(i))
+            tips.bind(e, TIPS['prename'])
+            self._pre_rows.append((freq, var, e))
+        tk.Label(t, text="Name a preset (a repeater's call sign, say) and press Enter: the tuner shows "
+                         "the name while you're on it.", font=(fonts.UI_FAMILY, 8), fg='#6f8f8a',
+                 bg=P).pack(anchor='w', pady=(10, 0))
+
         # ---- colours
         t = tabs['colors']
         cols = tk.Frame(t, bg=P)
@@ -335,6 +414,105 @@ class SettingsWindow:
         body.grid_columnconfigure(0, minsize=max(f.winfo_reqwidth() for f in tabs.values()))
         body.grid_rowconfigure(0, minsize=max(f.winfo_reqheight() for f in tabs.values()))
         show()
+
+    # ---- the recorder
+    def _rec_what_changed(self):
+        self.rec_what = self._recwhat_var.get()
+        self._save_settings()
+
+    def _rec_fmt_changed(self):
+        self.rec_audio_fmt = self._recfmt_var.get()
+        self._save_settings()
+
+    def _rec_info(self):
+        """Settings > Recorder: the folder, and how long the room left on its disk lasts."""
+        lab = getattr(self, '_recdir_label', None)
+        if lab is None:
+            return
+        folder = self.rec_folder
+        lab.config(text=folder if len(folder) <= 46 else '...' + folder[-43:])
+        probe = folder                                  # (made at the first recording)
+        while not os.path.isdir(probe) and os.path.dirname(probe) != probe:
+            probe = os.path.dirname(probe)
+        try:
+            free = shutil.disk_usage(probe).free
+        except OSError:
+            self._recinfo_label.config(text="The folder's disk can't be reached")
+            return
+        hours = lambda rate: max(0, free - REC.reserve_bytes(rate)) / rate / 3600
+        self._recinfo_label.config(
+            text=f'{free / 1e9:.1f} GB free: about {hours(2 * 960e3):.1f} h of IQ ({hours(2 * 2.4e6):.1f} h on '
+                 f'FM), {hours(REC.audio_bytes_per_s("mp3", 48000)):,.0f} h of MP3')
+
+    def _rec_folder_pick(self):
+        from tkinter import filedialog
+        start = self.rec_folder if os.path.isdir(self.rec_folder) else os.path.dirname(self.rec_folder)
+        path = filedialog.askdirectory(parent=self._set, title='Recordings folder', initialdir=start)
+        if path:
+            self.rec_folder = os.path.normpath(path)
+            self._save_settings()
+            self._rec_info()
+
+    def _rec_folder_open(self):
+        """The recordings folder in the file manager."""
+        try:
+            os.makedirs(self.rec_folder, exist_ok=True)
+            if sys.platform.startswith('win'):
+                os.startfile(self.rec_folder)               # noqa (Windows only)
+            else:
+                subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', self.rec_folder])
+        except (OSError, AttributeError) as e:
+            print(f'Could not open {self.rec_folder}: {e}')
+
+    # ---- preset names
+    @staticmethod
+    def _preset_freq_text(c):
+        """A preset as the Presets tab lists it: 146.94 MHz NFM, 1080 kHz AM."""
+        f = c['freq']
+        text = (f'{f / 1e3:.3f}'.rstrip('0').rstrip('.') + ' kHz' if c['band'] == 'AM' else
+                f'{f / 1e6:.6f}'.rstrip('0').rstrip('.') + ' MHz')
+        return f"{text} {(c.get('mode') or c['band']).replace('_', '')}"
+
+    def _presets_refresh(self):
+        """Settings > Presets: the band in use's presets (when the band or a preset changes)."""
+        rows = getattr(self, '_pre_rows', None)
+        if not rows:
+            return
+        key = self.bandkey
+        lst = self.presets.get(key) or [None] * N_CHANNELS
+        shown = (key, tuple((c['band'], round(c['freq'])) if c else None for c in lst))
+        if shown == self._pre_shown:
+            return
+        self._pre_shown = shown
+        b = BP.BY_KEY.get(key)
+        self._pre_title.config(text=f"PRESETS ON {(b.name if b else key).upper()}")
+        for (freq, var, e), c in zip(rows, lst):
+            if c:
+                freq.config(text=self._preset_freq_text(c))
+                var.set(c.get('name', ''))
+                e.grid()
+            else:                                       # an empty preset: nothing to name
+                freq.config(text='-')
+                var.set('')
+                e.grid_remove()
+
+    def _preset_named(self, i):
+        """A name typed for preset i+1 of the band shown."""
+        if self._pre_shown is None:
+            return
+        lst = self.presets.get(self._pre_shown[0]) or []
+        c = lst[i] if i < len(lst) else None
+        if not c:
+            return
+        var = self._pre_rows[i][1]
+        name = self._preset_label(var.get())
+        var.set(name)
+        if name != c.get('name', ''):
+            if name:
+                c['name'] = name
+            else:
+                c.pop('name', None)
+            self._save_settings()
 
     def _cal_press(self):
         """Settings > S-meter > CALIBRATE: the station tuned now is the level typed."""
@@ -390,6 +568,8 @@ class SettingsWindow:
                            r.winfo_screenheight() - self._set.winfo_reqheight() - 60))
             self._set.geometry(f'+{x}+{y}')
         self._gain_sync()
+        self._rec_info()
+        self._presets_refresh()
         self._set.deiconify()
         self._set.lift()
         self._set_visible = True

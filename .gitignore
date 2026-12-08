@@ -13,6 +13,10 @@ quartz_tuner_settings.json
 *.cfile
 *.cs8
 *.cs8.json
+*.cu8
+*.cu8.json
 *.iq
 *.raw
 *.wav
+*.mp3
+recordings/

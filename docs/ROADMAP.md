@@ -12,7 +12,8 @@ listeners alike.
 rides out the mush zone, the IF width the station actually sends, and cancelling steady
 neighbours either side (10 kHz away, or 9 where stations are 9 kHz apart). Then the rest of
 Phase 6: noise reduction for SSB and CW; a passband shift, a notch and an AGC speed setting for
-SSB and CW, DSB, and DCS for narrowband FM. FM at a lower sample rate can go in any time. Phases
+SSB and CW, DSB, and DCS for narrowband FM. FM at a lower sample rate can go in any time. Then
+Phase 6C, together: a code review, less CPU, and other SDRs (the Airspy HF+ Discovery first). Phases
 0 to 5 are done (regions and tuning steps in December 2026; the split layout for small screens
 is the one left), and Phase 6's HF and narrowband FM receivers and blankers.
 
@@ -44,8 +45,27 @@ are so the split in Phase 2 can be shown to leave it that way.
   every block, setting, connection and call each receiver makes through a scripted session,
   so old and new code can be compared exactly; screenshots of the window, compared pixel for
   pixel, cover the window
-- [ ] Later, if recordings turn up: play an IQ recording through a receiver in place of the
-  dongle, with reference results (C/N, filter width, stereo, RDS text, loudness, peaks)
+- [x] Play an IQ recording through a receiver in place of the dongle (December 2026):
+  `radio/recorder.py`'s PlaybackSource, through each receiver's `_make_source` (the one place
+  the dongle is opened, as the tests stand in theirs). The Play key on the Monitor unit; in real
+  time, over and over; tuning anywhere inside the recording works as on the air (the station
+  shifted where tuning to it puts it), with OUTSIDE THE RECORDING past its edges. Takes .cs8
+  (made here, with a .json saying where it was tuned) and rtl_sdr's .cu8; a file at another
+  rate (rtl_sdr's 2.048 Msps) is resampled to the receiver's; one without a .json asks its rate
+  and centre once and keeps the answers. `tests/test_recorder.py` records the pretend repeater
+  and plays it back: squelch, CTCSS, the tone's level and the C/N as they were live.
+- [ ] Reference results from recordings, once the bench has some (C/N, filter width, stereo,
+  RDS text, loudness, peaks): now that the radio records IQ itself, any listening session can
+  make one
+- [x] Recording (December 2026): Rec and Stop on the Monitor unit (R on the keyboard), REC and
+  PLAY lit under the tuner's digits. Settings > Recorder: AUDIO (what you hear, MP3 with the
+  optional lameenc package or WAV; it carries on across a change of band), IQ (what the dongle
+  sends: 1.9 MB a second, 4.8 on FM; tuning is held while it records) or BOTH, and the folder
+  (recordings/ beside the program). Recording stops before the disk is down to 1 GB plus 30 s
+  of the recording, or on a write error; files carry on in a new part before 4 GB (FAT32 and
+  WAV's limit). The recorders join the flowgraph only while recording (as gqrx does): nothing
+  added to the receivers' traces, no CPU when idle, and the sound pauses about 60 ms as one
+  joins or leaves (GNU Radio pauses the flowgraph to rewire it).
 
 ## Phase 2: Split into parts (no change in behaviour)
 
@@ -553,6 +573,11 @@ the monitor, and modes on the tuner.
   on narrow FM the offset, the tone and tone squelch (in the settings file as
   'NFM 146.94 OFS-600 PL100.0 TSQ'); on SSB, CW and sync AM the filter ('HF 14.0525 CW W500').
   AM's width stays a setting of its own, as before.
+- [x] Preset names (December 2026): Settings > Presets names the band's presets (a repeater's
+  call sign, a club's name), shown on the tuner's text row while you're on one (station data
+  from the station itself comes first). Kept in quotes at the end of the preset in the
+  settings file ('NFM 146.94 OFS-600 PL100.0 "W4DOC"'); storing the same frequency again keeps
+  its name.
 
 ## Phase 6: Shortwave, VHF/UHF and more analog modes
 
@@ -848,6 +873,51 @@ item's GNU Radio test should score the same way.
   station in its mush zone at night, and of a station with neighbours 10 kHz away on both
   sides, to replay here through the real receiver, before and after.
 
+## Phase 6C: A code review, less CPU, and other SDRs
+
+Asked for in December 2026, after a long run of features: a step back to tidy up, then more
+hardware. They go together: the review decides how the receivers open their hardware and at
+what rates, which is most of what another SDR needs.
+
+- [ ] A full code review: every module read through for what's grown tangled as features were
+  added. What to look for: long functions in `radio/ui/app.py` (about 3,100 lines: the tuning,
+  presets, recorder and display logic could be modules of their own, as the Settings and
+  Advanced windows already are), settings reading and writing in one place with one table of
+  keys, repeated code between the AM, HF and narrow FM receivers (their front ends are much
+  alike), names and comments that no longer match, dead code. No change in behaviour: proved
+  with the trace tool and pixel-for-pixel screenshots, as the Phase 2 split was.
+- [ ] Less CPU. Measure first (per block: GNU Radio's performance counters, or timing the
+  Python blocks), then the cheap wins before any porting:
+  - the Python blocks (blankers, sync AM, hiss reduction, hum, the meters) are numpy, but a call
+    costs per call and per copy: bigger pieces, fewer copies, float32 throughout
+  - decimate earlier and run filters at the lowest rate that holds the signal (FM at a lower
+    sample rate, already on the list, is the big one: 2.4 Msps is 2.5 times the others)
+  - the window: the displays already redraw only when what they show changes; measure the
+    meters, the scope and the Advanced window's readings, and take no readings for a unit
+    that's hidden
+  - what's left hot after that can move into C++: an out-of-tree GNU Radio module (gr-modtool)
+    for the blocks now in Python. That means a compiled package for Windows and Linux to
+    build and ship, so only for what measuring shows is worth it.
+- [ ] Other SDRs, the Airspy HF+ Discovery first. It covers 0.5 kHz to 31 MHz and 64 to 260 MHz
+  (FM broadcast, airband and the 2 m band included) with far more dynamic range than an
+  RTL-SDR (110 dB blocking dynamic range on HF, a preselector, a 6 dB-step attenuator and
+  AGC), at well under 1 Msps; libairspyhf drives it, and gr-osmosdr (airspyhf=0) and SoapySDR
+  (driver=airspyhf) both reach it. What the radio needs:
+  - a device setting (Settings, and `--device` on the command line) that the receivers' source
+    opener (`_make_source`, one place) uses, osmosdr or SoapySDR arguments by device
+  - the receivers at the device's own rates: AM, narrow FM and HF assume 960 ksps from the
+    dongle and FM 2.4 Msps. The playback source already resamples a recording to the
+    receiver's rate, which shows the way; better, decimate from what the device sends, and FM at
+    under 1 Msps (the lower-rate FM item above) so the HF+ can play FM broadcast
+  - gain by device: an attenuator and AGC thresholds in place of the RTL tuner's gain table,
+    the Clip reading from the device's own overload flag where it has one; the S-meter
+    calibrated per device
+  - no direct-sampling crossover or upconverter for a receiver that tunes HF itself
+  - a stand-in device in the tests at the HF+'s rates, and `rx_check.py` naming the device; the
+    bench check is the owner's, once there's one on the bench
+  Others after it as asked: Airspy R2 and Mini, SDRplay (through SoapySDR), HackRF as a
+  receiver.
+
 ## Phase 7: Amateur digital modes
 
 - [ ] Automatic identification of digital signals. Each system has its own modulation, symbol
@@ -859,7 +929,12 @@ item's GNU Radio test should score the same way.
   they fit
 - [ ] Voice on D-STAR, DMR, System Fusion and NXDN uses DVSI's proprietary AMBE codecs (P25
   uses IMBE). Decoding it raises the same kind of patent and licensing question as HD Radio,
-  so identification and header data only until that's settled.
+  so identification and header data only until that's settled. Talked over in December 2026:
+  the way that keeps this repository clear is to leave codecs out of it altogether. The radio
+  can hand the demodulated bits to a decoder the listener installs themselves (an add-on, as
+  PMDS is, or an outside program such as DSD-FME), or to a licensed DVSI hardware vocoder
+  (ThumbDV and similar, AMBE-3000 chips): that route is licensed, and the radio would only
+  carry the serial protocol.
 
 ## Back burner: DRM and HD Radio
 

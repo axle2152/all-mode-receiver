@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
 import time
 import traceback
@@ -31,6 +32,7 @@ from .constants import (
     TUNED_HYST_DB, TUNED_SETTLE_S, TUNER_MIN, UI_TICK_MS, XOVER_HZ, _ASSET_DIR,
     FIT_WIDTH, SCALE_MAX, SCALE_MIN, UI_SIZES)
 from .crt import Crt
+from .. import recorder as REC
 from .fonts import draw_text, font, text_width, use_nimbus_in_tk
 from .frequency import as_text, freq_digits
 from . import smeter
@@ -44,7 +46,8 @@ from .theme import (
     MENU_WIN, N_SOFT, REV_KEY, SOFT_X0, SOFT_X1, SOFT_Y, SQL_DN, SQL_UP, TONE_KEY,
     DOT_FIELDS, ECHO_KEY, FREEZE_KEY, HOLD_KEY, IF_KEY, KEY_PX, LABEL_PX, LABEL_Y, LINE2_N, LIP,
     LOWER_LABEL_Y, MEM_KEY, METER_KEY, MONITOR_KEY, MONO_KEY, MPX_KEY, PAD_GAP, PAD_PX, PAD_ROWS,
-    PAD_W, PAD_X, POWER_KEY, PPM_KEY, PRINT, PRINT_SOFT, RACK_GAP, RESET_KEY, ROW3_LABEL_Y,
+    PAD_W, PAD_X, PLAY_KEY, POWER_KEY, PPM_KEY, PRINT, PRINT_SOFT, RACK_GAP, REC_KEY, RESET_KEY,
+    ROW3_LABEL_Y, STOP_KEY,
     SCALE_Y, SET_KEY, SIG_BOT, SIG_H1, SIG_PITCH, SIG_X, SMALL_PX, SPEC_AVG, SS, TUNE_DOWN,
     TUNE_UP, VFD_BOX, VU_KEY, WELL, WIN)
 from .vfd import MenuVfd, MonitorVfd, TunerVfd
@@ -56,6 +59,7 @@ FREQ_ATTR = {'AM': 'am_freq', 'FM': 'fm_freq', 'NFM': 'nfm_freq', 'HF': 'hf_freq
 FAMILY_MODE = {'AM': 'AM', 'FM': 'FM', 'NFM': 'NFM', 'HF': 'USB'}
 RX_CLASS = {'AM': AMReceiver, 'FM': FMStereoReceiver, 'NFM': NFMReceiver, 'HF': HFReceiver}
 NO_MOD = ('USB', 'LSB', 'CW')                   # modes with no modulation to measure
+PRESET_NAME_N = DOT_FIELDS[2][2]                # a preset's name: as long as the dot matrix's wide field
 
 # The Bands & Modes unit: its group keys, and the soft keys' labels where a band's own won't do
 MENU_GROUPS = (('broadcast', 'Broadcast'), ('shortwave', 'Shortwave'), ('amateur', 'Amateur'),
@@ -127,6 +131,16 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._mode_applied = None
         self.hf_widths = dict(BP.DEFAULT_FILTER)        # the HF receiver's filter, by mode
         self.hf_widths.update(saved.get('hf_widths', {}))
+        self.rec_what = saved.get('rec_what', 'audio')          # Recorder: 'iq', 'audio' or 'both'
+        self.rec_audio_fmt = saved.get('rec_audio_fmt', 'mp3' if REC.mp3_available() else 'wav')
+        if self.rec_audio_fmt == 'mp3' and not REC.mp3_available():
+            self.rec_audio_fmt = 'wav'
+        self.rec_folder = saved.get('rec_folder') or os.path.join(_ASSET_DIR, 'recordings')
+        self._rec = None                                # a recording in progress (_rec_start)
+        self._playback = None                           # a recording playing in place of the dongle
+        self._rec_check_t = 0.0
+        self._rec_lock = threading.RLock()              # the recorder and the backend thread
+        self._live_tb = None                            # the receiver once started (recorders join it)
         self.ssb_step = saved.get('ssb_step', BP.MODE_STEP['USB'])   # SSB and CW: tuning keys (Hz)
         self.ssb_fine = saved.get('ssb_fine', BP.FINE_STEP['USB'])   # ...and Fine tune
 
@@ -307,6 +321,12 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         v = raw.get('last_hf_khz')
         if num(v) and RTL_RANGE[0] / 1e3 <= v <= RTL_RANGE[1] / 1e3:
             out['hf_freq'] = v * 1e3
+        if raw.get('rec_what') in ('iq', 'audio', 'both'):
+            out['rec_what'] = raw['rec_what']
+        if raw.get('rec_audio_fmt') in ('mp3', 'wav'):
+            out['rec_audio_fmt'] = raw['rec_audio_fmt']
+        if isinstance(raw.get('rec_folder'), str) and raw['rec_folder'].strip():
+            out['rec_folder'] = raw['rec_folder']
         if raw.get('ssb_step') in SSB_STEPS:
             out['ssb_step'] = raw['ssb_step']
         if raw.get('ssb_fine') in SSB_FINES:
@@ -420,10 +440,13 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _parse_channel(self, c):
         """A preset from the settings file: 'FM 90.5', 'AM 1080', 'AM 7335 SAM_U' (a mode other than
         the receiver's plain one), 'NFM 146.94 OFS-600 PL100.0 TSQ' (a repeater: its offset in kHz,
-        its CTCSS tone, and tone squelch on), 'HF 14.0525 CW W500' (SSB, CW, sync AM: the filter)."""
+        its CTCSS tone, and tone squelch on), 'HF 14.0525 CW W500' (SSB, CW, sync AM: the filter);
+        a name given it last, in quotes ('NFM 146.94 OFS-600 PL100.0 "W4DOC"')."""
         if not isinstance(c, str):
             return None
-        parts = c.split()
+        m = re.fullmatch(r'(.*?)\s+"([^"]*)"\s*', c)
+        name = self._preset_label(m.group(2)) if m else ''
+        parts = (m.group(1) if m else c).split()
         if len(parts) < 2 or parts[0] not in FREQ_ATTR:
             return None
         try:
@@ -457,7 +480,14 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             out.pop('tsq', None)
         if out.get('width') not in BP.FILTERS.get(out.get('mode'), ()):
             out.pop('width', None)
+        if name:
+            out['name'] = name
         return out
+
+    @staticmethod
+    def _preset_label(text):
+        """A preset's name as kept: one line, no quotes, as long as the dot matrix shows."""
+        return ' '.join(str(text).replace('"', "'").split())[:PRESET_NAME_N]
 
     @staticmethod
     def _channel_text(c):
@@ -473,6 +503,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             words.append('TSQ')
         if c.get('width'):
             words.append(f"W{c['width']}")
+        if c.get('name'):
+            words.append(f'"{c["name"]}"')
         tail = ''.join(' ' + w for w in words)
         if c['band'] == 'AM':
             return f"AM {c['freq'] / 1e3:.3f}".rstrip('0').rstrip('.') + tail
@@ -489,6 +521,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             'last_hf_khz': round(last['HF'] / 1e3, 3),
             'hf_widths': dict(sorted(self.hf_widths.items())),
             'ssb_step': self.ssb_step,
+            'rec_what': self.rec_what,
+            'rec_audio_fmt': self.rec_audio_fmt,
+            'rec_folder': self.rec_folder,
             'ssb_fine': self.ssb_fine,
             'squelch': bool(self.squelch_on),
             'squelch_level': int(self.squelch_level),
@@ -570,21 +605,23 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                 self._restart_req = False
                 am_src, fm_args = self._source_for(self.band, self.freq)
                 self._run_mode = (self.band, am_src, fm_args)
+                pb = self._playback                       # a recording in place of the dongle
+                rx = (lambda cls: REC.played(cls, pb['path'], pb['meta'])) if pb else (lambda cls: cls)
                 if self.band == 'AM':
-                    self.tb = AMReceiver(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
+                    self.tb = rx(AMReceiver)(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
                                          am_source=am_src, upconverter_hz=self.upconverter_hz,
                                          audio_device=self.audio_device)
                 elif self.band == 'NFM':
-                    self.tb = NFMReceiver(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
+                    self.tb = rx(NFMReceiver)(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
                                           device_args=fm_args, audio_device=self.audio_device,
                                           width=self._nfm_width())
                 elif self.band == 'HF':
                     m = self._hf_mode()
-                    self.tb = HFReceiver(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
+                    self.tb = rx(HFReceiver)(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
                                          am_source=am_src, upconverter_hz=self.upconverter_hz,
                                          audio_device=self.audio_device, mode=m, width=self.hf_widths[m])
                 else:
-                    self.tb = FMStereoReceiver(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
+                    self.tb = rx(FMStereoReceiver)(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
                                                device_args=fm_args, audio_device=self.audio_device,
                                                **self._backend_args)
                 tb = self.tb
@@ -595,6 +632,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                 self._apply_mono()
                 self._radio_mute()
                 tb.start()
+                with self._rec_lock:                       # a recording carries on into it
+                    self._live_tb = tb
+                    self._rec_attach(tb)
                 self._tb_t = self._tuned_t = time.monotonic()
                 self._mon_settle_until = self._tb_t + 1.0     # its filters' start-up burst isn't program
                 self._mon_reset_req = True
@@ -603,6 +643,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             except Exception as e:
                 self._set_status(f'Error: {e}')
             finally:
+                with self._rec_lock:                       # the recorder leaves it alone now
+                    self._live_tb = None
                 tb, self.tb = self.tb, None
                 if tb is not None:
                     self.rf_gain = tb.gain_db
@@ -873,6 +915,11 @@ class TunerApp(SettingsWindow, AdvancedWindow):
               latched=lambda m=mode: self.scope_mode == m)
         K(mc, FREEZE_KEY, legend='Freeze', size=KEY_PX, on_press=self._toggle_freeze,
           latched=lambda: self.freeze)
+        K(mc, REC_KEY, legend='Rec', icon='rec', size=KEY_PX, on_press=self._rec_key,
+          latched=lambda: self._rec is not None)
+        K(mc, PLAY_KEY, legend='Play', icon='play', size=KEY_PX, on_press=self._play_key,
+          latched=lambda: self._playback is not None)
+        K(mc, STOP_KEY, legend='Stop', icon='stop', size=KEY_PX, on_press=self._stop_key)
 
         r = self.root
         r.bind('<Return>', lambda e: self._direct_toggle())
@@ -891,7 +938,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                        ('a', lambda: self._band_key('MW')), ('o', self._toggle_mono),
                        ('w', lambda: self._filter_step(+1, wrap=True)), ('p', self._toggle_power),
                        ('d', self._direct_toggle), ('i', self._addon_window),
-                       ('s', self._meter_toggle)):
+                       ('s', self._meter_toggle), ('r', self._rec_key)):
             r.bind(ch, lambda e, fn=fn: fn())
             r.bind(ch.upper(), lambda e, fn=fn: fn())
         self._refresh_vfd(force=True)
@@ -995,8 +1042,10 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._nameplate(d, 'Monitor')
         self._draw_bezel(d, WIN)
         self._draw_bezel(d, CRT_WIN)
-        self._draw_wells(d, [RESET_KEY, PPM_KEY, VU_KEY, HOLD_KEY, IF_KEY, MPX_KEY, ECHO_KEY, FREEZE_KEY])
+        self._draw_wells(d, [RESET_KEY, PPM_KEY, VU_KEY, HOLD_KEY, IF_KEY, MPX_KEY, ECHO_KEY, FREEZE_KEY,
+                             REC_KEY, PLAY_KEY, STOP_KEY])
         draw_text(d, RESET_KEY[0] * k, LOWER_LABEL_Y * k, 'Loudness', lab, PRINT)
+        draw_text(d, REC_KEY[0] * k, ROW3_LABEL_Y * k, 'Recorder', lab, PRINT)
         draw_text(d, PPM_KEY[0] * k, LABEL_Y * k, 'Meter', lab, PRINT)
         draw_text(d, HOLD_KEY[0] * k, LABEL_Y * k, 'Peak', lab, PRINT)
         draw_text(d, IF_KEY[0] * k, LOWER_LABEL_Y * k, 'Screen', lab, PRINT)
@@ -1035,6 +1084,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             self._tuned_t = now
             self._mon_retuned()
         else:
+            if self._rec is not None:                   # off: a recording ends
+                self._rec_stop()
             if self._power_job:
                 self.root.after_cancel(self._power_job)
             self._power_job = self.root.after(int(POWER_SLEEP_S * 1000), self._radio_sleep)
@@ -1079,6 +1130,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             return
         if not self._rx_ok(mode):
             self._message(f'{BP.MODE_TEXT[mode]} NOT YET')
+            return
+        if BP.MODE_RX[mode] != self.band and self._iq_locked():    # another receiver: a restart
             return
         self.mode = mode
         if BP.MODE_RX[mode] != self.band:
@@ -1142,7 +1195,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         tune there, in the band's usual mode (or `mode`, a preset's). A band remembers where it was
         left; a key that steps through ranges (Police/Fire) moves to its next range when pressed
         again. `exact`: a frequency typed or recalled is tuned as it is, not put on a channel."""
-        if not self.power_on:
+        if not self.power_on or self._iq_locked():
             return False
         b = BP.band(key)
         if freq is None:
@@ -1190,6 +1243,10 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         (where you are, if it's in the band, else where it was left there), else FM; on the new
         plan's steps or channels, in its usual mode there."""
         if key == self.region or key not in BP.REGION_KEYS:
+            return
+        if self._iq_locked():
+            if getattr(self, '_region_var', None) is not None:
+                self._region_var.set(self.region)
             return
         self.band_freqs = self._band_freqs_now()
         BP.set_region(key)
@@ -1239,7 +1296,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _switch_family(self, band, freq, snap=True):
         """Change receiver (FM or AM) and tune to freq (on the band's steps, or with snap=False
         as it is): the receiver restarts."""
-        if not self.power_on:
+        if not self.power_on or self._iq_locked():
             return
         self._memory_until = 0.0
         if band == 'AM' and AMReceiver is None:
@@ -1255,6 +1312,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._tuned_t = time.monotonic()
         self._q_on = False
         self._mon_retuned()
+        self._play_check()
         self._restart_req, self._pending_mode = True, (band,) + self._source_for(band, self.freq)
         if self._adv_visible:
             self._spec_reset()
@@ -1287,7 +1345,10 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 
     def _source_for(self, band, freq):
         """(AM source, FM device args) for a frequency: direct sampling below the
-        crossover, the quadrature tuner above, when the dongle has both."""
+        crossover, the quadrature tuner above, when the dongle has both. A recording playing:
+        tuned as it is, no upconverter, no crossover to reopen at."""
+        if self._playback is not None:
+            return 'native', FM_DEVICE_ARGS
         if self.am_source != 'direct_q':
             return self.am_source, FM_DEVICE_ARGS
         if band in ('AM', 'HF'):                       # the AM receiver's source handling
@@ -1361,7 +1422,10 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _tune_to(self, freq, snap=True):
         b0, old = self._plan(), self.freq
         old_usual = BP.usual_mode(b0, old) if BP.in_band(b0, old) else None
-        self.freq = self._snap(freq) if snap else float(round(freq))
+        new = self._snap(freq) if snap else float(round(freq))
+        if new != old and self._iq_locked():
+            return
+        self.freq = new
         self._nfm_follow()
         if not self._in_band():                        # past its edge (Override): the band it's in now
             b = self._band_for_family(self.freq, self.band)
@@ -1377,6 +1441,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._tuned_t = time.monotonic()
         self._q_on = False
         self._mon_retuned()
+        self._play_check()
         mode = (self.band,) + self._source_for(self.band, self.freq)
         if self._run_mode is not None:
             pending = self._pending_mode if self._restart_req else None
@@ -1417,6 +1482,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _hold_fire(self, direction):
         """Held: search, starting by re-checking the channel the tap moved to."""
         self._hold_job = None
+        if self._iq_locked():
+            return
         self.freq = self._next_freq(-direction)
         self._search(direction)
 
@@ -1427,7 +1494,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             self._search(direction)
 
     def _search(self, direction):
-        if not self.power_on or not self.tb:
+        if not self.power_on or not self.tb or self._iq_locked():
             return
         self._memory_until = 0.0
         self._seek_state = dict(dir=direction, start=self.freq, steps=0, t0=0.0)
@@ -1588,6 +1655,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                     entry['tsq'] = True
             if self.mode in BP.FILTERS:                # SSB, CW, sync AM: the filter comes along
                 entry['width'] = self.hf_widths[self.mode]
+            old = self._band_presets()[n - 1]
+            if old and old.get('name') and (old['band'], round(old['freq'])) == (self.band, round(entry['freq'])):
+                entry['name'] = old['name']            # stored again (a new tone): its name stays
             self._band_presets()[n - 1] = entry
             self._last_ch = n
             self._flash = (n, now + 1.2)
@@ -1611,6 +1681,12 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _band_presets(self):
         """This band's 24 presets (presets are by band)."""
         return self.presets.setdefault(self.bandkey, [None] * N_CHANNELS)
+
+    def _preset_name(self):
+        """The name given the preset tuned now (a repeater's call sign, say), or ''."""
+        n = self._channel_now()
+        c = (self.presets.get(self.bandkey) or [None] * N_CHANNELS)[n - 1] if n else None
+        return c.get('name', '').upper() if c else ''
 
     def _channel_now(self):
         here = (self.band, round(self._out_freq()))
@@ -1763,6 +1839,10 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             legends.add('RDS')
         if self.tsq_hz is not None and self.band == 'NFM':
             legends.add('TONE')
+        if self._rec is not None:
+            legends.add('REC')
+        if self._playback is not None:
+            legends.add('PLAY')
         if self._memory_until > now:
             if blink:
                 legends.add('MEMORY')
@@ -1885,6 +1965,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         if any(f.strip() for f in station) and self.mode in BP.DATA_MODES:
             pty = getattr(tb, 'rds_pty', None)
             return station, (_pty_name(pty).upper() if pty else detail)
+        name = self._preset_name()                     # a name given the preset (a repeater's call)
+        if name:
+            return ('', '', name), detail
         b = self._plan()
         return ('', '', BP.display_name(b, self.freq) if BP.in_band(b, self.freq) else ''), detail
 
@@ -2225,7 +2308,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 
     def _rev_key(self):
         """Rev: listen on the repeater's input (its output plus the offset), and back."""
-        if not self.power_on:
+        if not self.power_on or self._iq_locked():
             return
         self._seek_cancel()
         self._entry_cancel()
@@ -2687,6 +2770,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         now = time.monotonic()
         self._refresh_keys()                    # latches whose state changed elsewhere
         self._apply_mode()                      # a band or a band's part changed the mode
+        self._rec_tick(now)                     # the recorder: disk space, parts, a new receiver
+        if self._set_visible and self._tab_var.get() == 'presets':
+            self._presets_refresh()             # (another band, a preset stored)
         if self._direct is not None and now - self._direct_t > DIRECT_WAIT_S:
             self._direct = None
         self._lag_update(now)
@@ -2719,6 +2805,272 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self.root.after(UI_TICK_MS, self._tick)
 
     # ------------------------------------------------------------------
+    # The recorder: the dongle's IQ and the audio you hear (radio/recorder.py)
+    # ------------------------------------------------------------------
+
+    def _rec_key(self):
+        """Rec: record what Settings > Recorder says (IQ, audio or both); pressed again, stop."""
+        if self._rec is not None:
+            self._rec_stop()
+        else:
+            self._rec_start()
+
+    def _stop_key(self):
+        """Stop: the recording in progress; else the recording playing (the dongle comes back)."""
+        if self._rec is not None:
+            self._rec_stop()
+        elif self._playback is not None:
+            self._play_stop()
+
+    def _rec_name(self):
+        """A recording's name: when, where and in what mode (2026-12-08_190312_146.94MHz_NFM)."""
+        f = self._out_freq()
+        where = (f'{f / 1e3:.3f}'.rstrip('0').rstrip('.') + 'kHz' if f < 30e6 else
+                 f'{f / 1e6:.6f}'.rstrip('0').rstrip('.') + 'MHz')
+        return f"{time.strftime('%Y-%m-%d_%H%M%S')}_{where}_{re.sub(r'[^A-Za-z0-9]+', '', self.mode)}"
+
+    @staticmethod
+    def _rec_rate(iq_rate, audio):
+        """Bytes a second a recording takes: IQ at iq_rate samples a second (two bytes each), and
+        audio (an AudioWriter, or (format, rate) before one is made)."""
+        if audio is not None and not isinstance(audio, tuple):
+            audio = (audio.fmt, audio.rate)
+        return 2 * (iq_rate or 0) + (REC.audio_bytes_per_s(*audio) if audio else 0)
+
+    def _disk_ok(self, rate, folder=None):
+        """Room on the recordings' disk (folder's) for rate bytes a second, a reserve kept free."""
+        try:
+            return shutil.disk_usage(folder or self.rec_folder).free > REC.reserve_bytes(rate)
+        except OSError:
+            return False
+
+    def _iq_meta(self, tb, part=1):
+        """What a recording's .json says: enough to play it back where it was made."""
+        return {'format': 'cs8', 'rate': float(tb.samp_rate), 'rf_center_hz': tb.rf_center_hz(),
+                'freq': float(self._out_freq()), 'band': self.band, 'mode': self.mode,
+                'band_key': self.bandkey, 'source': 'playback' if self._playback else self.am_source,
+                'gain_db': round(float(tb.gain_db), 1), 'agc': bool(tb.agc_enabled), 'part': part,
+                'started': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'made_by': 'all-mode-receiver'}
+
+    def _iq_open(self, rec, tb):
+        """Start (or after a gap, carry on in a new part of) the IQ recording on receiver tb."""
+        n = rec['iq_part'] = rec.get('iq_part', 0) + 1
+        path = rec['base'] + ('.cs8' if n == 1 else f'_{n}.cs8')
+        tb.start_iq_recording(path)
+        REC.write_meta(path, self._iq_meta(tb, n))
+        rec['iq'] = path
+        rec['files'].append(path)
+
+    def _rec_start(self):
+        if not self.power_on:
+            return
+        iq = self.rec_what in ('iq', 'both')
+        audio = self.rec_what in ('audio', 'both')
+        if iq and self._playback is not None:          # a recording of a recording: it's on disk
+            if not audio:
+                self._message('PLAYING: NO IQ RECORDING')
+                return
+            iq = False
+        fmt = self.rec_audio_fmt if REC.mp3_available() else 'wav'
+        try:
+            os.makedirs(self.rec_folder, exist_ok=True)
+        except OSError as e:
+            print(f'Recorder: no folder {self.rec_folder}: {e}')
+            self._message('REC: CANNOT MAKE THE FOLDER')
+            return
+        with self._rec_lock:
+            tb = self._live_tb
+            if tb is None or tb is not self.tb or self._restart_req:
+                self._message('REC: TUNER NOT READY')
+                return
+            rate = self._rec_rate(tb.samp_rate if iq else 0, (fmt, tb.audio_rate) if audio else None)
+            if not self._disk_ok(rate):
+                self._message('REC: DISK NEARLY FULL')
+                return
+            rec = dict(base=os.path.join(self.rec_folder, self._rec_name()), t0=time.monotonic(),
+                       tb=tb, iq=None, writer=None, files=[], error=None)
+            try:
+                if audio:
+                    rec['writer'] = REC.AudioWriter(f"{rec['base']}.{fmt}", tb.audio_rate, fmt)
+                    rec['files'].append(rec['writer'].paths[0])
+                    tb.start_audio_recording(rec['writer'])
+                if iq:
+                    self._iq_open(rec, tb)
+            except Exception as e:
+                print(f'Recorder: could not start: {type(e).__name__}: {e}')
+                for stop in (tb.stop_audio_recording, tb.stop_iq_recording):
+                    try:
+                        stop()
+                    except Exception:
+                        pass
+                if rec['writer'] is not None:
+                    rec['writer'].close()
+                self._message('REC: COULD NOT START')
+                return
+            self._rec = rec
+        what = ' AND '.join(w for w, on in (('IQ', iq), (f'AUDIO ({fmt.upper()})', audio)) if on)
+        self._message(f'REC: {what}')
+        self._refresh_keys()
+
+    def _rec_attach(self, tb):
+        """(the backend thread, holding _rec_lock) A new receiver started while recording: a change
+        of band, or the dongle back after it was lost. The audio carries on in the same file; IQ
+        carries on in a new part (a gap in it, and its own .json)."""
+        rec = self._rec
+        if rec is None or rec['tb'] is tb:
+            return
+        rec['tb'] = tb
+        try:
+            if rec['writer'] is not None:
+                tb.start_audio_recording(rec['writer'])
+            if rec['iq'] is not None:
+                self._iq_open(rec, tb)
+        except Exception as e:
+            rec['error'] = f'{type(e).__name__}: {e}'
+
+    def _rec_stop(self, why=None):
+        """Stop recording and finish the files (why: a message to show instead of the length)."""
+        with self._rec_lock:
+            rec, self._rec = self._rec, None
+            if rec is None:
+                return
+            if rec['tb'] is self._live_tb:              # (a receiver being replaced: gone with it)
+                for stop in (rec['writer'] and rec['tb'].stop_audio_recording,
+                             rec['iq'] and rec['tb'].stop_iq_recording):
+                    try:
+                        if stop:
+                            stop()
+                    except Exception as e:
+                        self._report('recorder', e)
+        w = rec['writer']
+        if w is not None:
+            w.close()
+            rec['files'] += w.paths[1:]
+            if w.dropped:
+                print(f'Recorder: {w.dropped} pieces of audio dropped (the disk fell behind)')
+        secs = int(time.monotonic() - rec['t0'])
+        length = f'{secs // 3600}:{secs // 60 % 60:02d}:{secs % 60:02d}' if secs >= 3600 else \
+            f'{secs // 60}:{secs % 60:02d}'
+        print(f"Recorded {length}: {', '.join(rec['files'])}")
+        self._message(why or f'REC STOPPED  {length}', secs=4 if why else 2.5)
+        self._refresh_keys()
+
+    def _rec_tick(self, now):
+        """Once a second while recording: stop before the disk fills (or on a write error), and
+        start a new part of an IQ file before it reaches 4 GB."""
+        rec = self._rec
+        if rec is None or now - self._rec_check_t < 1.0:
+            return
+        self._rec_check_t = now
+        w = rec['writer']
+        error = rec['error'] or (w.error if w is not None else None)
+        if error:
+            print(f'Recorder: {error}')
+            self._rec_stop('REC STOPPED: WRITE ERROR')
+            return
+        tb = rec['tb']
+        if not self._disk_ok(self._rec_rate(tb.samp_rate if rec['iq'] else 0, w), os.path.dirname(rec['base'])):
+            self._rec_stop('REC STOPPED: DISK NEARLY FULL')
+            return
+        try:
+            big = rec['iq'] is not None and os.path.getsize(rec['iq']) >= REC.ROLL_BYTES
+        except OSError:
+            big = False
+        if big:
+            with self._rec_lock:
+                if self._rec is rec and rec['tb'] is self._live_tb:
+                    n = rec['iq_part'] = rec['iq_part'] + 1
+                    path = f"{rec['base']}_{n}.cs8"
+                    try:
+                        tb.roll_iq_recording(path)
+                        REC.write_meta(path, self._iq_meta(tb, n))
+                        rec['iq'] = path
+                        rec['files'].append(path)
+                    except Exception as e:
+                        rec['error'] = f'{type(e).__name__}: {e}'
+
+    def _iq_locked(self):
+        """Recording IQ, the frequency stays put (a recording is of one tuning): say so."""
+        if self._rec is not None and self._rec['iq'] is not None:
+            self._message('IQ REC: STOP IT TO TUNE')
+            return True
+        return False
+
+    # ---- playing an IQ recording in place of the dongle
+    def _play_key(self):
+        """Play: choose an IQ recording (.cs8, or rtl_sdr's .cu8) to play in place of the dongle."""
+        from tkinter import filedialog
+        if self._iq_locked():
+            return
+        start = self.rec_folder if os.path.isdir(self.rec_folder) else _ASSET_DIR
+        path = filedialog.askopenfilename(parent=self.root, title='Play an IQ recording', initialdir=start,
+                                          filetypes=[('IQ recordings', '*.cs8 *.cu8'), ('All files', '*')])
+        if path:
+            self._play_file(path)
+
+    def _ask_meta(self, path):
+        """A recording without a .json (rtl_sdr's): ask its sample rate and where it was tuned, and
+        keep the answers beside it."""
+        from tkinter import simpledialog
+        unsigned = path.lower().endswith('.cu8')
+        ksps = simpledialog.askfloat('Play', f'{os.path.basename(path)}\n\nIts sample rate, ksps:',
+                                     initialvalue=2048 if unsigned else 960, minvalue=200, maxvalue=20000,
+                                     parent=self.root)
+        if ksps is None:
+            return None
+        mhz = simpledialog.askfloat('Play', 'The frequency the dongle was tuned to, MHz:',
+                                    initialvalue=round(self._out_freq() / 1e6, 6), minvalue=0.01,
+                                    maxvalue=RTL_RANGE[1] / 1e6, parent=self.root)
+        if mhz is None:
+            return None
+        meta = {'format': 'cu8' if unsigned else 'cs8', 'rate': ksps * 1e3, 'rf_center_hz': mhz * 1e6}
+        try:
+            REC.write_meta(path, meta)
+        except OSError:
+            pass
+        return meta
+
+    def _play_file(self, path):
+        """Play an IQ recording in place of the dongle, tuned where it was made: tuning anywhere
+        inside it works as on the air. A recording made here plays in the band and mode it was
+        made in."""
+        meta = REC.read_meta(path) or self._ask_meta(path)
+        if meta is None or not isinstance(meta.get('rf_center_hz'), (int, float)):
+            return
+        if self._rec is not None and self._rec['iq'] is not None:
+            self._rec_stop()
+        if not self.power_on:
+            self._toggle_power()
+        self._playback = dict(path=path, meta=meta)
+        freq = meta.get('freq', meta['rf_center_hz'])
+        family = meta.get('band') if meta.get('band') in FREQ_ATTR else None
+        mode = meta.get('mode') if meta.get('mode') in BP.MODES else None
+        lo, hi = self._play_span()
+        if not lo <= freq <= hi:
+            freq = meta['rf_center_hz']
+        self._go_to(float(freq), family=family, mode=mode)
+        self._restart_req, self._pending_mode = True, (self.band,) + self._source_for(self.band, self.freq)
+        self._message('PLAYING ' + os.path.basename(path).upper())
+        self._refresh_keys()
+
+    def _play_span(self):
+        """(lo, hi) Hz the recording playing holds."""
+        m = self._playback['meta']
+        return m['rf_center_hz'] - 0.45 * m['rate'], m['rf_center_hz'] + 0.45 * m['rate']
+
+    def _play_check(self):
+        """Tuned outside the recording playing: say so (nothing's there to hear)."""
+        if self._playback is not None:
+            lo, hi = self._play_span()
+            if not lo <= self.freq <= hi:
+                self._message('OUTSIDE THE RECORDING')
+
+    def _play_stop(self):
+        self._playback = None
+        self._restart_req, self._pending_mode = True, (self.band,) + self._source_for(self.band, self.freq)
+        self._message('PLAYBACK STOPPED')
+        self._refresh_keys()
+
     # ------------------------------------------------------------------
     # Close
     # ------------------------------------------------------------------
@@ -2727,6 +3079,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         if self._seek_state:
             self.freq = self._seek_state['start']
         self._seek_state = None
+        if self._rec is not None:
+            self._rec_stop()
         self._save_settings()
         self.running = False
         tb, self.tb = self.tb, None
