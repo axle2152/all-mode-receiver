@@ -10,12 +10,11 @@ listeners alike.
 
 **Next up:** Phase 6B, AM at its best whatever the band is doing: synchronous detection that
 rides out the mush zone, the IF width the station actually sends, and cancelling steady
-neighbours 10 kHz either side. Then the rest of Phase 6: noise reduction for SSB and CW; a
-passband shift, a notch and an AGC speed setting for SSB and CW, DSB, and DCS for narrowband
-FM. FM at a lower sample rate can go in any time, and AM at 9 kHz channel spacing for the
-regions that use it. Phases 0 to 5 are done (regions and tuning steps in December 2026; the split
-layout for small screens is the one left), and Phase 6's HF and narrowband FM receivers and
-blankers.
+neighbours either side (10 kHz away, or 9 where stations are 9 kHz apart). Then the rest of
+Phase 6: noise reduction for SSB and CW; a passband shift, a notch and an AGC speed setting for
+SSB and CW, DSB, and DCS for narrowband FM. FM at a lower sample rate can go in any time. Phases
+0 to 5 are done (regions and tuning steps in December 2026; the split layout for small screens
+is the one left), and Phase 6's HF and narrowband FM receivers and blankers.
 
 ## Phase 0: Linux and the README (done)
 
@@ -464,13 +463,31 @@ the monitor, and modes on the tuner.
   0.54 dB, as calculated). Not done: Eastern Europe's OIRT band and TV channels, China's TV
   channels (System D), and the NTSC countries of Asia-Pacific (South Korea, Taiwan, the
   Philippines: their TV channels are the Americas' table).
-- [ ] AM at 9 kHz channel spacing. The AM receiver is built round neighbours 10 kHz away: it
+- [x] AM at 9 kHz channel spacing. The AM receiver is built round neighbours 10 kHz away: it
   finds a neighbour by its carrier at 10 kHz, notches the whistle near 10 kHz, opens to 10.2 kHz
   (NRSC-1, a US rule) and reads the station's width against the noise at 11-12 kHz. In a 9 kHz
   region neighbours sit 9 kHz away: their whistles aren't notched and don't narrow the filter,
   and the width reading waits while a neighbour fills 11-12 kHz. Tuning in 9 kHz steps works
   already (Settings > Region); the receiver's neighbour handling wants the channel spacing as a
   setting, tested in GNU Radio as the 10 kHz case is.
+
+  Done (December 2026): the AM receiver's set_channel_spacing (feature am_spacing), sent by the
+  window with the mode's settings: 9 kHz wherever the band steps 9 kHz (medium wave outside the
+  Americas, long wave everywhere), else 10 kHz, which stays exactly as it was (the receivers'
+  traces identical but for the new attributes). At 9 kHz: neighbours searched for 9 kHz away; their
+  whistles notched once the filter opens past 8.5 kHz; the widest regular width 9 kHz (past it,
+  the neighbour), the Wide key 11; the neighbour table a kHz lower all through (the neighbour is a
+  kHz closer: -25 dB narrows to 4 kHz, not 5); the width reading's noise reference at 10-11 kHz;
+  4.5 kHz allowed as a broadcast width (Region 1's classic audio width; 5 at 10 kHz), 9 on top;
+  PEAK MOD's path 9 kHz wide; no restore highs (that's for full 10.2 kHz stations). The window's
+  widths there are 2.5, 4.5, 7 and 9 kHz (the Filter keys, Settings > AM width, the Bands & Modes
+  row), the chosen width keeping its place (8 kHz is 7). C/N stays a reading in 10 kHz, as every
+  threshold was tuned to it. Tests: test_am_width.py (stand-in: the widths, the table, Wide, a
+  neighbour at -25 dB, a carrier 9 kHz away found and notched, one 10 kHz away not, the width
+  reading and snapping, no restore, back to 10 kHz as before), test_gnuradio.py (real GNU Radio:
+  a 4.5 kHz station set to 4.5, a 9 kHz one to 9; a carrier at +9012 Hz, -40 dB, found at 9012.0
+  Hz and -40.1 dB, its whistle 53.6 dB down; Wide 11 kHz), test_window.py (Europe's MW offers the
+  9 kHz widths and tells the receiver; back in the Americas, 10.2 again).
 - [x] Tuning steps by mode, with a setting to change them: 5 kHz for AM and narrowband FM on
   the shortwave and amateur bands, 10 Hz or 1 Hz for SSB and CW. Done so far: SSB and CW step
   100 Hz (Fine tune 10 Hz), and a band key brings back exactly where the band was left. The
@@ -505,6 +522,29 @@ the monitor, and modes on the tuner.
   TV sound still on the air in the US (the FM6 stations on 87.75 MHz, grandfathered in 2023 beside
   their digital picture) mostly runs FM radio's 75 kHz with a 19 kHz pilot: a fixed boost would
   overload it. BTSC stereo is raised to FM's level by its add-on, from its pilot.
+- [ ] The other analog TV stereo systems, as add-ons like BTSC (the owner's, December 2026), for the
+  regions' TV channels (an old VCR, game console or set-top box's RF modulator):
+  - EIAJ (Japan, 1978): L+R on the main carrier, L-R (or a second language) on an FM subcarrier at
+    twice the line rate (31.47 kHz), and a control tone at 3.5 times it (55.07 kHz) saying stereo
+    or dual language. It's all in the composite, so it fits the FM add-on interface as it is.
+  - A2, Zweikanalton (Germany, 1981; Austria, Switzerland, the Netherlands, Australia, South Korea
+    on NTSC): a second FM sound carrier 242.1875 kHz above the first, which carries (L+R)/2 as
+    ever; the second carries R in stereo or the second language, and a pilot at 54.6875 kHz on it,
+    tone-modulated, says which. The second carrier is outside the composite: FM add-ons need the
+    IQ around the station too (an addition to docs/ADDONS.md).
+  - NICAM-728 (the UK 1986, Scandinavia, Spain, New Zealand, Hong Kong...): digital stereo, 728
+    kbit/s DQPSK about 700 kHz wide, 350 kHz above the FM sound carrier on System B/G and 552 kHz
+    on the UK's System I; within the dongle's 2.4 Msps, but it needs the IQ as A2 does, and a
+    digital decoder (de-interleaving, 10-bit companded audio with scale factors, parity).
+  SECAM L in France carried its sound in AM (at 6.5 MHz), so France's channels would want the AM
+  receiver. Bench check: the owner's HackRF can send each, as it sends BTSC.
+- [ ] The military airband (the owner's, December 2026): 225 to 400 MHz, AM, 25 kHz channels, the
+  UHF band air forces use worldwide (NATO's, and also the US, Japanese, Australian and New
+  Zealand forces'), a classic scanner band. A Public group key (MIL) in every region where it
+  applies, which is all seven today; the air traffic at military airfields is plain AM, though
+  some traffic is encrypted or frequency-hopping (HAVE QUICK) and some of the band is satellite
+  links. The airband's 8.33 kHz channels in Europe are civil VHF only; the military band stays at
+  25 kHz.
 - [x] Presets by band (the owner's choice over pages): 24 for each band, except the
   channelized ones; a preset stores band, mode, frequency and filter, and on narrow FM the
   repeater offset (or Rev) and the PL tone. Existing presets carry over (FM to FM, AM to the

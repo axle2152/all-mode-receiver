@@ -20,7 +20,7 @@ from .art import _rrect, brushed_plate, num_chars
 from .backend import AMReceiver, FMStereoReceiver, HFReceiver, NFMReceiver, _AM_ERR
 from .cli import build_parser
 from .constants import (
-    AM_MAX, AM_MIN, AM_MOD_MAX_ADJ_DB, AM_MOD_MIN_CNR_DB, AM_WIDTHS, BADGE_DEFAULT, BANDS,
+    AM_MAX, AM_MIN, AM_MOD_MAX_ADJ_DB, AM_MOD_MIN_CNR_DB, AM_WIDTHS, AM_WIDTHS_9, BADGE_DEFAULT, BANDS,
     DELCO_SETTINGS, DIRECT_WAIT_S, ENTRY_WAIT_S, FM_DEVICE_ARGS, FM_MAX, FM_MIN, GLOW_DEFAULT,
     HOLD_TO_SEARCH_S, LAG_MAX_S, LAG_SELF_S, LAG_SMOOTH_S, LAMP_TEST_S, MEMORY_WAIT_S,
     MILES_PER_US, MOD_MIN_CNR_DB, MON_SETTLE_S, MPX_STATS_S, N_CHANNELS, OUTPUT_DB_DEFAULT,
@@ -695,7 +695,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         if tb.has('echo'):
             tb.set_eq_mode(self.eq_mode)
         if tb.has('am_width'):
-            tb.set_auto_ceiling(self.am_normal_hz)
+            tb.set_auto_ceiling(self._am_width())
             tb.set_if_mode('auto' if self.am_auto_width else 'fixed')
             tb.set_wide(self.am_wide)
         if tb.has('fm_bandwidth'):
@@ -730,18 +730,23 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         """What the window keeps for the mode, sent when it changes: narrow FM's width (from the
         mode), squelch and tone squelch; the HF receiver's mode and filter; broadcast FM's
         de-emphasis for the band and region. None restarts."""
+        self._am_width_labels()                         # Settings > AM width: the band's spacing's widths
         tb = tb or self.tb
         if tb is None:
             return
         m = self._hf_mode()
         deemph = BP.fm_deemphasis_us(self.bandkey) if tb.has('fm_deemphasis') else None
+        spacing = self._am_spacing() if tb.has('am_spacing') else None
         want = (id(tb), self._nfm_width(), self.squelch_level if self.squelch_on else 0, self.tsq_hz,
-                m, self.hf_widths[m], deemph)
+                m, self.hf_widths[m], deemph, spacing)
         if want == self._mode_applied:
             return
         self._mode_applied = want
         if deemph is not None:                          # the region's FM, or the TV band's system
             tb.set_deemphasis(deemph)
+        if spacing is not None:                         # 9 or 10 kHz: the neighbours, widths...
+            tb.set_channel_spacing(spacing)
+            tb.set_auto_ceiling(self._am_width())       # the chosen width, in that spacing's list
         if tb.has('nfm_width'):
             tb.set_width(want[1])
         if tb.has('squelch'):
@@ -1912,12 +1917,32 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             short.pop()
         return ' '.join(short)[:LINE2_N]
 
+    def _am_spacing(self):
+        """The AM receiver's channel spacing for the band in use (10 kHz, or 9 kHz)."""
+        return BP.am_spacing(self.bandkey) if self.band == 'AM' else 10000
+
+    def _am_widths(self):
+        """The AM widths on offer: 2.5, 5, 8, 10.2 kHz; 2.5, 4.5, 7, 9 where stations are 9 kHz apart."""
+        return AM_WIDTHS_9 if self._am_spacing() == 9000 else AM_WIDTHS
+
+    def _am_width(self):
+        """The chosen AM width now: am_normal_hz (kept in the 10 kHz list) at its place in this list."""
+        return self._am_widths()[AM_WIDTHS.index(self.am_normal_hz)]
+
+    def _am_width_labels(self):
+        """Settings > AM width's keys show the widths of the band's spacing (checked against what
+        they say: cheap, and nothing to fall out of step)."""
+        for w, hz in zip(getattr(self, '_amw_keys', ()), self._am_widths()):
+            text = f'{hz / 1000:g} kHz'
+            if w.cget('text') != text:
+                w.config(text=text)
+
     def _filter_text(self):
         """The filter in use, for the second text row and the Width key's message."""
         if self.band == 'AM':
             if self.am_wide:
                 return 'FILTER WIDE'
-            return f"FILTER {'AUTO ' if self.am_auto_width else ''}{self.am_normal_hz / 1000:g} kHz"
+            return f"FILTER {'AUTO ' if self.am_auto_width else ''}{self._am_width() / 1000:g} kHz"
         if self.band == 'FM':
             return f'FILTER {self.if_mode.upper()}'
         if self.band == 'HF':
@@ -1928,7 +1953,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _filter_choices(self):
         """(the filters the mode in use offers, narrowest first, and the one in use)."""
         if self.band == 'AM':
-            return list(AM_WIDTHS) + ['WIDE'], 'WIDE' if self.am_wide else self.am_normal_hz
+            return list(self._am_widths()) + ['WIDE'], 'WIDE' if self.am_wide else self._am_width()
         if self.band == 'FM':
             return ['narrow', 'auto', 'wide'], self.if_mode
         if self.band == 'NFM':
@@ -1937,7 +1962,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         return list(BP.FILTERS[m]), self.hf_widths[m]
 
     def _filter_step(self, direction, wrap=False):
-        """Filter narrower (-1) or wider (+1): AM 2.5, 5, 8, 10.2 kHz, then Wide (12 kHz; a
+        """Filter narrower (-1) or wider (+1): AM 2.5, 5, 8, 10.2 kHz (2.5, 4.5, 7, 9 at 9 kHz spacing),
+        then Wide (12 kHz, or 11; a
         neighbour's whistle notched); FM narrow, auto, wide; narrow FM 2.5 or 5 kHz; SSB, CW and sync AM their
         own (BP.FILTERS). W on the keyboard steps round."""
         if not self.power_on:
@@ -1949,9 +1975,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         if self.band == 'AM':
             self.am_wide = new == 'WIDE'
             if not self.am_wide:
-                self.am_normal_hz = new
+                self.am_normal_hz = AM_WIDTHS[self._am_widths().index(new)]   # kept at its place
             if tb is not None and tb.has('am_width'):
-                tb.set_auto_ceiling(self.am_normal_hz)
+                tb.set_auto_ceiling(self._am_width())
                 tb.set_wide(self.am_wide)
             if getattr(self, '_amw_var', None) is not None:
                 self._amw_var.set(self.am_normal_hz)
@@ -2461,7 +2487,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         if getattr(tb, 'cnr_db', 0.0) < AM_MOD_MIN_CNR_DB:
             return f'C/N under {AM_MOD_MIN_CNR_DB:g} dB'
         if self.band == 'AM' and tb.adj_db >= AM_MOD_MAX_ADJ_DB:
-            return f'a carrier 10 kHz away at {tb.adj_db:+.0f} dB'
+            return f'a carrier {self._am_spacing() / 1000:g} kHz away at {tb.adj_db:+.0f} dB'
         return None
 
     def _monitor_state(self, now, play, live, pilot):

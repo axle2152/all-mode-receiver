@@ -81,6 +81,8 @@ display shows above them
                     A band, or a part of a band with a mode of its own, picks its mode.
     Filter          narrower / wider, for the mode in use. AM: 2.5, 5, 8, 10.2 kHz, then
                     WIDE (12 kHz, with a 10 kHz notch for adjacent-channel whistles);
+                    where stations are 9 kHz apart (medium wave outside the Americas,
+                    long wave): 2.5, 4.5, 7, 9 kHz, WIDE 11, the notch at 9 kHz;
                     with AUTO on in Settings the filter narrows below that on noise and
                     loud neighbours (it starts at 2.5 kHz when AM comes on and opens as
                     the signal allows). FM: narrow, auto, wide. Narrow FM: 2.5 or 5 kHz

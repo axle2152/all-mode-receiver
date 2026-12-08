@@ -324,6 +324,53 @@ def neighbour_runs():
     check('  the whistle 25 dB or more down for it', w_on < w_off - 25, f"{w_on - w_off:+.1f} dB")
 
 
+def nine_khz_runs():
+    """Stations 9 kHz apart (medium wave outside the Americas, long wave): set_channel_spacing(9000).
+    A 4.5 kHz station (Europe's classic width) is set to 4.5 kHz, not 5; a full 9 kHz one to 9; a
+    carrier 9 kHz away (at +9012 Hz, 40 dB down) is found by its carrier and its whistle notched,
+    the filter fixed at 9 kHz; and the Wide key opens to 11 kHz."""
+    def run(program_hz, neighbours=(), mode='auto', ceiling=9000, secs=7.0, notch=True, wide=False):
+        tb = receiver('AM', 1080e3, cnr_db=45.0, am_noise=program_hz, neighbours=neighbours)(freq=1080e3, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_channel_spacing(9000)
+        tb.set_auto_ceiling(ceiling)
+        tb.set_if_mode(mode)
+        tb.set_wide(wide)
+        if not notch:
+            tb._update_notch = lambda: None
+        tb.start()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < secs:
+            tb.update_blend()
+            time.sleep(0.02)
+        x = np.asarray(tb.audio_sink.left.data())[-3 * tb.audio_rate:]
+        out = dict(occ=tb.occupied_khz, set=tb.station_set, bw=tb.bw, sides=dict(tb.adj_sides),
+                   notch=tb.notch_on, nhz=tuple(tb.notch_hz))
+        tb.stop()
+        tb.wait()
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        f = np.fft.rfftfreq(len(x), 1 / 48000)
+        out['whistle'] = 20 * math.log10(max(float(np.max(X[np.abs(f - 9012) < 8])), 1e-12))
+        return out
+    for width, want in ((4500, 4500), (9000, 9000)):
+        r = run(width)
+        check(f'a {width / 1e3:g} kHz station: set to {want / 1e3:g} kHz', r['set'] and r['occ'] == want / 1e3,
+              f"{r['occ']} kHz, {'set' if r['set'] else 'still settling'}")
+        check('  and the filter goes there', abs(r['bw'] - want) <= 200, f"{r['bw'] / 1e3:.2f} kHz")
+    r = run(7000, neighbours=[(9012.0, -40.0)], mode='fixed', secs=8.0)
+    up = r['sides'].get(1)
+    check('a carrier 9 kHz away: found, at its pitch and level', up is not None and abs(up[0] - 9012) < 5
+          and abs(up[1] + 40) < 3, f"{up and round(up[0], 1)} Hz, {up and round(up[1], 1)} dB")
+    check('  notched there', r['notch'] and len(r['nhz']) == 1 and abs(r['nhz'][0] - 9012) < 5, f"notch {r['nhz']}")
+    off = run(7000, neighbours=[(9012.0, -40.0)], mode='fixed', secs=8.0, notch=False)
+    check('  the whistle 25 dB or more down for it', r['whistle'] < off['whistle'] - 25,
+          f"{r['whistle'] - off['whistle']:+.1f} dB")
+    r = run(9000, secs=2.0, wide=True)
+    check('the Wide key: 11 kHz', abs(r['bw'] - 11000) < 1, f"{r['bw'] / 1e3:.1f} kHz")
+
+
 def quiet_runs():
     """An empty frequency (the same noise as a 40 dB C/N station, no station) plays its noise well
     down: the envelope over a "carrier" that is only the noise's average played it as loud as
@@ -675,6 +722,8 @@ def main():
     station_width(10200, 10200)
     print('AM: a station 10 kHz away')
     neighbour_runs()
+    print('AM: stations 9 kHz apart')
+    nine_khz_runs()
     print('AM: an empty frequency')
     quiet_runs()
     print('AM: restore highs')

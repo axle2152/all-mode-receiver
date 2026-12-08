@@ -473,6 +473,13 @@ def group_info(group):
     return _SPEC.info[group]
 
 
+def am_spacing(key):
+    """Band `key`'s channel spacing for the AM receiver's neighbour handling: 9 kHz where the band
+    steps 9 kHz (medium wave outside the Americas, long wave everywhere), else 10 kHz."""
+    b = BY_KEY.get(key)
+    return 9000 if b is not None and b.step == 9 * k else 10000
+
+
 def fm_deemphasis_us(key):
     """The de-emphasis for band `key` on the FM receiver: the TV band's system's (NTSC 75 us, PAL
     50), else the region's FM broadcasting's (75 us in the Americas, 50 almost everywhere else)."""

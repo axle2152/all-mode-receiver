@@ -69,6 +69,9 @@ It also shows how many data groups arrive each second and how many are lost.
   notches out the whistle it makes, at that whistle's exact pitch, with a notch only about 60 Hz
   wide, while the filter is open wide enough to let the whistle through. With no neighbour there's
   no notch, and the station's own top end (cymbals, brass) isn't mistaken for one.
+  Where stations are 9 kHz apart (medium wave outside the Americas, and long wave), all of this
+  moves with them: the widths are 2.5, 4.5 (Europe's classic width), 7 and 9 kHz, WIDE is 11 kHz,
+  the neighbours it listens for are 9 kHz away, and a 4.5 kHz station gets a 4.5 kHz filter.
 - **Synchronous detection.** At night, where a station's ground wave and sky wave meet (the
   "mush zone"), or when a distant station fades, the carrier can fade on its own while the
   rest of the signal doesn't. An ordinary AM radio then distorts and its volume swells. Locked

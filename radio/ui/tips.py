@@ -81,7 +81,8 @@ TIPS = dict(
        "it never narrows on loud music. The white tick is how wide the station really is.",
     mod="How hard the station is modulating. 75 kHz (the tick) is 100%, the legal limit in the US.",
     am_quality="Carrier-to-noise ratio of the AM station in a 10 kHz channel. Above 20 dB is clean.",
-    am_adj="How strong the stations 10 kHz either side are, measured by their carriers (the station's "
+    am_adj="How strong the stations either side are (10 kHz away, or 9 kHz where stations are 9 kHz "
+           "apart), measured by their carriers (the station's "
            "own treble doesn't count). Each one's whistle is notched out at its own pitch while the "
            "filter is open wide enough to hear it; a strong one also narrows the filter, against its "
            "splatter. 'none': no carrier there.",
@@ -109,10 +110,11 @@ TIPS = dict(
           "the first fade until 10 s after the last. AM stereo stations always get the envelope, "
           "which their stereo is built for.",
     am_bw="Width of the AM filter: the width chosen in Settings, narrower on weak stations or with "
-          "loud neighbours when AUTO is on, 12 kHz with the Wide key. The faint mark is how wide the "
-          "station itself sends: measured from its sidebands in the first seconds after tuning "
-          "(from about 25 dB of signal quality), set to the nearest width stations use (5, 5.5, 6 "
-          "... 10.2 kHz) and then held. AUTO opens no wider than that.",
+          "loud neighbours when AUTO is on, 12 kHz with the Wide key (11 where stations are 9 kHz "
+          "apart). The faint mark is how wide the station itself sends: measured from its sidebands "
+          "in the first seconds after tuning (from about 25 dB of signal quality), set to the nearest "
+          "width stations use (5, 5.5, 6 ... 10.2 kHz; 4.5 ... 9 kHz where stations are 9 kHz "
+          "apart) and then held. AUTO opens no wider than that.",
     am_pilot="Strength of the stereo pilot tone that tells the receiver a station is in AM stereo: "
              "25 Hz for C-QUAM, 15 Hz for Kahn ISB.",
     am_ib="Impulse blanker: spikes per minute it patched (envelope spikes beyond +300%, which no legal "
@@ -186,7 +188,9 @@ TIPS = dict(
     amwidth="How wide the AM filter opens when the Wide key is off. 2.5 kHz digs a weak station out "
             "of a crowded band; 5 kHz is what most AM radios do; 8 kHz is AMAX-class wideband; "
             "10.2 kHz is everything a US station may send (NRSC-1), with the whistle of a station "
-            "10 kHz away notched out when there is one. The Wide key opens it to 12 kHz.",
+            "10 kHz away notched out when there is one. The Wide key opens it to 12 kHz. Where "
+            "stations are 9 kHz apart (medium wave outside the Americas, long wave) the keys are "
+            "2.5, 4.5 (Europe's classic width), 7 and 9 kHz, with the Wide key at 11.",
     amauto="AUTO: the AM filter starts at its narrowest when the radio comes on and opens up as the "
            "signal allows, narrows by itself on noisy stations or when the stations next door are "
            "loud, and never opens wider than the width chosen here. Off: it stays at that width.",

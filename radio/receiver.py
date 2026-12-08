@@ -113,6 +113,7 @@ class Receiver(gr.top_block):
     #   'am_nr'         set_noise_reduction(on), nr_reduction_db (what it takes off just now)
     #   'am_hum'        set_hum_filter(on), hum_notches (Hz, None for a notch not in use), hum_mains
     #   'nrsc'          set_nrsc_deemphasis(on)
+    #   'am_spacing'    set_channel_spacing(hz): stations 10 kHz apart (the Americas' medium wave) or 9 kHz
     #   'blankers'      set_blankers(impulse, noise), blanker_stats()
     #   'rds'           station data in rds_ps, rds_rt, rds_pi and the other rds_ fields
     FEATURES = frozenset()

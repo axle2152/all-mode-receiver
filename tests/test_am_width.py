@@ -9,7 +9,8 @@ Settings > AM width offers 2.5, 5, 8 and 10.2 kHz with an AUTO switch; the Wide 
 wider than the chosen width; with AUTO off it stays at the chosen width. A notch takes out
 the whistle of a station 10 kHz away, at its measured pitch, only when there is one (found by
 its carrier, not by the station's own treble) and the filter is open past 9.5 kHz. AUTO also opens no wider than the station itself
-sends, measured from its sidebands after tuning and snapped to the widths stations use. Runs the AM receiver against the GNU Radio stand-in on a
+sends, measured from its sidebands after tuning and snapped to the widths stations use. Where stations are 9 kHz
+apart (set_channel_spacing) all of that moves with them: 9 kHz widest, the Wide key 11, the notch past 8.5 kHz. Runs the AM receiver against the GNU Radio stand-in on a
 pretend clock, with the C/N set by the test (and, for the station's width, the spectrum).
 """
 import os
@@ -102,6 +103,7 @@ def main():
     neighbours()
     quiet()
     restore()
+    nine_khz()
 
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0
@@ -269,6 +271,88 @@ def restore():
     is_("width not measured yet: off; Wide key: off", (got[6][1], got[7][1]), (0.0, 0.0))
     is_("IF Wide: on a 10.2 kHz station only; IF Narrow: off", (got[8], got[9][1], got[10][1]),
         (((10200.0, 12500.0), 1.0), 0.0, 0.0))
+
+def nine_khz():
+    """Stations 9 kHz apart (set_channel_spacing(9000): medium wave outside the Americas, long wave):
+    the widest regular width is 9 kHz, the Wide key 11; neighbours are found 9 kHz away and their
+    whistles notched once the filter opens past 8.5 kHz; a strong one narrows the filter a kHz
+    further than at 10 kHz; the width reading allows 4.5 kHz and stops at 9; no restore highs.
+    Back to 10 kHz, everything as it was."""
+    print("\nStations 9 kHz apart")
+
+    def rx9(width, auto=True, wide=False):
+        tb = receiver(10200, auto=auto)
+        tb.set_channel_spacing(9000)
+        tb.set_auto_ceiling(width)
+        tb.set_wide(wide)
+        return tb
+    t9 = lambda tb, cnr: float(np.interp(cnr, [a for a, b in tb.bw_table], [b for a, b in tb.bw_table]))
+    check("9 kHz chosen, strong station", settle(rx9(9000), 40), 9000, False)
+    check("10.2 kHz asked for: no wider than 9", settle(rx9(10200), 40), 9000, False)
+    tb = rx9(9000)
+    check("9 kHz, C/N 23.5 dB: the table, 9 kHz on top", settle(tb, 23.5), t9(tb, 23.5), False)
+    check("7 kHz chosen, strong station", settle(rx9(7000), 40), 7000, False)
+    check("4.5 kHz fixed, weak station", settle(rx9(4500, auto=False), 10.5), 4500, False)
+    check("the Wide key: 11 kHz", settle(rx9(4500, auto=False, wide=True), 10.5), 11000, False, tol=0)
+    tb = rx9(9000)
+    tb.adj_db, tb.adj_sides = -25.0, {1: (9000.0, -25.0)}
+    tb._neighbours = lambda now, P, own: None          # a neighbour at -25 dB, held there
+    check("a neighbour 9 kHz away at -25 dB: 4 kHz (5 at 10 kHz)", settle(tb, 40), 4000, False)
+
+    tb = rx9(9000)
+    fr = tb._fr
+    t = [0.0]
+
+    def line_psd(lines):
+        P = np.ones(tb.CH_N)
+        P[np.argmin(np.abs(fr))] = 1e6
+        for f, lvl in lines:
+            P[np.argmin(np.abs(fr - f))] += lvl
+        return P
+
+    def feed(P, secs):
+        for _ in range(int(secs / 0.085)):
+            tb._neighbours(t[0], P, 1e6)
+            t[0] += 0.085
+    tb.bw = 9000.0
+    feed(line_psd([(9012.0, 1e3)]), 2.5)
+    side = tb.adj_sides.get(1)
+    is_("a carrier at +9012 Hz: found, and notched there",
+        (side is not None and abs(side[0] - 9012) < 6, tb.notch_on, tb.notch_hz and abs(tb.notch_hz[0] - 9012) < 6),
+        (True, True, True))
+    tb.bw = 8000.0
+    tb._update_notch()
+    is_("the filter at 8 kHz: under 8.5, no notch", tb.notch_on, False)
+    tb.bw = 9000.0
+    feed(line_psd([(10012.0, 1e3)]), 3.0)
+    is_("a carrier 10 kHz away isn't a 9 kHz neighbour", tb.adj_sides, {})
+
+    def psd(top, extra=()):
+        P = np.ones(tb.CH_N)
+        P[(np.abs(fr) >= 50) & (np.abs(fr) < top)] = 100.0
+        for lo, hi in extra:
+            P[(fr >= lo) & (fr < hi)] = 100.0
+        return P
+    P = psd(6000)
+    for f in (-9e3, 9e3):
+        P[np.argmin(np.abs(fr - f))] = 1e6
+    is_("6 kHz station, carriers 9 kHz either side", tb._station_edge(P, 1.0), 6000.0)
+    is_("a 9 kHz station", tb._station_edge(psd(9000), 1.0), 9000.0)
+    is_("noise beside the station read at 10-11 kHz", tb.edge_beyond_hz, (10000.0, 11000.0))
+    snaps = {e: tb._snap(e) for e in (4500, 4625, 5125, 7375, 8625, 8875, 9500, 3000)}
+    is_("snapped: 4.5 kHz allowed, 9 on top", snaps, {4500: 4500, 4625: 4500, 5125: 5000, 7375: 7500,
+                                                     8625: 8500, 8875: 9000, 9500: 9000, 3000: 3000})
+    tb = rx9(9000)
+    tb._measure_edge = lambda now, P: None
+    tb.station_hz, tb.station_set = 9000.0, True
+    tb.set_restore_highs(True)
+    settle(tb, 40)
+    is_("restore highs: not at 9 kHz spacing", round(tb._restore_k, 2), 0.0)
+    tb.set_channel_spacing(10000)
+    is_("back to 10 kHz: as it was", (tb.wide_hz, tb.xwide_hz, tb.notch_from_hz, tb.edge_beyond_hz, tb.adj_table,
+                                      tb.bw_table == R.BW_TABLE),
+        (R.AM_WIDE_HZ, R.AM_XWIDE_HZ, R.NOTCH_FROM_HZ, R.EDGE_BEYOND_HZ, R.ADJ_TABLE, True))
+
 
 if __name__ == '__main__':
     sys.exit(main())

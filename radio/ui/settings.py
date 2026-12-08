@@ -173,11 +173,14 @@ class SettingsWindow:
                 tips.bind(w, TIPS['nb'])
         r = row(t, 'AM WIDTH')
         self._amw_var = tk.IntVar(value=int(self.am_normal_hz))
+        self._amw_keys = []                             # labelled for the band's spacing (_am_width_labels)
         for hz in AM_WIDTHS:
             w = tk.Radiobutton(r, text=f'{hz / 1000:g} kHz', value=hz, variable=self._amw_var, width=8,
                                command=self._am_width_changed, **rb)
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['amwidth'])
+            self._amw_keys.append(w)
+        self._am_width_labels()
         self._amauto_var = tk.BooleanVar(value=self.am_auto_width)
         w = tk.Checkbutton(r, text='AUTO', variable=self._amauto_var, command=self._am_width_changed, **cb)
         w.pack(side=tk.LEFT, padx=(14, 0))
@@ -499,10 +502,10 @@ class SettingsWindow:
         self._save_settings()
 
     def _am_width_changed(self):
-        self.am_normal_hz = int(self._amw_var.get())
+        self.am_normal_hz = int(self._amw_var.get())    # (the 10 kHz list's: _am_width maps it)
         self.am_auto_width = bool(self._amauto_var.get())
         if self.tb is not None and self.tb.has('am_width'):
-            self.tb.set_auto_ceiling(self.am_normal_hz)
+            self.tb.set_auto_ceiling(self._am_width())
             self.tb.set_if_mode('auto' if self.am_auto_width else 'fixed')
         self._save_settings()
 

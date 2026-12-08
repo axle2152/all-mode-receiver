@@ -445,6 +445,16 @@ def child(appdir, band, fonts, secs):
                     or (round(app.freq) - 531000) % 9000 or not 531e3 <= app.freq <= 1602e3:
                 mine.append(f'Europe from MW: region {BP.REGION}/{app.region}, {app.bandkey} at '
                             f'{app.freq / 1e3:g} kHz (want MW on its 9 kHz steps)')
+            from radio.ui.constants import AM_WIDTHS, AM_WIDTHS_9
+            app._apply_mode()                           # (as every tick does)
+            choices, cur = app._filter_choices()
+            labels = [w.cget('text') for w in app._amw_keys]
+            tb_sp = getattr(app.tb, 'spacing', None) if app.tb is not None and app.tb.BAND == 'AM' else 9000.0
+            if (choices, cur) != (list(AM_WIDTHS_9) + ['WIDE'], AM_WIDTHS_9[AM_WIDTHS.index(app.am_normal_hz)]) \
+                    or labels != ['2.5 kHz', '4.5 kHz', '7 kHz', '9 kHz'] or tb_sp != 9000.0 \
+                    or '4.5' not in app._menu_filter_row():
+                mine.append(f'Europe MW, 9 kHz apart: filters {choices} at {cur}, Settings keys {labels}, '
+                            f'receiver spacing {tb_sp}, row {app._menu_filter_row()!r}')
             press(key_for_band('PMR446'))
             labels = app._menu_state()['rows'][3]
             if (app.bandkey, app.mode, round(app.freq), ch()) != ('PMR446', 'NFM2', 446006250, '1') \
@@ -475,8 +485,11 @@ def child(appdir, band, fonts, secs):
             if (BP.REGION, app.bandkey) != ('americas', 'FM') or not 87.5e6 <= app.freq <= 107.9e6:
                 mine.append(f'back to the Americas from UHF CB: {BP.REGION}, {app.bandkey} at {app.freq / 1e6:g} MHz')
             press(kb['MW'])
-            if (round(app.freq) - 530000) % 10000:
-                mine.append(f'Americas MW: {app.freq / 1e3:g} kHz (want its 10 kHz steps)')
+            app._apply_mode()
+            if (round(app.freq) - 530000) % 10000 or app._filter_choices()[0][:4] != list(AM_WIDTHS) \
+                    or [w.cget('text') for w in app._amw_keys][3] != '10.2 kHz':
+                mine.append(f'Americas MW: {app.freq / 1e3:g} kHz (want its 10 kHz steps), filters '
+                            f'{app._filter_choices()[0]}')
             with open(os.path.join(appdir, 'quartz_tuner_settings.json')) as f:
                 if json.load(f).get('region') != 'americas':
                     mine.append('the region was not saved')
