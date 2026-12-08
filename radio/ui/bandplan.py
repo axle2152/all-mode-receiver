@@ -90,6 +90,22 @@ MARINE_CHANNELS = _chans((
     (87, 157.375), (88, 157.425)))
 
 
+def _tv_sound(n):
+    """US TV channel n's sound carrier, MHz: 5.75 MHz above the channel's lower edge (the picture's
+    carrier 1.25 MHz up, the sound's 4.5 MHz above it). Channels are 6 MHz wide: 2-4 from 54 MHz,
+    5-6 from 76 (72-76 MHz is something else), 7-13 from 174, 14 up from 470."""
+    edge = (54 + 6 * (n - 2) if n <= 4 else 76 + 6 * (n - 5) if n <= 6 else
+            174 + 6 * (n - 7) if n <= 13 else 470 + 6 * (n - 14))
+    return edge + 5.75
+
+
+# TV: 2 to 36. Analog (NTSC) TV is gone, and since the 600 MHz auction channels 38 up are mobile
+# phone spectrum (37 was always radio astronomy's); the radio hears a channel's sound, FM like a
+# broadcast station's but +/-25 kHz (BTSC stereo with that add-on). Its own transmitters, or
+# what's left on the air.
+TV_CHANNELS = _chans((n, _tv_sound(n)) for n in range(2, 37))
+
+
 k, M = 1e3, 1e6
 # the 2 m repeater sub-bands (US): input below the output on 145.1-145.5 and 146.6-147.0
 _2M_OFF = ((145.1 * M, 145.5 * M, -600 * k), (146.0 * M, 146.4 * M, 600 * k), (146.6 * M, 147.0 * M, -600 * k),
@@ -115,6 +131,11 @@ BANDS = (
     _b('LW', 'LW', 'broadcast', 'LONG WAVE', 153 * k, 279 * k, 9 * k, 'AM'),
     _b('MW', 'MW', 'broadcast', 'MEDIUM WAVE', 530 * k, 1710 * k, 10 * k, 'AM'),
     _b('FM', 'FM', 'broadcast', 'FM BROADCAST', 87.5 * M, 107.9 * M, 200 * k, 'FM'),
+    _b('TV', 'TV', 'broadcast', 'TV SOUND', 54 * M, 608 * M, 10 * k, 'FM',      # off a channel: 10 kHz steps
+       ranges=((54 * M, 88 * M, 10 * k, 'TV VHF LOW'),                          # (stations sat 10 kHz off,
+               (174 * M, 216 * M, 10 * k, 'TV VHF HIGH'),                       # against co-channel beats)
+               (470 * M, 608 * M, 10 * k, 'TV UHF')),
+       channels=TV_CHANNELS),
     # ---- amateur (US privileges, simplified: CW at the bottom, then phone)
     _b('HAM160', '160', 'amateur', '160 m AMATEUR', 1800 * k, 2000 * k, 1 * k, 'LSB',
        parts=((1800 * k, 1840 * k, 'CW'),)),

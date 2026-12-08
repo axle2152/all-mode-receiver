@@ -46,7 +46,8 @@ def main():
                                                      '22', '19', '16', '15', '13', '11'], ' '.join(sw))
     check("amateur keys as on the mock-up", ham == ['160', '80', '60', '40', '30', '20', '17', '15', '12',
                                                     '10', '6', '2', '1.25', '70cm', '33cm', '23cm'], ' '.join(ham))
-    check('broadcast: LW, MW, FM together', [b.label for b in B.BANDS if b.group == 'broadcast'] == ['LW', 'MW', 'FM'])
+    check('broadcast: LW, MW, FM, TV together',
+          [b.label for b in B.BANDS if b.group == 'broadcast'] == ['LW', 'MW', 'FM', 'TV'])
     bad = [b.key for b in B.BANDS if b.hi > 1766 * M or b.lo < 100 * k]
     check("all within an RTL-SDR's reach (100 kHz to 1766 MHz)", not bad, ', '.join(bad))
 
@@ -110,11 +111,26 @@ def main():
     check('GMRS repeaters on 15-22 (+5 MHz), none on FRS 1-7',
           B.repeater_offset(frs, B.channel_freq(frs, 18)) == 5 * M and B.repeater_offset(frs, B.channel_freq(frs, 3)) == 0)
     check('top channel numbers: CB 40, marine 88', (B.top_channel(cb), B.top_channel(mar)) == (40, 88))
+    tv = B.band('TV')
+    check('TV: channels 2 to 36, on the FM receiver', [l for l, _, _ in tv.channels] == [str(n) for n in range(2, 37)]
+          and B.MODE_RX[tv.mode] == 'FM' and B.top_channel(tv) == 36)
+    for n, f in ((2, 59.75), (4, 71.75), (5, 81.75), (6, 87.75), (7, 179.75), (13, 215.75), (14, 475.75),
+                 (24, 535.75), (36, 607.75)):
+        got = B.channel_freq(tv, n)
+        check(f'TV channel {n} sounds on {f:g} MHz', got is not None and abs(got - f * M) < 1, f'{(got or 0) / M:g}')
+    steps = [B.channel_at(tv, B.next_channel(tv, B.channel_freq(tv, n), +1)) for n in (4, 6, 13, 36)]
+    check('TV steps 4>5, 6>7, 13>14, 36>2 over the gaps', steps == ['5', '7', '14', '2'], ' '.join(steps))
+    check('TV steps through VHF low, VHF high and UHF', [r[3] for r in tv.ranges] ==
+          ['TV VHF LOW', 'TV VHF HIGH', 'TV UHF'])
+    check('off a channel, TV tunes in 10 kHz steps', abs(B.snap(tv, 535.7537 * M) - 535.75 * M) < 1
+          and B.step(tv, 535.75 * M) == 10 * k)
 
     print('Which band a frequency is in')
     for f, prefer, want in ((7200 * k, None, 'SW41'), (7100 * k, None, 'HAM40'), (162.55 * M, None, 'WX'),
                             (156.8 * M, None, 'MARINE'), (153.0 * M, None, 'MURS'), (90.5 * M, None, 'FM'),
-                            (7200 * k, 'HAM40', 'HAM40'), (5 * M, None, 'SW60'), (300 * M, None, None)):
+                            (7200 * k, 'HAM40', 'HAM40'), (5 * M, None, 'SW60'), (300 * M, None, None),
+                            (535.75 * M, None, 'TV'), (179.75 * M, None, 'TV'), (87.75 * M, None, 'FM'),
+                            (87.75 * M, 'TV', 'TV'), (100 * M, 'TV', 'FM'), (146.52 * M, 'TV', 'HAM2')):
         got = B.band_for(f, prefer)
         got = got.key if got else None
         check(f'{f / M:g} MHz' + (f' (on {prefer})' if prefer else ''), got == want, f'{got} (want {want})')

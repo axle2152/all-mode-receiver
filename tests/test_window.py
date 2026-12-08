@@ -411,6 +411,33 @@ def child(appdir, band, fonts, secs):
             if round(app.freq) != 26995000 or ch():
                 mine.append(f'ordinary steps on CB from 26.985: {app.freq / 1e6:g} MHz, CH {ch()!r}')
             app.channel_steps, app.band_key_goes = True, 'home'
+            # TV: channels 2 to 36 on the FM receiver, each on its sound carrier; CH shows the channel
+            kb['TV'] = key_for_band('TV')
+            status = lambda: app._menu_state()['rows'][0]
+            press(kb['TV'])
+            if (app.bandkey, app.band, app.mode, round(app.freq), ch()) != ('TV', 'FM', 'FM', 59750000, '2'):
+                mine.append(f'TV key: band {app.bandkey} on {app.band} in {app.mode} at {app.freq / 1e6:g} MHz, '
+                            f'CH {ch()!r} (want FM on 59.75, channel 2)')
+            app._digit(2)
+            app._digit(4)
+            if (round(app.freq), ch()) != (535750000, '24') or not status().startswith('TV UHF') \
+                    or 'CHANNEL 24' not in status():
+                mine.append(f'2 then 4 on TV: {app.freq / 1e6:g} MHz, CH {ch()!r}, status {status()!r}')
+            app._pick(6)
+            app._step(+1, manual=True)                  # 6 to 7, over FM and the airband
+            if (app.bandkey, round(app.freq), ch()) != ('TV', 179750000, '7'):
+                mine.append(f'a step up from TV 6: {app.bandkey} at {app.freq / 1e6:g} MHz, CH {ch()!r} (want 7)')
+            got = []
+            for _ in range(3):                          # TV again: the next range, as left there
+                press(kb['TV'])
+                got.append(ch())
+            if got != ['14', '2', '7']:
+                mine.append(f'TV pressed again and again: CH {got} (want 14, 2, 7)')
+            press(kb['FM'])
+            app._direct = '87.75'                       # channel 6's sound typed on FM: stays FM
+            app._direct_enter()
+            if (app.bandkey, round(app.freq)) != ('FM', 87750000):
+                mine.append(f'typed 87.75 on FM: {app.bandkey} at {app.freq / 1e6:g} MHz (want FM)')
             # presets are by band: the same number holds a different station on each
             press(kb['FM'])
             app._tune_to(90.9e6)

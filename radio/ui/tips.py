@@ -41,7 +41,7 @@ TIPS = dict(
     lamp_sql="A station is opening the squelch.",
     lamp_tone="A CTCSS (PL) tone is heard.",
     lamp_tsq="Tone squelch is on: the speaker plays only while its tone is heard.",
-    chsteps="CB, FRS/GMRS, weather, MURS and marine radio come in numbered channels. BY CHANNEL: the "
+    chsteps="CB, FRS/GMRS, weather, MURS, marine radio and TV come in numbered channels. BY CHANNEL: the "
             "tuning keys step channel to channel, the number keys pick a channel, and CH shows its number. "
             "ORDINARY STEPS: their usual spacing, like any other band.",
     homech="On a channelized band, press Memory twice to make the channel you're on its home channel. "

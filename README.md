@@ -209,13 +209,13 @@ so switching between them is instant.
 - A **Bands & Modes** unit in the style of 1980s and 90s gear: a dot-matrix display, with a row
   of keys under it that do whatever the display shows above them. A group key (Broadcast,
   Shortwave, Amateur, Public, Personal) puts that group's bands on those keys: the shortwave
-  broadcast bands, long wave, medium wave and FM, the amateur bands from 160 m to 23 cm, air,
-  marine, weather, public safety, CB, FRS/GMRS and MURS. The Mode key puts every mode there
+  broadcast bands, long wave, medium wave, FM and the sound of TV channels 2 to 36, the amateur
+  bands from 160 m to 23 cm, air, marine, weather, public safety, CB, FRS/GMRS and MURS. The Mode key puts every mode there
   instead. The display also shows the band's range and modes, the filters on offer (stepped with
   the Filter keys), and narrow FM's squelch and repeater details. Each band remembers where you
   left it and picks its usual mode. On the channelized bands (CB, FRS/GMRS, weather, MURS,
-  marine) the radio goes channel to channel and shows the channel number, and you can give each
-  a home channel. Hide the unit, and the tuner and monitor make a plain broadcast radio.
+  marine, TV) the radio goes channel to channel and shows the channel number, and you can give
+  each a home channel. Hide the unit, and the tuner and monitor make a plain broadcast radio.
 - Panels that size themselves to your screen, so the lettering stays readable on a laptop, a
   big monitor or a 4K screen (or pick a size in Settings).
 - An Advanced window with the full diagnostics.

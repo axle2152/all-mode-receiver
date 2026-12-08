@@ -65,7 +65,7 @@ display shows above them
                     tone heard), or the group or modes shown. Line 3: the filters on
                     offer, the one in use in brackets; narrow FM's squelch. Line 4: what
                     the keys under it do; the band or mode in use underlined.
-    Bands keys      Broadcast (LW, MW, FM), Shortwave (120 m to 11 m, in AM), Amateur
+    Bands keys      Broadcast (LW, MW, FM, TV), Shortwave (120 m to 11 m, in AM), Amateur
                     (160 m to 23 cm, each part in its usual mode: CW at the bottom of
                     the HF bands, then SSB; narrow FM on 2 m), Public (Air, Marine,
                     Weather, Police/Fire: VHF, UHF, 800 MHz, press again for the next),
@@ -96,10 +96,13 @@ display shows above them
                     CTCSS (PL) tone heard (or stored with the preset): only that
                     repeater's transmissions play. A preset stored on a repeater keeps
                     its offset, tone and tone squelch.
-    Channels        CB, FRS/GMRS, Weather, MURS and Marine go channel to channel: the
+    Channels        CB, FRS/GMRS, Weather, MURS, Marine and TV go channel to channel: the
                     tuning keys step channels (CB's 23 comes between 22 and 24, as on a
                     CB), the number keys pick one (4 then 0 = channel 40), and CH shows
-                    its number. Memory pressed twice makes the channel you're on the
+                    its number. TV is the sound of TV channels 2 to 36 (analog TV's FM
+                    sound, 5.75 MHz above the channel's lower edge: channel 6 is 87.75
+                    MHz); TV pressed again goes to the next range: VHF low (2-6), VHF
+                    high (7-13), UHF (14-36). Memory pressed twice makes the channel you're on the
                     band's home channel; its band key then goes there (Settings >
                     Reception: their band key, home channel or where I left it; channel
                     bands, by channel or ordinary steps).

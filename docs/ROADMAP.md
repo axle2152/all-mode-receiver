@@ -434,6 +434,20 @@ the monitor, and modes on the tuner.
   to 40, marine to 88). No presets there: Memory pressed twice sets the band's home channel,
   and Settings > Reception chooses whether the band key goes to it or to where it was left,
   and whether these bands step by channel or by their ordinary spacing.
+- [x] TV sound (the owner's, December 2026): a TV key in the Broadcast group, channels 2 to 36,
+  each tuned to its sound carrier, 5.75 MHz above the channel's lower edge (channel 2 59.75 MHz,
+  6 87.75, 7 179.75, 13 215.75, 14 475.75, 24 535.75, 36 607.75), on the FM receiver, so the
+  BTSC add-on plays its stereo. Analog TV is off the air, and channels 38 up are mobile phone
+  spectrum since the 600 MHz auction (37 is radio astronomy's): 36 is the last. A channelized
+  band like CB: the CH digits show the channel, the number keys pick one, the tuning keys step
+  over the gaps (6 to 7, 13 to 14), Memory twice sets a home channel; off a channel, 10 kHz steps
+  (stations sat 10 kHz off their channel against co-channel beats). TV pressed again goes to its
+  next range, as Police/Fire does: VHF low (2-6), VHF high (7-13), UHF (14-36), each where it
+  was left; frequencies between them aren't TV. 87.75 MHz typed on FM stays FM. Tests:
+  test_bandplan.py (the channel table, the steps over the gaps, the ranges, which band a
+  frequency is in) and test_window.py (the key, 2 then 4, a step from 6, TV again and again).
+  Still open: a mono TV station plays about 9.5 dB quieter than an FM station (25 kHz of
+  deviation against 75); BTSC stereo is already raised to FM's level by its add-on.
 - [x] Presets by band (the owner's choice over pages): 24 for each band, except the
   channelized ones; a preset stores band, mode, frequency and filter, and on narrow FM the
   repeater offset (or Rev) and the PL tone. Existing presets carry over (FM to FM, AM to the
