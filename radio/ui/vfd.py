@@ -14,12 +14,13 @@ from .constants import (
 from .fonts import draw_text, font, text_width
 from .theme import (
     ALWAYS_LIT, CH_H, CH_LABEL_X, CH_T, CH_TOP, CH_W, CH_X, COLOR_DEFAULTS, DIG_H, DIG_SLANT,
-    DIG_T, DIG_TOP, DIG_W, DIG_X, DOT_BLUR, DOT_FIELDS, DOT_PITCH, DOT_SIZE, DOT_TOP, DP_GAP,
+    DIG_T, DIG_TOP, DIG_W, DIG_X, DOT_BLUR, DOT_COLS, DOT_FIELDS, DOT_PITCH, DOT_SIZE, DOT_TOP,
+    DOT_X0, DP_GAP,
     DP_SIZE, FINE_H, FINE_T, FINE_TOP, FINE_W, FINE_X, GLASS_EDGE, GLASS_MID, KHZ_Y, LEGENDS,
     LEG_Y, MB_ROWS, MB_SCALE, MB_SEGS, MB_X0, MB_X1, MHZ_Y, MON_STATS, NUMS, NUM_H, NUM_PITCH,
     NUM_T, NUM_W, PHOSPHOR, Q_SCALE, SCALES, SCALE_Y, SIG_BOT, SIG_H0, SIG_H1, SIG_PITCH,
     SIG_RISE, SIG_W, SIG_X, SS, STAT_Y, S_SCALE, UNCAL_Y, UNIT_X, VFD_BOX, ghost_of, rgb_of,
-    LEG_PX, LINE2_N, LINE2_TOP, LINE2_X, MON_LAB_PX, MON_SMALL_PX, SCALE_PX, UNIT_PX,
+    LEG_PX, LINE2_N, LINE2_TOP, MON_LAB_PX, MON_SMALL_PX, SCALE_PX, UNIT_PX,
     MENU_BOX, MENU_COLS, MENU_ROWS, MENU_ROW_Y, MENU_X0)
 
 
@@ -68,6 +69,25 @@ def _plain(ch):
     return unicodedata.normalize('NFKD', ch)[:1] or ' '
 
 
+def _glyph(ch):
+    return _GLYPHS.get(ch) or _GLYPHS.get(_plain(ch), _GLYPHS[' '])
+
+
+def dot_grid(s):
+    """The dot matrix at scale s, in whole screen pixels: (pitch, dot). DOT_PITCH apart at 100%
+    (3 px, 2 px dots), and at any other size the largest whole number of pixels that fits the layout,
+    so every dot is the same square of pixels with the same gap beside it. (2.45 px apart, as it was,
+    left the odd gap filling a whole pixel, a dark line, and swallowed the rest.)"""
+    p = max(1, int(DOT_PITCH * s + 1e-6))
+    gap = max(1, round(p * (DOT_PITCH - DOT_SIZE) / DOT_PITCH)) if p > 1 else 0
+    return p, p - gap
+
+
+def whole_px(v, s):
+    """A base length at scale s, in whole pixels (at least one)."""
+    return max(1, round(v * s))
+
+
 # ---------------------------------------------------------------------------
 # VFD engine. Every element (segment, legend, bar) is drawn once at SS
 # resolution; its lit look (phosphor through the grid mesh, plus glow, minus
@@ -97,6 +117,7 @@ class VfdBase:
         self.w, self.h = round(self.bw * s), round(self.bh * s)
         self.W, self.H = self.w * SS, self.h * SS
         self.blur = 3.2 * k
+        self.dp, self.dd = dot_grid(s)
         self._setup()
 
         yy = np.linspace(-1, 1, self.H, dtype=np.float32)[:, None]
@@ -104,11 +125,12 @@ class VfdBase:
         v = np.clip(1 - 0.55 * yy ** 2 - 0.25 * xx ** 2, 0, 1)[..., None]
         self.tube = GLASS_EDGE + (GLASS_MID - GLASS_EDGE) * v
 
-        X, Y = np.meshgrid(np.arange(self.W, dtype=np.float32), np.arange(self.H, dtype=np.float32))
-        p, lw = 3.2 * k, 0.55 * k
+        X, Y = np.meshgrid(np.arange(self.W), np.arange(self.H))
+        p, lw = whole_px(3.2, s) * SS, max(1, round(0.55 * k))   # whole pixels apart: an even crosshatch
         mesh = np.ones((self.H, self.W), np.float32)
         mesh[((X + Y) % p) < lw] = 0.74
         mesh[((X - Y) % p) < lw] = 0.74
+        self.mesh_dot = float(mesh.mean())              # what a dot of a pixel or two sees of it, evened out
         for fy in (0.34, 0.72):                         # filament wires
             yc = int(self.H * fy)
             mesh[yc:yc + max(1, int(0.7 * k))] *= 0.62
@@ -156,6 +178,8 @@ class VfdBase:
         return (y, x, (shape[..., None] * self._colour(key) - under - cover[..., None] * ghost).astype(np.float32))
 
     # subclasses provide these
+    FLAT_MESH = ()                       # kinds of element too small to show the mesh and wires: dots
+
     def _setup(self):
         pass
 
@@ -200,18 +224,47 @@ class VfdBase:
         L = np.asarray(crop, np.float32) / 255.0
         glow = np.asarray(crop.filter(ImageFilter.GaussianBlur(blur)), np.float32) / 255.0
         T = self.T[y0:y1, x0:x1]
-        shape = down2d((glow * 0.55 + L * self.mesh[y0:y1, x0:x1]) * T)
+        mesh = self.mesh_dot if key[0] in self.FLAT_MESH else self.mesh[y0:y1, x0:x1]
+        shape = down2d((glow * 0.55 + L * mesh) * T)
         under = down2d(self.tube[y0:y1, x0:x1] * (L * T)[..., None])
         cover = down2d(L * T)
         got = (y0 // SS, x0 // SS, shape.astype(np.float32), under.astype(np.float32), cover.astype(np.float32))
         self._raw[key] = got
         return got
 
+    # Drawing on whole pixels. Pillow fills a rectangle out to its far corner, so the last row and
+    # column are left off here: x0 to x1 covers x1 - x0 pixels exactly.
+    @staticmethod
+    def _px_rect(d, x0, y0, x1, y1):
+        """A rectangle in screen pixels (whole numbers), drawn at the supersampled size."""
+        d.rectangle([x0 * SS, y0 * SS, x1 * SS - 1, y1 * SS - 1], fill=255)
+
+    def _cell_xy(self, x0, col, top):
+        """The screen pixel of the top-left dot of character cell `col` in a row of cells starting at
+        base x0, top: each character on whole pixels, centred where the layout puts it (18 px apart
+        at 100%; at sizes where the dots can't grow in step, the spaces between characters do)."""
+        gap0 = DOT_PITCH - DOT_SIZE
+        w0, h0 = 5 * DOT_PITCH - gap0, 7 * DOT_PITCH - gap0     # a character at 100%: 14 x 20 px
+        p, g = self.dp, self.dp - self.dd
+        x = round((x0 + col * 6 * DOT_PITCH + w0 / 2) * self.s - (5 * p - g) / 2)
+        y = round((top + h0 / 2) * self.s - (7 * p - g) / 2)
+        return x, y
+
+    def _glyph_dots(self, d, x, y, rows):
+        """A 5x7 character (rows of bits) with its top-left dot at screen pixel x, y."""
+        p, dd = self.dp, self.dd
+        for r in range(7):
+            for c in range(5):
+                if (rows[r] >> (4 - c)) & 1:
+                    self._px_rect(d, x + c * p, y + r * p, x + c * p + dd, y + r * p + dd)
+
     def render(self, st):
         """st: None (off: the unlit tube behind its glass) or the unit's state dict."""
         out = self.base.copy()
         if st is not None:
             for key in self._lit_keys(st):
+                if key not in self._delta:              # drawn the first time it's lit
+                    self._delta[key] = self._delta_for(key)
                 y, x, a = self._delta[key]
                 out[y:y + a.shape[0], x:x + a.shape[1]] += a
             if self.glow > 0:                           # the light, scattered in the glass
@@ -226,7 +279,19 @@ class VfdBase:
         return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
+def _cell_owner():
+    """Which field each cell of the station row belongs to (its colour when unlit, and in the lamp
+    test). The cells between fields go to RadioText: only a long message, which has the whole row
+    while there is no station name, lights them."""
+    own = ['rt'] * DOT_COLS
+    for name, c0, n in DOT_FIELDS:
+        own[c0:c0 + n] = [name] * n
+    return own
+
+
 class TunerVfd(VfdBase):
+    FLAT_MESH = ('dot',)
+    CELL_OWNER = _cell_owner()
     DIGIT_SLOTS = {('big', i): (x, DIG_TOP, DIG_W, DIG_H, DIG_T) for i, x in enumerate(DIG_X)}
     DIGIT_SLOTS.update({('fine', i): (x, FINE_TOP, FINE_W, FINE_H, FINE_T) for i, x in enumerate(FINE_X)})
     DIGIT_SLOTS.update({('ch', i): (x, CH_TOP, CH_W, CH_H, CH_T) for i, x in enumerate(CH_X)})
@@ -241,6 +306,12 @@ class TunerVfd(VfdBase):
             px -= 0.5                                   # so smaller in a wide font (DejaVu)
         self.plus_font = font('vfd', px * k)
         self.digit_masks = self._load_digit_images()
+
+    def _bar_x(self, i):
+        """Signal bar i's left and right edges in screen pixels: every bar the same width, the same
+        whole number of pixels apart."""
+        x0 = round(SIG_X * self.s) + i * whole_px(SIG_PITCH, self.s)
+        return x0, x0 + whole_px(SIG_W, self.s)
 
     def _load_digit_images(self):
         folder = os.path.join(_ASSET_DIR, 'vfd')
@@ -274,7 +345,7 @@ class TunerVfd(VfdBase):
         keys += [('qtxt', w) for w, _ in Q_SCALE]
         for slot in self.DIGIT_SLOTS:
             keys += self._digit_keys(slot, '8', ghost)
-        keys += [('dot', f, c, r, k) for f, _, n in DOT_FIELDS for c in range(n) for r in range(7) for k in range(5)]
+        keys += [('dot', f, c, r, k) for c, f in enumerate(self.CELL_OWNER) for r in range(7) for k in range(5)]
         keys += [('dot', 'l2', c, r, k) for c in range(LINE2_N) for r in range(7) for k in range(5)]
         return keys
 
@@ -300,16 +371,30 @@ class TunerVfd(VfdBase):
         return None
 
     @staticmethod
-    def _dot_keys(field, text):
+    def _dot_keys(field, text, start):
+        """The dots of text in a field's colour, from cell `start` of its row."""
         keys = []
         for c, ch in enumerate(text):
-            rows = _GLYPHS.get(ch) or _GLYPHS.get(_plain(ch), _GLYPHS[' '])
+            rows = _glyph(ch)
             for r in range(7):
                 bits = rows[r]
                 for k in range(5):
                     if (bits >> (4 - k)) & 1:
-                        keys.append(('dot', field, c, r, k))
+                        keys.append(('dot', field, start + c, r, k))
         return keys
+
+    def _station_keys(self, call, ps, rt):
+        """The station row: call letters, station name and RadioText in their fields. A message or
+        band name too long for RadioText's field has the whole row when there's no call or name,
+        ending where the field ends."""
+        f = {name: (c0, n) for name, c0, n in DOT_FIELDS}
+        keys = self._dot_keys('call', call[:f['call'][1]], f['call'][0])
+        keys += self._dot_keys('ps', ps[:f['ps'][1]], f['ps'][0])
+        c0, n = f['rt']
+        if len(rt) > n and not (call.strip() or ps.strip()):
+            rt = rt[:c0 + n]
+            return keys + self._dot_keys('rt', rt, c0 + n - len(rt))
+        return keys + self._dot_keys('rt', rt[:n], c0)
 
     def _lit_keys(self, st):
         if st.get('all'):
@@ -335,9 +420,8 @@ class TunerVfd(VfdBase):
             keys += [('qtxt', w) for w, _ in Q_SCALE]
         for i, c in enumerate(st['ch']):
             keys += self._digit_keys(('ch', i), c)
-        for (field, _, n), text in zip(DOT_FIELDS, st.get('rds', ('', '', ''))):
-            keys += self._dot_keys(field, text[:n])
-        keys += self._dot_keys('l2', st.get('line2', '')[:LINE2_N])
+        keys += self._station_keys(*st.get('rds', ('', '', '')))
+        keys += self._dot_keys('l2', st.get('line2', '')[:LINE2_N], 0)
         return keys
 
     def _draw_element(self, d, img, key):
@@ -345,10 +429,9 @@ class TunerVfd(VfdBase):
         kind = key[0]
         if kind == 'dot':
             _, field, c, r, col = key
-            fx = LINE2_X if field == 'l2' else dict((f, x) for f, x, _ in DOT_FIELDS)[field]
-            x = fx + (c * 6 + col) * DOT_PITCH
-            y = (LINE2_TOP if field == 'l2' else DOT_TOP) + r * DOT_PITCH
-            d.rectangle([x * k, y * k, (x + DOT_SIZE) * k, (y + DOT_SIZE) * k], fill=255)
+            x, y = self._cell_xy(DOT_X0, c, LINE2_TOP if field == 'l2' else DOT_TOP)
+            x, y = x + col * self.dp, y + r * self.dp
+            self._px_rect(d, x, y, x + self.dd, y + self.dd)
             return
         if kind == 'leg':
             name = key[1]
@@ -358,9 +441,9 @@ class TunerVfd(VfdBase):
                 x, y = dict(LEGENDS)[name], LEG_Y
             draw_text(d, x * k, y * k, name, self.leg_font, 255, tracking=0.6 * k)
         elif kind in ('stxt', 'qtxt', 'uncal'):
-            mid = lambda i: (SIG_X + i * SIG_PITCH + SIG_W / 2) * k
+            mid = lambda i: sum(self._bar_x(i)) / 2 * SS
             if kind == 'uncal':
-                draw_text(d, mid(SIG_STEPS - 1) + SIG_W / 2 * k, UNCAL_Y * k, 'UNCAL', self.scale_font, 255,
+                draw_text(d, self._bar_x(SIG_STEPS - 1)[1] * SS, UNCAL_Y * k, 'UNCAL', self.scale_font, 255,
                           align='r', tracking=0.5 * k)
             elif key == ('stxt', 'S'):
                 draw_text(d, (SIG_X - 4) * k, SCALE_Y * k, 'S', self.scale_font, 255, align='r')
@@ -374,14 +457,14 @@ class TunerVfd(VfdBase):
             y = KHZ_Y if key[1] == 'kHz' else MHZ_Y
             draw_text(d, UNIT_X * k, y * k, key[1], self.unit_font, 255, tracking=0.4 * k)
         elif kind == 'dp':
-            x = DIG_X[key[1]] + DIG_W + DP_GAP
-            d.rectangle([x * k, (DIG_TOP + DIG_H - DP_SIZE) * k, (x + DP_SIZE) * k,
-                         (DIG_TOP + DIG_H) * k], fill=255)
+            x, size = round((DIG_X[key[1]] + DIG_W + DP_GAP) * self.s), whole_px(DP_SIZE, self.s)
+            y = round((DIG_TOP + DIG_H) * self.s)
+            self._px_rect(d, x, y - size, x + size, y)
         elif kind == 'bar':
             i = key[1]
             bh = SIG_H0 + (SIG_H1 - SIG_H0) * min(i, SIG_RISE - 1) / (SIG_RISE - 1)
-            x = SIG_X + i * SIG_PITCH
-            d.rectangle([x * k, (SIG_BOT - bh) * k, (x + SIG_W) * k, SIG_BOT * k], fill=255)
+            x0, x1 = self._bar_x(i)
+            self._px_rect(d, x0, round((SIG_BOT - bh) * self.s), x1, round(SIG_BOT * self.s))
         elif kind == 'seg':
             x, y, w, h, t = self.DIGIT_SLOTS[(key[1], key[2])]
             for poly in segment_polys(x * k, y * k, w * k, h * k, t * k, DIG_SLANT, key[3]):
@@ -401,7 +484,12 @@ class MonitorVfd(VfdBase):
         k = self.k
         self.lab_font = font('vfd', MON_LAB_PX * k)
         self.small_font = font('vfd', MON_SMALL_PX * k)
-        self.pitch = (MB_X1 - MB_X0) / MB_SEGS
+        self.pitch = whole_px((MB_X1 - MB_X0) / MB_SEGS, self.s)      # screen pixels, segment to segment
+        self.seg_w = whole_px((MB_X1 - MB_X0) / MB_SEGS - 2.4, self.s)
+
+    def _seg_x(self, i):
+        """Bar segment i's left edge in screen pixels: every segment the same width and gap."""
+        return round(MB_X0 * self.s) + i * self.pitch
 
     @staticmethod
     def seg_index(scale, v):
@@ -466,16 +554,16 @@ class MonitorVfd(VfdBase):
         rows = {r: (y0, y1) for r, y0, y1 in MB_ROWS}
         if kind in ('bar', 'hold'):
             y0, y1 = rows[key[1]]
-            x = MB_X0 + key[2] * self.pitch
-            d.rectangle([x * k, y0 * k, (x + self.pitch - 2.4) * k, y1 * k], fill=255)
+            x = self._seg_x(key[2])
+            self._px_rect(d, x, round(y0 * self.s), x + self.seg_w, round(y1 * self.s))
         elif kind == 'rowlab':
             y0, y1 = rows[key[1]]
             draw_text(d, 4 * k, y1 * k, key[1], self.lab_font, 255, tracking=0.4 * k)
         elif kind == 'scale':
-            sc = SCALES[key[1]]
-            x = MB_X0 + (key[2] - sc['lo']) / sc['step'] * self.pitch - 1.2
+            sc = SCALES[key[1]]                          # where the bar reaches the value
+            x = self._seg_x(0) + (key[2] - sc['lo']) / sc['step'] * self.pitch - (self.pitch - self.seg_w) / 2
             txt = f'{key[2]:+d}' if key[1] == 'dB' and key[2] > 0 else str(key[2])
-            draw_text(d, x * k, sc['y'] * k, txt, self.small_font, 255, align='m')
+            draw_text(d, x * SS, sc['y'] * k, txt, self.small_font, 255, align='m')
         elif kind == 'stat':
             x = dict(MON_STATS)[key[1]]
             draw_text(d, x * k, STAT_Y * k, key[1], self.lab_font, 255, tracking=0.5 * k)
@@ -490,8 +578,9 @@ class MonitorVfd(VfdBase):
                                           DIG_SLANT, key[3]):
                     d.polygon(poly, fill=255)
             elif kind == 'ndp':
-                dx = x + 2 * NUM_PITCH + NUM_W + 0.6
-                d.rectangle([dx * k, (top + NUM_H - 2.6) * k, (dx + 2.6) * k, (top + NUM_H) * k], fill=255)
+                dx, size = round((x + 2 * NUM_PITCH + NUM_W + 0.6) * self.s), whole_px(2.6, self.s)
+                y = round((top + NUM_H) * self.s)
+                self._px_rect(d, dx, y - size, dx + size, y)
             elif kind == 'nunit':
                 ux = x + 4 * NUM_PITCH + 4
                 if len(units) == 1:
@@ -503,12 +592,15 @@ class MonitorVfd(VfdBase):
 
 class MenuVfd(VfdBase):
     """The Bands & Modes display: MENU_ROWS lines of MENU_COLS 5x7 characters, the same dots as the
-    tuner's text. st = {'rows': [text, ...]}. Each character in each place is drawn (and its glow
-    worked out) the first time it's shown, then kept: a 4 x 60 tube of single dots would take
-    tens of seconds to prepare at 4K, and a page only ever shows a few hundred of them."""
+    tuner's text. st = {'rows': [text, ...], 'cursor': (first cell, cells) or None}: the cursor
+    underlines that much of the bottom row (the soft key in use) with an eighth row of dots. Each
+    character in each place is drawn (and its glow worked out) the first time it's shown, then kept:
+    a 4 x 50 tube of single dots would take tens of seconds to prepare at 4K, and a page only ever
+    shows a few hundred of them."""
     BOX = MENU_BOX
     SEED = 5
     FULL = '\x7f'                       # every dot of a cell (the unlit tube's ghost)
+    FLAT_MESH = ('cell', 'cur')
 
     def _all_keys(self, ghost=False):
         if ghost:
@@ -522,15 +614,12 @@ class MenuVfd(VfdBase):
         return DOT_BLUR * self.k
 
     def _draw_element(self, d, img, key):
-        _, r, c, ch = key
-        k = self.k
-        rows = [0x1F] * 7 if ch == self.FULL else (_GLYPHS.get(ch) or _GLYPHS.get(_plain(ch), _GLYPHS[' ']))
-        for y in range(7):
-            for x in range(5):
-                if (rows[y] >> (4 - x)) & 1:
-                    px = MENU_X0 + (c * 6 + x) * DOT_PITCH
-                    py = MENU_ROW_Y[r] + y * DOT_PITCH
-                    d.rectangle([px * k, py * k, (px + DOT_SIZE) * k, (py + DOT_SIZE) * k], fill=255)
+        x, y = self._cell_xy(MENU_X0, key[2], MENU_ROW_Y[key[1]])
+        if key[0] == 'cur':              # the cursor: a row of dots under the character
+            self._glyph_dots(d, x, y + self.dp, [0] * 6 + [0x1F])
+            return
+        ch = key[3]
+        self._glyph_dots(d, x, y, [0x1F] * 7 if ch == self.FULL else _glyph(ch))
 
     def _lit_keys(self, st):
         if st.get('all'):
@@ -540,11 +629,7 @@ class MenuVfd(VfdBase):
             for c, ch in enumerate(text[:MENU_COLS]):
                 if ch != ' ':
                     keys.append(('cell', r, c, ch))
+        if st.get('cursor'):
+            c0, n = st['cursor']
+            keys += [('cur', MENU_ROWS - 1, c) for c in range(c0, min(c0 + n, MENU_COLS))]
         return keys
-
-    def render(self, st):
-        if st is not None:
-            for key in self._lit_keys(st):
-                if key not in self._delta:
-                    self._delta[key] = self._delta_for(key)
-        return super().render(st)

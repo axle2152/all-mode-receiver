@@ -181,7 +181,8 @@ def child(appdir, band, fonts, secs):
         """The pretend add-on's station data on the dot matrix and in Advanced; alert; key I."""
         now = time.monotonic()
         call, ps, rt = app._rds_fields(app.tb, now)
-        if (call.strip(), ps.strip()) != ('WAAA', 'TESTING') or not rt.startswith('Testing one'):
+        loop = 'Testing one two three' + ' ' * 4          # longer than its field: it scrolls
+        if (call.strip(), ps.strip()) != ('WAAA', 'TESTING') or not rt.strip() or rt not in loop + loop:
             problems.append(f'add-on: dot matrix shows {(call, ps, rt)!r}')
         app._toggle_advanced()
         root.update()
@@ -208,7 +209,7 @@ def child(appdir, band, fonts, secs):
         the panels rebuilt in place at the new scale, the choice saved, and 'fit' right for
         1080p, 4K and 720p screens."""
         import json
-        from radio.ui.theme import BASE_W
+        from radio.ui.theme import BASE_W, SOFT_Y
         mine = []
         done['keys'] = False
 
@@ -220,7 +221,7 @@ def child(appdir, band, fonts, secs):
 
         class OnTheUnit:
             """A band (or mode) picked on the Bands & Modes unit, as a person would: its group key,
-            then its soft key, paging with MORE> (or the group key again) until it's there."""
+            then its soft key, paging with MORE (or the group key again) until it's there."""
             def __init__(self, ident, group):
                 self.ident, self.group = ident, group
 
@@ -235,7 +236,7 @@ def child(appdir, band, fonts, secs):
             return next((k for k in app.keys if k.canvas is canvas and k.legend == legend), None)
 
         def soft_keys():
-            return [k for k in app.keys if k.canvas is app.bcanvas and k.legend == '' and k.box[1] == 146]
+            return [k for k in app.keys if k.canvas is app.bcanvas and k.legend == '' and k.box[1] == SOFT_Y[0]]
 
         def pick(ident, group):
             gk = key_on(app.bcanvas, dict(MENU_GROUPS)[group])
@@ -247,7 +248,7 @@ def child(appdir, band, fonts, secs):
                 if i is not None:
                     press(soft_keys()[i])
                     return True
-                press(soft_keys()[len(items) - 1])     # MORE>
+                press(soft_keys()[len(items) - 1])     # MORE
             return False
 
         def pick_mode(m):
@@ -739,16 +740,17 @@ def child(appdir, band, fonts, secs):
             press(tk_['SW'])
             got.append((app.bandkey, tk_['SW']._down))
             press(tk_['SW'])
-            rows = app._menu_state()['rows']
+            menu = app._menu_state()
+            rows, (c0, n) = menu['rows'], menu['cursor'] or (0, 0)
             got.append((app.bandkey, app.menu_group))
             if got != [('FM', True), ('MW', True), ('LW', True), ('SW41', True), ('SW31', 'shortwave')] \
-                    or '[31]' not in rows[3]:
-                hf.append(f'the tuner band keys: {got}, soft labels {rows[3]!r}')
+                    or rows[3][c0:c0 + n] != '31':
+                hf.append(f'the tuner band keys: {got}, soft labels {rows[3]!r}, underlined {rows[3][c0:c0 + n]!r}')
             ka = key_on(app.bcanvas, 'Amateur')        # a long group: its key again shows its next page
             press(ka)
             first = app._menu_items()[0][2]
             press(ka)
-            if (first, app._menu_items()[0][2], app._menu_items()[-1][0]) != ('HAM160', 'HAM10', 'MORE>'):
+            if (first, app._menu_items()[0][2], app._menu_items()[-1][0]) != ('HAM160', 'HAM10', 'MORE'):
                 hf.append(f'Amateur key and again: pages start {first}, {app._menu_items()[0][2]}')
             for m in ('AM', 'SAM_U'):                 # the Mode row starts with the mode in use
                 pick_mode(m)

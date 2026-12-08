@@ -59,15 +59,18 @@ NO_MOD = ('USB', 'LSB', 'CW')                   # modes with no modulation to me
 # The Bands & Modes unit: its group keys, and the soft keys' labels where a band's own won't do
 MENU_GROUPS = (('broadcast', 'Broadcast'), ('shortwave', 'Shortwave'), ('amateur', 'Amateur'),
                ('public', 'Public'), ('personal', 'Personal'), ('mode', 'Mode'))
-MENU_LABEL = {'AIR': 'AIR', 'MARINE': 'MARINE', 'WX': 'WX', 'PUBLIC': 'POLICE', 'FRS': 'FRS', 'MURS': 'MURS'}
-MODE_SOFT = (('AM', 'AM'), ('SAM_U', 'SAM U'), ('SAM_L', 'SAM L'), ('FM', 'FM'), ('NFM', 'NFM'),
-             ('NFM2', 'NFM N'), ('USB', 'USB'), ('LSB', 'LSB'), ('CW', 'CW'))
+# Soft-key labels: four characters at most, so the five cells over each key leave a space between
+# neighbours (the dot matrix's 50 columns, 18 px apart at 100%)
+MENU_LABEL = {'AIR': 'AIR', 'MARINE': 'MAR', 'WX': 'WX', 'PUBLIC': 'POL', 'FRS': 'FRS', 'MURS': 'MURS'}
+MODE_SOFT = (('AM', 'AM'), ('SAM_U', 'SAMU'), ('SAM_L', 'SAML'), ('FM', 'FM'), ('NFM', 'NFM'),
+             ('NFM2', 'NFMN'), ('USB', 'USB'), ('LSB', 'LSB'), ('CW', 'CW'))
+MORE = 'MORE'                           # the last key of a long group's page: the next page
 GROUP_INFO = {'broadcast': 'long wave, medium wave (AM) and FM',
-              'shortwave': 'the broadcast bands, 120 m to 11 m, in AM',
-              'amateur': '160 m to 23 cm, each part in its usual mode',
-              'public': 'air (AM), marine, NOAA weather, police and fire',
+              'shortwave': 'broadcast bands, 120 m to 11 m, in AM',
+              'amateur': '160 m to 23 cm, each part in its own mode',
+              'public': 'air (AM), marine, weather, police, fire',
               'personal': 'CB (AM), FRS/GMRS and MURS'}
-MODE_GLOSSARY = ('SAM: sync AM, one sideband', 'NFM N: 2.5 kHz')   # after the mode in use, on the Mode row
+MODE_GLOSSARY = ('SAM: sync AM, one sideband', 'NFMN: 2.5 kHz')   # after the mode in use, on the Mode row
 TUNER_BANDS = (('FM', 'FM'), ('AM', 'MW'), ('LW', 'LW'), ('SW', None))   # the tuner's band keys
 
 
@@ -1854,10 +1857,15 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                 parts.append(f'TSQ {self.tsq_hz:.1f}')
             elif tone:
                 parts.append(f'PL {tone:.1f}')
-        for text in ('  '.join(parts), ' '.join(parts), ' '.join(parts).replace('CHANNEL ', 'CH ')):
+        short = [p.replace('CHANNEL ', 'CH ') for p in parts]
+        for text in ('  '.join(parts), ' '.join(parts), ' '.join(short),
+                     ' '.join(p.replace('FILTER ', '') for p in short)):
             if len(text) <= LINE2_N:
-                break
-        return text
+                return text
+        short = [p.replace('FILTER ', '') for p in short]
+        while len(short) > 1 and len(' '.join(short)) > LINE2_N:   # leave off whole parts, never cut
+            short.pop()
+        return ' '.join(short)[:LINE2_N]
 
     def _filter_text(self):
         """The filter in use, for the second text row and the Width key's message."""
@@ -1947,7 +1955,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 
     def _menu_items(self):
         """What the soft keys do now: [(label, action, the band or mode it picks)] for the group
-        shown; a long group's pages end in MORE>."""
+        shown; a long group's pages end in MORE."""
         g = self.menu_group
         if g == 'mode':
             return [(lab, (lambda m=m: self._set_mode(m)), m) for m, lab in MODE_SOFT]
@@ -1958,7 +1966,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         per = N_SOFT - 1
         pages = [items[i:i + per] for i in range(0, len(items), per)]
         self.menu_page %= len(pages)
-        return pages[self.menu_page] + [('MORE>', self._menu_more, None)]
+        return pages[self.menu_page] + [(MORE, self._menu_more, None)]
 
     def _menu_more(self):
         self.menu_page += 1
@@ -1989,12 +1997,17 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 
     @staticmethod
     def _fit_row(parts, n=MENU_COLS):
-        """Parts on one display row: two spaces between them, one if it's tight, then cut."""
-        for sep in ('   ', '  ', ' '):
-            text = sep.join(p for p in parts if p)
-            if len(text) <= n:
-                return text
-        return text[:n]
+        """Parts on one display row: three spaces between them, two or one if it's tight. Parts that
+        still don't fit are left off from the end, whole (a cut number reads as another number);
+        only the first is ever cut."""
+        parts = [p for p in parts if p]
+        while len(parts) > 1:
+            for sep in ('   ', '  ', ' '):
+                text = sep.join(parts)
+                if len(text) <= n:
+                    return text
+            parts.pop()
+        return parts[0][:n] if parts else ''
 
     @staticmethod
     def _in_khz(b):
@@ -2030,7 +2043,13 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         fmt = (lambda f: f'{f / 1e3:g}') if self._in_khz(b) else (lambda f: f'{f / 1e6:.3f}')
         modes = ([BP.MODE_TEXT[b.mode]] if b.mode else []) + [f'{BP.MODE_TEXT[m]} {fmt(lo)}-{fmt(hi)}'
                                                              for lo, hi, m in b.parts]
-        return self._fit_row([title, self._range_text(b), '; '.join(modes)])
+        head = [title, self._range_text(b)]
+        for k in range(len(modes), 0, -1):              # as many of the modes as fit, whole
+            tail = '; '.join(modes[:k])
+            row = self._fit_row(head + [tail])
+            if row.endswith(tail):
+                return row
+        return self._fit_row(head)
 
     def _menu_filter_row(self):
         """The third row: the filters on offer, the one in use in brackets; narrow FM's squelch."""
@@ -2073,12 +2092,14 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         step = BP.MODE_STEP.get(self.mode)
         status = self._fit_row([name, self._mode_detail(), f'STEP {step} Hz' if step else ''])
         here = self.mode if self.menu_group == 'mode' else self.bandkey
-        w = MENU_COLS // N_SOFT
-        labels = ''
+        w = MENU_COLS // N_SOFT                         # the cells over each key
+        labels, cursor = '', None
         for lab, _, ident in self._menu_items():
-            mark = (f'[{lab}]' if len(lab) <= w - 2 else f'>{lab}') if ident == here else lab
-            labels += mark[:w].center(w)
-        return {'rows': [status, self._menu_info(), self._menu_filter_row(), labels]}
+            cell = lab[:w - 1].center(w)
+            if ident == here:                           # underlined: the band or mode in use
+                cursor = (len(labels) + len(cell) - len(cell.lstrip()), len(lab[:w - 1]))
+            labels += cell
+        return {'rows': [status, self._menu_info(), self._menu_filter_row(), labels], 'cursor': cursor}
 
     def _refresh_menu(self, force=False):
         st = self._menu_state()

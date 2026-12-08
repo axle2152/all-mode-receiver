@@ -129,6 +129,11 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 
 ## Careful with
 
+- The displays are drawn on whole pixels at 100% (the owner's wish: nothing soft at 1:1). The dot
+  matrix's dots are 2 px, 3 px apart (`vfd.dot_grid`; other sizes snap down to whole pixels), a
+  character 18 px: the tuner holds 31 a row, Bands & Modes 50 (five over each soft key, labels of
+  four characters at most). Draw rectangles with `VfdBase._px_rect` (Pillow's own fills a pixel
+  past the far corner), and give new layout values in whole pixels.
 - The audio path must flow steadily. An FFT filter passes samples on in lumps of its FFT size
   less its taps (4501 taps at 48 kHz: a quarter of a second), and the RTL already delivers in
   136 ms transfers at 960 ksps; lumps much over AM's 64 ms leave the sound card short ("aU"

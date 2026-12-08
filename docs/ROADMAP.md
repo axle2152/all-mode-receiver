@@ -104,7 +104,7 @@ the blanker row), and clicking Noise reduction switched static cut on.
 - [ ] The Settings window: it has grown busy. Group and streamline it so the everyday settings
   are easy to find and the rarely touched ones are out of the way (owner, December 2026).
 
-- [ ] The dot matrix at Size 100% (owner, December 2026): dark lines run through the characters
+- [x] The dot matrix at Size 100% (owner, December 2026): dark lines run through the characters
   of the tuner's text rows and the Bands & Modes display, and the text looks rough. Wanted:
   every element whole-pixel at 100%, as if drawn for it. Why it happens:
   - The dots are 2.45 px apart at 100% (1.9 px dots, 0.55 px gaps). No screen can draw that
@@ -129,6 +129,36 @@ the blanker row), and clicking Noise reduction switched static cut on.
   The signal bars (7.5 px wide, 10.5 apart) and the monitor's bar segments (9.1 px wide, 11.5
   apart) land between pixels too, so their edges differ from bar to bar; snap them to whole
   pixels along with whichever is chosen.
+
+  Done as B, the owner's choice (December 2026), keeping today's panels:
+  - The dots: 2 px, 3 px apart at 100% (radio/ui/vfd.py dot_grid); at any other size the
+    largest whole number of pixels that fits (117% and 125%: still 3 px; 150%: 4; 200%: 6, 4 px
+    dots; 4K's 234%: 7, 5 px dots; 75%: 2, 1 px dots). Each character sits on whole pixels where
+    the layout puts it, so at sizes between those the spaces between characters grow, not the
+    dots, and the soft-key labels stay over their keys. Rectangles now cover exactly the pixels
+    meant. A dot sees the mesh and wires evened out (it's too small to show them); the mesh
+    itself is whole pixels apart now (3 px at 100%), an even crosshatch on the segments.
+  - The tuner: two rows of 31 characters (were 39); call letters 4, station name 8, RadioText
+    17 (was 23, so more of it scrolls). The station row is one run of cells now, without the
+    gaps between fields, so a message too long for RadioText's field (OUT OF BAND: OVERRIDE
+    OFF, TONE SQUELCH 100.0) has the whole row when no station name is shown: those were cut
+    at 23 characters before.
+  - Bands & Modes: 4 rows of 50 characters (were 60), five over each soft key; the window 6 px
+    taller, the keys 82 px wide and 90 apart, under their labels. Labels of four characters at
+    most, so neighbours keep a space: MAR (Marine), POL (Police/Fire), SAMU, SAML, NFMN, MORE.
+    The band or mode in use is underlined with an eighth row of dots (a VFD's cursor row), not
+    bracketed: brackets took two of the five cells. Rows too long for 50 characters leave off
+    whole parts from the end instead of being cut (an amateur band's modes: as many as fit; on
+    the tuner's second row a cut 'CH 16' read 'CH 1').
+  - Whole pixels at 100% elsewhere: the signal bars 8 px wide, 11 apart (were 7.5 and 10.5); the
+    monitor's segments 9 px wide, 11 apart (the bars 16 px shorter); the decimal points; the
+    tuner's four band keys 60 px wide, 66 apart (were 58.5 and 66.5).
+
+  Checked: test_window.py (AM, FM and both add-on runs; with only Ubuntu's DejaVu fonts too);
+  the displays drawn with Pillow 9.0.1 and numpy 1.21 on Python 3.10, the dots identical to
+  Pillow 10's; screenshots of both windows on AM and FM at 100%, old against new: outside the
+  displays, the Bands & Modes unit and the band keys, pixel for pixel the same; and looked at
+  75%, 100%, 117%, 150%, 200% and 234%.
 
 - [x] The Monitor's PEAK MOD on AM came and went on a strong, clean station, and when it
   showed, read 75 to 80% on program whose troughs reached -64% (bench, November 2026: a GNU

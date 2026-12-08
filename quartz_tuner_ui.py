@@ -64,18 +64,18 @@ display shows above them
                     (its range and the modes of its parts, a repeater's input and the
                     tone heard), or the group or modes shown. Line 3: the filters on
                     offer, the one in use in brackets; narrow FM's squelch. Line 4: what
-                    the keys under it do; the band or mode in use in brackets.
+                    the keys under it do; the band or mode in use underlined.
     Bands keys      Broadcast (LW, MW, FM), Shortwave (120 m to 11 m, in AM), Amateur
                     (160 m to 23 cm, each part in its usual mode: CW at the bottom of
                     the HF bands, then SSB; narrow FM on 2 m), Public (Air, Marine,
                     Weather, Police/Fire: VHF, UHF, 800 MHz, press again for the next),
                     Personal (CB, FRS/GMRS, MURS): that group's bands on the keys under
-                    the display. Shortwave and Amateur need two pages: MORE>, or the
+                    the display. Shortwave and Amateur need two pages: MORE, or the
                     group key again. The group follows the band you're on.
-    Mode            every kind on its own key: AM; SAM U and SAM L (synchronous AM on
+    Mode            every kind on its own key: AM; SAMU and SAML (synchronous AM on
                     the upper or lower sideband: only that side is heard, so
                     interference on the other drops away); FM; NFM (5 kHz deviation)
-                    and NFM N (2.5 kHz, 12.5 kHz channels); USB, LSB, CW. SSB, CW and
+                    and NFMN (2.5 kHz, 12.5 kHz channels); USB, LSB, CW. SSB, CW and
                     sync AM share one receiver, so moving between them is instant. The
                     dial reads the carrier: CW plays a 600 Hz tone when tuned on it.
                     A band, or a part of a band with a mode of its own, picks its mode.
