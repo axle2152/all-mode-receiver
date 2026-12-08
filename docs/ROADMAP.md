@@ -104,6 +104,32 @@ the blanker row), and clicking Noise reduction switched static cut on.
 - [ ] The Settings window: it has grown busy. Group and streamline it so the everyday settings
   are easy to find and the rarely touched ones are out of the way (owner, December 2026).
 
+- [ ] The dot matrix at Size 100% (owner, December 2026): dark lines run through the characters
+  of the tuner's text rows and the Bands & Modes display, and the text looks rough. Wanted:
+  every element whole-pixel at 100%, as if drawn for it. Why it happens:
+  - The dots are 2.45 px apart at 100% (1.9 px dots, 0.55 px gaps). No screen can draw that
+    sharply: each gap lands somewhere different on the pixels, so most dots run together and
+    the odd gap that fills a whole pixel column or row shows as a dark line. FIT on a 1080p
+    screen (117%, 2.86 px apart) does the same.
+  - Pillow fills a rectangle out to its far corner, so every dot comes out one supersample
+    wider and taller than meant (2 to 2.5 px at 100%), which swallows most of the gaps.
+  - The tube's grid mesh and one of its two filament wires cross the dots: the wire at 72% of
+    the tuner's height runs through its first text row, the one at 34% of the Bands & Modes
+    display through its second row.
+
+  The dots can only be sharp 2 or 3 px apart at 100%. Mock-ups sent to the owner, at 100%:
+  - A. The same size, each dot drawn to its exact area, the mesh and wire evened out over a dot:
+    no hard dark lines, but still soft.
+  - B. 3 px apart (2 px dots, 1 px gaps), every size after that snapped down to whole pixels:
+    sharp, but the dot text is 22% bigger, so both displays need a new layout (fewer characters
+    a line, or wider displays: the Bands & Modes display's 60 columns would take 1080 px of its
+    914, the tuner's second row 702 of 594).
+  - C. 2 px apart (1 px dots): sharp, but small and dim.
+
+  The signal bars (7.5 px wide, 10.5 apart) and the monitor's bar segments (9.1 px wide, 11.5
+  apart) land between pixels too, so their edges differ from bar to bar; snap them to whole
+  pixels along with whichever is chosen.
+
 - [x] The Monitor's PEAK MOD on AM came and went on a strong, clean station, and when it
   showed, read 75 to 80% on program whose troughs reached -64% (bench, November 2026: a GNU
   Radio and HackRF test transmitter at 52 dB C/N, Stereo Tool program). Two causes, found by
