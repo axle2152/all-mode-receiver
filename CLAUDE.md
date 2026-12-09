@@ -29,7 +29,9 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   WAV, on a thread of its own) and the disk reserve. The receivers' recorders
   (`start_iq_recording`, `start_audio_recording` in `receiver.py`) join the flowgraph only while
   recording, through `lock()`/`unlock()`: traces unchanged, but GNU Radio's sample counters
-  start again from zero each time (the watchdog takes any change as samples arriving);
+  start again from zero each time (the watchdog takes any change as samples arriving).
+  Playback hands the receiver the RTL's own 136 ms lumps (`RTL_LUMP`): a throttle's steady
+  trickle had the Python blocks called many times as often (FM playback took twice the CPU);
   `ui/` is the window (`app.py` with the Settings and Advanced windows as mixins in
   `settings.py` and `advanced.py`; displays, widgets, artwork, fonts, theme, constants in
   their own modules).
@@ -59,6 +61,10 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
 
 ## How the pieces talk
 
+- Add-ons: a retune resets them twice (at once, and when the receiver's tuning blank,
+  `_blank_until`, is over): PMDS's decoder starts over only at its next samples, and its report
+  in between is the old station's. The window shows station data (RDS or an add-on's) through a
+  dropout and drops it after `STATION_HOLD_S` out of sync.
 - Add-ons: AM's hear the channel, FM's hear the composite. An FM add-on with
   `stereo_decoder()` joins the stereo matrix; its L-R plays only with no 19 kHz pilot and while
   it reports `stereo`. Without add-ons the FM receiver builds and calls exactly what it did

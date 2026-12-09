@@ -2,9 +2,9 @@
 """
 Stereo Tuner and Monitor
 ========================
-A face for the SDR receiver in two stacked units, on the same back end as
-the Delco head unit (fm_stereo.FMStereoReceiver / am_receiver.AMReceiver).
-Run this file, not fm_stereo.py.
+A face for the SDR receivers (in radio/) in stacked units: the tuner, the Bands & Modes
+unit and the monitor. It began as a fork of the head-unit face in the retro-stereo-receiver
+project.
 
     python quartz_tuner_ui.py
     python quartz_tuner_ui.py --freq 90.5e6 --scale 1.2
@@ -53,7 +53,8 @@ Tuner (top unit)
                     REC = recording; PLAY = an IQ recording playing in place of the
                     dongle.
                     The text: the station's own data (RDS, RBDS, PMDS) and its
-                    programme type, else the band. (The mode and filter are on the
+                    programme type, else the band; the station's data stays through a
+                    dropout and goes once it has been out of sync for 30 s. (The mode and filter are on the
                     Bands & Modes display; with that unit hidden, the second row.)
                     The bar shows signal quality (POOR / FAIR / GOOD, from the
                     carrier-to-noise) or signal strength in S units (S1 to S9, then
@@ -124,7 +125,7 @@ display shows above them
                     Each band remembers where you left it. Crossing 28.8 MHz the dongle
                     reopens: direct sampling below, its tuner above.
 
-Monitor (bottom unit; needs rx_meters.py next to fm_stereo.py)
+Monitor (bottom unit)
     L / R           station audio level after de-emphasis, ahead of volume:
                     PPM (IEC type I fall-back) or VU ballistics, with peak hold.
                     0 dBFS = 75 kHz of L+R deviation (AM: 100% modulation).
@@ -154,7 +155,7 @@ Monitor (bottom unit; needs rx_meters.py next to fm_stereo.py)
                     with pip install lameenc, else WAV; it carries on when you change
                     band), IQ (what the dongle sends, for Play; tuning is held while it
                     records) or BOTH, into recordings/ beside this file. Pressed again,
-                    or Stop: the recording ends. It stops by itself before the disk
+                    or Stop: the recording ends (a quick double click counts as one press). It stops by itself before the disk
                     is down to 1 GB.
     Play            plays an IQ recording in place of the dongle (.cs8 made here, or
                     rtl_sdr's .cu8), tuned where it was made; tune around inside it
@@ -168,9 +169,10 @@ Mouse wheel over the tuner display tunes.
 Hand-drawn digits: vfd_0.png ... vfd_9.png in a 'vfd' folder next to this file
 replace the tuner's drawn frequency segments (vfd_ghost.png: unlit pattern).
 
-Settings live in quartz_tuner_settings.json. On the first run the DSP options
-and gain are copied from the Delco's fm_radio_settings.json; after that this
-face keeps its own copy, changed from the Settings window. Colours chosen there
+Settings live in quartz_tuner_settings.json. On the first run the DSP options,
+gain and presets are copied from retro-stereo-receiver's fm_radio_settings.json if
+there is one beside this file; after that this face keeps its own copy, changed from
+the Settings window. Colours chosen there
 are saved per element ("colors"); delete an entry to go back to its default.
 """
 

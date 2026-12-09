@@ -54,13 +54,14 @@ class Key:
         if not self._held:
             return
         self._held = False
-        if self.on_release:
+        self.refresh()                  # up first: what it does may open a dialog, which takes
+        if self.on_release:             # the mouse until it closes
             self.on_release()
         self.refresh()
 
 
 # ---------------------------------------------------------------------------
-# Advanced window widgets (from the Delco face)
+# Advanced window widgets (from the head unit)
 # ---------------------------------------------------------------------------
 
 def _mix(c0, c1, t):

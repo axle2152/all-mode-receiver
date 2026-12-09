@@ -66,6 +66,13 @@ are so the split in Phase 2 can be shown to leave it that way.
   WAV's limit). The recorders join the flowgraph only while recording (as gqrx does): nothing
   added to the receivers' traces, no CPU when idle, and the sound pauses about 60 ms as one
   joins or leaves (GNU Radio pauses the flowgraph to rewire it).
+  On the owner's bench it works. Fixed after the first try: the Play key stayed down (its file
+  dialog took the mouse before the key heard the button come up: it now opens as the key comes
+  up); a quick double click on Rec started and at once stopped (a second press within a second
+  is now the same press; Stop always stops); and playback took twice the CPU on FM (the throttle
+  handed the receiver a steady trickle, so its Python blocks were called many times as often:
+  the recording is now handed over in the RTL's own 136 ms lumps, and costs what the dongle
+  does).
 
 ## Phase 2: Split into parts (no change in behaviour)
 
@@ -289,6 +296,12 @@ github.com/axle2152/pmds). None of its code goes in this repository.
   `all_mode_receiver.addons` entry point; installing that folder is all it takes
 - [x] The PMDS repository keeps only PMDS and its add-on. Its copies of this repository's
   tuner and receivers are retired, which ends the drift between the copies.
+- [x] Station text that stayed (December 2026): on tuning to another preset, PMDS's name and
+  text stayed until the next retune. The receiver reset the add-on and cleared the fields at
+  once, but PMDS's decoder starts over only when its next samples arrive, and the report in
+  between (the old station's) filled them again. A retune now resets add-ons twice, as the FM
+  receiver does its RDS decoder: at once, and again when the tuning blank is over. And station
+  data out of sync for 30 seconds (an add-on's or RDS) leaves the dot matrix until sync is back.
 
 Checked end to end in GNU Radio: a simulated station through this repository's real AM
 receiver, with the add-on attached the way the tuner attaches it, decodes call letters, name

@@ -151,6 +151,8 @@ class Receiver(gr.top_block):
         self._flowing = False                 # start() has returned: see _counting()
         self.addons = []                      # add-ons running on this receiver
         self.station = {}                     # what they last reported (radio/addons.py)
+        self._addons_again = False            # a retune's second reset is due (_update_addons)
+        self._blank_until = 0.0               # a receiver's tuning blank ends (its own set_freq)
         self._iq_rec = self._audio_feed = None  # recordings in progress (radio/recorder.py)
 
     def has(self, feature):
@@ -391,15 +393,27 @@ class Receiver(gr.top_block):
             setattr(self, attr, list(empty) if isinstance(empty, list) else empty)
 
     def _reset_addons(self):
-        """On a retune: the add-ons start over, and the old station's data is cleared."""
+        """On a retune: the add-ons start over, and the old station's data is cleared; and again
+        when the receiver's tuning blank is over (see _update_addons)."""
         if not self.addons:
             return
         for a in self.addons:
             a.reset()
         self._clear_station()
+        self._addons_again = True
 
     def _update_addons(self, now):
-        """From update_blend(): what the add-ons report fills the station data fields."""
+        """From update_blend(): what the add-ons report fills the station data fields. A retune's
+        reset is done twice, as the FM receiver does its own RDS decoder's: at once, and again once
+        the tuning blank (_blank_until) is over and the samples from before the retune have gone
+        through. An add-on's decoder may only start over when its next samples arrive (PMDS's
+        does), and what it reports in between is still the old station."""
+        # (getattr: the PMDS repository's test runs this on a bare stand-in receiver)
+        if getattr(self, '_addons_again', False) and now >= self._blank_until:
+            self._addons_again = False
+            for a in self.addons:
+                a.reset()
+            self._clear_station()
         for a in self.addons:
             data = a.update(now)
             if data:

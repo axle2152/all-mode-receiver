@@ -24,7 +24,7 @@ from .theme import (
     MENU_BOX, MENU_COLS, MENU_ROWS, MENU_ROW_Y, MENU_X0)
 
 
-# 5x7 dot-matrix characters (the Delco's table)
+# 5x7 dot-matrix characters (the head unit's table)
 FONT_5X7 = {
     ' ': '00 00 00 00 00 00 00', '!': '04 04 04 04 00 00 04', '"': '0A 0A 0A 00 00 00 00',
     '#': '0A 0A 1F 0A 1F 0A 0A', '$': '04 0F 14 0E 05 1E 04', '%': '18 19 02 04 08 13 03',

@@ -13,7 +13,9 @@ The narrow FM receiver hears test_nfm.py's pretend repeater (1100 Hz at 3 kHz de
   - the IQ file: two bytes a sample at the dongle's rate, for as long as it recorded
   - the WAV: stereo at 48 kHz, as long as it recorded, the tone at the level the sound card got
   - played back in place of the dongle, the recording sounds as the air did: the squelch opens,
-    CTCSS named, the tone's level and the C/N reading as they were live
+    CTCSS named, the tone's level and the C/N reading as they were live; handed over in the
+    dongle's 136 ms lumps (a steady trickle had the Python blocks called far more often: playback
+    on FM took twice the CPU), and the sound card still fed steadily
   - tuned 200 kHz away in the recording, nothing; tuned back, the station
   - a recording made elsewhere: rtl_sdr's 2.048 Msps, as signed (.cs8) and unsigned (.cu8)
     bytes, a station 300 kHz off its centre, resampled to the receiver's 960 ksps and heard
@@ -192,9 +194,13 @@ def main():
         if t > 1.5 and 'away' not in seen:
             seen['away'] = rx.squelch_open
             rx.set_freq(N.F0)
-    errors, _ = run(rx, 6.0, tune)
+    errors, flow = run(rx, 6.0, tune)
     check('the receiver ran without errors', not errors, errors[0] if errors else 'none')
     check('the source is the recording', type(rx.src).__name__ == 'PlaybackSource', type(rx.src).__name__)
+    lump = rx.src.thr.output_multiple()
+    check("in the dongle's lumps (a trickle cost a third more CPU)", lump == REC.RTL_LUMP, f'{lump} samples')
+    steady = N.steadiness_ms(flow)
+    check('the sound card fed steadily', steady < 300, f'{steady:.0f} ms of buffering (the lumps are 136 ms)')
     check('200 kHz away in the recording: nothing', seen.get('away') is False, f"squelch open {seen.get('away')}")
     check('tuned back: the station, squelch open', rx.squelch_open, f'open {rx.squelch_open}')
     check('CTCSS named', rx.ctcss_hz == 100.0, f'{rx.ctcss_hz}')

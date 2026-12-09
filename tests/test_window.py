@@ -184,6 +184,16 @@ def child(appdir, band, fonts, secs):
         loop = 'Testing one two three' + ' ' * 4          # longer than its field: it scrolls
         if (call.strip(), ps.strip()) != ('WAAA', 'TESTING') or not rt.strip() or rt not in loop + loop:
             problems.append(f'add-on: dot matrix shows {(call, ps, rt)!r}')
+        # out of sync: the station's data held through a dropout, then the band; back with sync
+        from types import SimpleNamespace
+        lost = SimpleNamespace(rds_synced=False, rds_pi=0x54A8, rds_ps='TESTING', rds_rt='', rds_call='WAAA',
+                               addons=[object()], station={}, addon_stereo=None, stereo_indicator=False)
+        app._sync_seen_t = now
+        held, gone = app._rds_fields(lost, now + 25)[1].strip(), app._rds_fields(lost, now + 31)
+        lost.rds_synced = True
+        back = app._rds_fields(lost, now + 32)[1].strip()
+        if (held, gone, back) != ('TESTING', ('', '', ''), 'TESTING'):
+            problems.append(f'add-on out of sync: held {held!r}, after 31 s {gone!r}, back {back!r}')
         app._toggle_advanced()
         root.update()
         root.after(1500, addon_checks_2)
@@ -863,9 +873,15 @@ def child(appdir, band, fonts, secs):
         usage = A.shutil.disk_usage
         Usage = namedtuple('Usage', 'total used free')
         app.rec_folder = os.path.join(appdir, 'recordings')
-        rec_key, stop_key, play_key = (key_for(f) for f in (app._rec_key, app._stop_key, app._play_key))
+        rec_key, stop_key = (key_for(f) for f in (app._rec_key, app._stop_key))
+        play_key = next((k for k in app.keys if k.on_release == app._play_key), None)   # acts on release
         msg = lambda: app._dm_msg[0] if app._dm_msg else ''
         lit = lambda name: name in app._vfd_state()['legends']
+
+        def rec_press():
+            """Rec, a separate press (not the second of a double click)."""
+            app._rec_key_t = -1e9
+            press(rec_key)
 
         def rec_0(t0):
             if (app._live_tb is None or app._live_tb is not app.tb or app._restart_req) \
@@ -880,7 +896,8 @@ def child(appdir, band, fonts, secs):
                 return rec_end()
             app.rec_what, app.rec_audio_fmt = 'both', 'wav'
             tb = app.tb
-            press(rec_key)
+            rec_press()
+            press(rec_key)                              # a double click: one press, still recording
             r = app._rec
             if r is None or not rec_key._down or not lit('REC'):
                 rc.append(f'Rec: not recording ({msg()!r}; receiver started {app._live_tb is app.tb}, '
@@ -898,12 +915,12 @@ def child(appdir, band, fonts, secs):
             app._rec_tick(time.monotonic() + 5)
             if app._rec is not None or 'DISK NEARLY FULL' not in msg():
                 rc.append(f'disk nearly full: still recording ({msg()!r})')
-            press(rec_key)
+            rec_press()
             if app._rec is not None or msg() != 'REC: DISK NEARLY FULL':
                 rc.append(f'disk nearly full: Rec started ({msg()!r})')
             A.shutil.disk_usage = usage
             app.rec_what = 'audio'                      # audio: carries on across a change of band
-            press(rec_key)
+            rec_press()
             r = app._rec
             app._step(+1, manual=True)
             if r is None or r['iq'] is not None or app.freq == f0:
@@ -954,7 +971,19 @@ def child(appdir, band, fonts, secs):
             A.REC.write_meta(path, {'format': 'cs8', 'rate': float(tb.samp_rate),
                                     'rf_center_hz': tb.rf_center_hz(), 'freq': app.freq, 'band': app.band,
                                     'mode': app.mode})
-            app._play_file(path)
+            from tkinter import filedialog              # Play: the file dialog opens as the key
+            asked = []                                  # comes up, the key up before it opens
+            ask = filedialog.askopenfilename
+            filedialog.askopenfilename = lambda **kw: asked.append(play_key._down) or path
+            try:
+                play_key._press(None)
+                before = list(asked)
+                play_key._release(None)
+                root.update()
+            finally:
+                filedialog.askopenfilename = ask
+            if before or asked != [False]:
+                rc.append(f'Play: dialog opened on press {before}, on release with the key down {asked}')
             root.after(3000, rec_3)
 
         def rec_3():
@@ -964,7 +993,7 @@ def child(appdir, band, fonts, secs):
                 rc.append(f"Play: playing {app._playback is not None}, source "
                           f"{type(tb.src).__name__ if tb else None}")
             app.rec_what = 'iq'
-            press(rec_key)
+            rec_press()
             if app._rec is not None or 'NO IQ' not in msg():
                 rc.append(f'Play: IQ recording started ({msg()!r})')
             press(stop_key)

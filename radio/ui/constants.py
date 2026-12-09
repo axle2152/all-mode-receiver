@@ -118,13 +118,18 @@ PILOT_COMP     = 10 ** (0.11 / 20)
 RDS_COMP       = 10 ** (0.83 / 20)
 RDS_CREST      = 1.443
 RDS_CAL_STEREO_TOOL = 1.24               # Settings > Panel > RDS level: Stereo Tool's scale
-RDS_SCROLL_S   = 0.25                     # RadioText marquee: one character per step (the Delco's)
+RDS_SCROLL_S   = 0.25                     # RadioText marquee: one character per step (the head unit's)
 RDS_RT_PAUSE_S = 2.0                      # ... after showing the start of the text
+REC_GUARD_S    = 1.0                      # Rec pressed again this soon (a double click): one press
+STATION_HOLD_S = 30.0                     # station data (RDS, an add-on's) shown through a dropout;
+                                          # gone once it has been out of sync this long
 SCOPE_DECAY    = 0.55                     # CRT phosphor left each frame
 GONIO_FILL     = 0.33                     # program RMS sits at this fraction of the radius
 
 _ASSET_DIR = TOP_DIR                       # beside quartz_tuner_ui.py, not in this package
 SETTINGS_NAME     = 'quartz_tuner_settings.json'
 SETTINGS_FALLBACK = os.path.join(os.path.expanduser('~'), '.' + SETTINGS_NAME)
-DELCO_SETTINGS    = [os.path.join(_ASSET_DIR, 'fm_radio_settings.json'),
-                     os.path.join(os.path.expanduser('~'), '.fm_radio_settings.json')]
+# retro-stereo-receiver's head-unit settings (this project began as a fork of it): read once, on
+# the first run, for the DSP options, gain and presets
+HEAD_UNIT_SETTINGS = [os.path.join(_ASSET_DIR, 'fm_radio_settings.json'),
+                      os.path.join(os.path.expanduser('~'), '.fm_radio_settings.json')]

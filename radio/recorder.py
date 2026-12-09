@@ -28,6 +28,7 @@ from gnuradio import gr, blocks
 
 IQ_EXTS = ('.cs8', '.cu8')
 ROLL_BYTES = 3_900_000_000          # a new file before 4 GB (FAT32, and the WAV header's limit)
+RTL_LUMP = 131072                   # samples an RTL-SDR hands over at a time (256 kB transfers)
 RESERVE_BYTES = 1 << 30             # a recording stops before the disk has less than this free,
 RESERVE_S = 30                      # plus this many seconds of it (the window checks each second)
 
@@ -114,6 +115,9 @@ class PlaybackSource(gr.hier_block2):
             self.connect(self.src, self.to_c)
             last = self.to_c
         self.thr = blocks.throttle(gr.sizeof_gr_complex, self.file_rate)
+        # In the dongle's lumps, not a steady trickle: the receivers' Python blocks cost per
+        # call, and a trickle had them called many times as often (a third more CPU, measured).
+        self.thr.set_output_multiple(max(1, int(round(RTL_LUMP * self.file_rate / self.rate))))
         self.connect(last, self.thr)
         last = self.thr
         if abs(self.file_rate - self.rate) > 1:     # another rate: resampled to the receiver's

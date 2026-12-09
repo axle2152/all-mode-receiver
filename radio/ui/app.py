@@ -22,13 +22,13 @@ from .backend import AMReceiver, FMStereoReceiver, HFReceiver, NFMReceiver, _AM_
 from .cli import build_parser
 from .constants import (
     AM_MAX, AM_MIN, AM_MOD_MAX_ADJ_DB, AM_MOD_MIN_CNR_DB, AM_WIDTHS, AM_WIDTHS_9, BADGE_DEFAULT, BANDS,
-    DELCO_SETTINGS, DIRECT_WAIT_S, ENTRY_WAIT_S, FM_DEVICE_ARGS, FM_MAX, FM_MIN, GLOW_DEFAULT,
-    HOLD_TO_SEARCH_S, LAG_MAX_S, LAG_SELF_S, LAG_SMOOTH_S, LAMP_TEST_S, MEMORY_WAIT_S,
+    DIRECT_WAIT_S, ENTRY_WAIT_S, FM_DEVICE_ARGS, FM_MAX, FM_MIN, GLOW_DEFAULT,
+    HEAD_UNIT_SETTINGS, HOLD_TO_SEARCH_S, LAG_MAX_S, LAG_SELF_S, LAG_SMOOTH_S, LAMP_TEST_S, MEMORY_WAIT_S,
     MILES_PER_US, MOD_MIN_CNR_DB, MON_SETTLE_S, MPX_STATS_S, N_CHANNELS, OUTPUT_DB_DEFAULT,
     OVER_LAMP_S, PILOT_COMP, POWER_SLEEP_S, RDS_CAL_STEREO_TOOL, RDS_COMP, RDS_CREST,
-    RDS_RT_PAUSE_S, RDS_SCROLL_S, RTL_RANGE, SEEK_CONFIRM_N, SEEK_MIN_CNR_DB, SEEK_QUICK_N,
+    RDS_RT_PAUSE_S, RDS_SCROLL_S, REC_GUARD_S, RTL_RANGE, SEEK_CONFIRM_N, SEEK_MIN_CNR_DB, SEEK_QUICK_N,
     SEEK_TIMEOUT_S, SETTINGS_FALLBACK, SETTINGS_NAME, SIG_FALL_PER_S, SIG_RANGE, SIG_STEPS, SQUELCH_DEFAULT,
-    SSB_FINES, SSB_STEPS,
+    SSB_FINES, SSB_STEPS, STATION_HOLD_S,
     TUNED_HYST_DB, TUNED_SETTLE_S, TUNER_MIN, UI_TICK_MS, XOVER_HZ, _ASSET_DIR,
     FIT_WIDTH, SCALE_MAX, SCALE_MIN, UI_SIZES)
 from .crt import Crt
@@ -91,7 +91,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             self.ui_size = 'fit'
         if scale is None:                               # --scale overrides Settings > Size
             self.s = self._scale_for(self.ui_size)
-        delco = self._load_delco_dsp()
+        head = self._load_head_unit_settings()
 
         self.band    = saved.get('band', 'FM')
         self.fm_freq = saved.get('fm_freq', 90.5e6)
@@ -139,12 +139,13 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._rec = None                                # a recording in progress (_rec_start)
         self._playback = None                           # a recording playing in place of the dongle
         self._rec_check_t = 0.0
+        self._rec_key_t = -1e9                          # Rec last pressed (a double click is one press)
         self._rec_lock = threading.RLock()              # the recorder and the backend thread
         self._live_tb = None                            # the receiver once started (recorders join it)
         self.ssb_step = saved.get('ssb_step', BP.MODE_STEP['USB'])   # SSB and CW: tuning keys (Hz)
         self.ssb_fine = saved.get('ssb_fine', BP.FINE_STEP['USB'])   # ...and Fine tune
 
-        pick = lambda key, default: saved.get(key, delco.get(key, default))
+        pick = lambda key, default: saved.get(key, head.get(key, default))
         self.presets    = (saved.get('presets') or self._presets_from(saved.get('channels'))   # by band
                            or self._seed_presets())
         self.fm_mono    = bool(saved.get('fm_mono', False))
@@ -211,6 +212,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._cal_label, self._cal_msg = None, None     # Settings > S-meter: status, last result
         self._shown = self._mshown = None
         self._rt_text, self._rt_pos, self._rt_t = '', 0, 0.0
+        self._sync_seen_t = 0.0                         # station data last in sync (_rds_fields)
         self._direct, self._direct_t, self._dm_msg = None, 0.0, None   # direct entry; a short message
         self._lag, self._lag_tb, self._lag_t = None, None, now     # (meters, front end) seconds behind
         self._rx_line = DelayLine()                                 # tuner indicators, as measured
@@ -251,9 +253,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                 continue
         return {}
 
-    def _load_delco_dsp(self):
-        """First-run defaults from the Delco's settings file (read only)."""
-        raw, out = self._read_json(DELCO_SETTINGS), {}
+    def _load_head_unit_settings(self):
+        """First-run defaults from retro-stereo-receiver's head-unit settings file (read only)."""
+        raw, out = self._read_json(HEAD_UNIT_SETTINGS), {}
         for key, name in (('stereo_blend', 'blend'), ('hi_cut', 'hicut'), ('dip_hicut', 'dip_hicut'),
                           ('noise_reduction', 'noise_red'), ('agc', 'agc')):
             if isinstance(raw.get(key), bool):
@@ -276,10 +278,10 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                 and re.fullmatch(r'[0-9A-Fa-f]{4}', k) and re.fullmatch(r'[A-Za-z]{3,4}', v)}
 
     def _seed_presets(self):
-        """First run: the Delco's FM presets on FM 1-4 and its AM presets on MW 1-4."""
-        delco = self._read_json(DELCO_SETTINGS)
-        fm = delco.get('presets_mhz') or [90.1, 90.5, 94.5, 96.1]
-        am = delco.get('am_presets_khz') or [680, 750, 1380, 1690]
+        """First run: the head unit's FM presets on FM 1-4 and its AM presets on MW 1-4."""
+        head = self._read_json(HEAD_UNIT_SETTINGS)
+        fm = head.get('presets_mhz') or [90.1, 90.5, 94.5, 96.1]
+        am = head.get('am_presets_khz') or [680, 750, 1380, 1690]
         out = {'FM': [None] * N_CHANNELS, 'MW': [None] * N_CHANNELS}
         for i, v in enumerate(fm[:4]):
             if isinstance(v, (int, float)) and FM_MIN / 1e6 <= v <= FM_MAX / 1e6:
@@ -591,7 +593,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         return False
 
     # ------------------------------------------------------------------
-    # Back end lifecycle (same pattern as the Delco)
+    # Back end lifecycle (the head unit's pattern)
     # ------------------------------------------------------------------
 
     def _run_backend_loop(self):
@@ -917,8 +919,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
           latched=lambda: self.freeze)
         K(mc, REC_KEY, legend='Rec', icon='rec', size=KEY_PX, on_press=self._rec_key,
           latched=lambda: self._rec is not None)
-        K(mc, PLAY_KEY, legend='Play', icon='play', size=KEY_PX, on_press=self._play_key,
-          latched=lambda: self._playback is not None)
+        K(mc, PLAY_KEY, legend='Play', icon='play', size=KEY_PX, on_release=self._play_key,
+          latched=lambda: self._playback is not None)     # (its file dialog opens as the key comes up)
         K(mc, STOP_KEY, legend='Stop', icon='stop', size=KEY_PX, on_press=self._stop_key)
 
         r = self.root
@@ -2353,15 +2355,18 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _rds_fields(self, tb, now):
         """Call letters, PS and a window of RadioText for the dot-matrix row.
         RadioText longer than its field scrolls one character per RDS_SCROLL_S
-        (the Delco's marquee pace), pausing on the start of the text."""
+        (the head unit's marquee pace), pausing on the start of the text."""
         n_rt = DOT_FIELDS[2][2]
         if tb is None or self._moving() or now - self._tuned_t < TUNED_SETTLE_S:
             return ('', '', '')
-        if self.band == 'AM' and not (tb.addons and getattr(tb, 'rds_pi', None) is not None):
+        if getattr(tb, 'rds_synced', False) or self._sync_seen_t < self._tuned_t:
+            self._sync_seen_t = now
+        data = getattr(tb, 'rds_pi', None) is not None and now - self._sync_seen_t <= STATION_HOLD_S
+        if self.band == 'AM' and not (tb.addons and data):  # (held through a dropout, then gone)
             if not getattr(tb, 'stereo_indicator', False):
                 return ('', '', '')
             return ('', '', 'KAHN ISB STEREO' if getattr(tb, 'stereo_system', '') == 'kahn' else 'C-QUAM STEREO')
-        if getattr(tb, 'rds_pi', None) is None:          # a stereo add-on's system is named,
+        if not data:                                    # a stereo add-on's system is named,
             st = tb.addon_stereo                          # as AM stereo is
             return ('', '', f'{st} STEREO' if st and getattr(tb, 'stereo_indicator', False) else '')
         call = (self._call_for(tb) or '')[:4]
@@ -2809,7 +2814,12 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     # ------------------------------------------------------------------
 
     def _rec_key(self):
-        """Rec: record what Settings > Recorder says (IQ, audio or both); pressed again, stop."""
+        """Rec: record what Settings > Recorder says (IQ, audio or both); pressed again, stop.
+        Pressed twice within REC_GUARD_S (a double click), it's one press: Stop always stops."""
+        now = time.monotonic()
+        if now - self._rec_key_t < REC_GUARD_S:
+            return
+        self._rec_key_t = now
         if self._rec is not None:
             self._rec_stop()
         else:

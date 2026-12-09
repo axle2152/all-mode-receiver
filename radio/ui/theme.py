@@ -205,7 +205,7 @@ NUMS      = (('int', 'INTEGRATED', 410, 22, ('LUFS',)),
 # Scope (CRT) lettering
 CRT_LAB_PX, CRT_SMALL_PX = 10.5, 9.5
 
-# Advanced window (Delco's dimensions)
+# Advanced window (the head unit's dimensions)
 SPEC_W, SPEC_H  = 512, 190
 SPEC_RANGE_DB   = 70
 SPEC_AVG        = 0.35

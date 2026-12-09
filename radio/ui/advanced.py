@@ -23,7 +23,7 @@ from .widgets import LampStrip, MeterPanel, SignalBars, Tooltip
 class AdvancedWindow:
     """The Advanced window: diagnostics, scopes, spectra, the modulation chart."""
 
-    # Advanced window (the Delco's, plus the equalizer and monitor views)
+    # Advanced window (the head unit's, plus the equalizer and monitor views)
     # ------------------------------------------------------------------
 
     def _build_advanced(self):
@@ -40,7 +40,7 @@ class AdvancedWindow:
 
         # Status line pinned at the bottom; everything else in a body that scrolls
         # when the screen is too short. On a wide screen the body is two columns
-        # (Delco diagnostics left, equalizer views and controls right).
+        # (the head unit's diagnostics left, equalizer views and controls right).
         self.status_var = tk.StringVar(value=self._status)
         tk.Label(win, textvariable=self.status_var, font=('Courier', 8), fg='#555555', bg='#111111',
                  anchor='w', padx=8).pack(fill=tk.X, side=tk.BOTTOM, ipady=3)
@@ -197,7 +197,7 @@ class AdvancedWindow:
                 self._report(job.__name__, e)
         self.root.after(ADV_TICK_MS, self._spec_loop)
 
-    # ---- before / after constellation scopes (from the Delco)
+    # ---- before / after constellation scopes (from the head unit)
     def _scopes_reset(self):
         n = CONST_SIZE
         self._scope_buf = {k: np.zeros((n, n), np.float32) for k in self._scope}
@@ -652,7 +652,7 @@ class AdvancedWindow:
         self._hist_pts.append((q, q, tb.squelch_open))
         self._hist_draw(True)
 
-    # ---- spectrum (MPX / RF), from the Delco with SCA markers added
+    # ---- spectrum (MPX / RF), from the head unit with SCA markers added
     def _spec_reset(self):
         cv, mode = self._spec, self._spec_mode.get()
         cv.delete('all')
