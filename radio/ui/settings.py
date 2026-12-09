@@ -14,7 +14,8 @@ from . import fonts
 from .. import recorder as REC
 from .backend import RECEIVERS, band_has
 from .constants import AM_WIDTHS, N_CHANNELS, OUTPUT_DB_CHOICES, SSB_FINES, SSB_STEPS, UI_SIZES
-from .theme import BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, DOT_FIELDS, FACE_FG
+from .theme import (BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, DOT_FIELDS, FACE_FG,
+                    FINISH_NAMES)
 from .tips import TIPS
 from .widgets import SilverButton
 
@@ -244,6 +245,13 @@ class SettingsWindow:
         be.pack(side=tk.LEFT)
         be.bind('<Return>', lambda e: self._badge_changed())
         be.bind('<FocusOut>', lambda e: self._badge_changed())
+        r = row(t, 'FINISH')
+        self._finish_var = tk.StringVar(value=self.finish)
+        for val, txt in FINISH_NAMES:
+            w = tk.Radiobutton(r, text=txt, value=val, variable=self._finish_var, width=12,
+                               command=self._finish_changed, **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['finish'])
         r = row(t, 'SIZE')
         self._size_var = tk.StringVar(value=str(self.ui_size))
         for size in UI_SIZES:
@@ -735,6 +743,14 @@ class SettingsWindow:
         if self.tb is not None and self.tb.has('fm_bandwidth'):
             self.tb.set_if_mode(self.if_mode)
         self._save_settings()
+
+    def _finish_changed(self):
+        """Settings > Panel > Finish: the panels redrawn in it."""
+        f = self._finish_var.get()
+        if f != self.finish:
+            self.finish = f
+            self._render_plates()
+            self._save_settings()
 
     def _badge_changed(self):
         t = self._badge_var.get().strip()[:24]

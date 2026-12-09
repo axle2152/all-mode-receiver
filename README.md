@@ -187,8 +187,9 @@ so switching between them is instant.
   then it says UNCAL.
 - Phone-style signal bars, STEREO / TUNED / RDS indicators, and a dot-matrix line for the
   station name and RadioText.
-- The look is yours to change: the colour of every lit element, the glow of the glass, the
-  nameplate, even hand-drawn digits for the frequency display.
+- The look is yours to change: the panels' finish (brushed silver, dark gunmetal, champagne,
+  or walnut woodgrain like an early-80s video recorder), the colour of every lit element, the
+  glow of the glass, the nameplate, even hand-drawn digits for the frequency display.
 - It remembers your station, presets and settings.
 
 ### Recording and playing back

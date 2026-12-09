@@ -19,7 +19,7 @@ Tuner (top unit)
     Monitor         latching: shows or hides the monitor unit
     Advanced        the Advanced window (diagnostics); down while it's open
     Settings        reception (FM helpers, AM stereo, blankers, filters, squelch,
-                    gain, S-meter), panel (nameplate, size, monitor), the recorder,
+                    gain, S-meter), panel (nameplate, finish, size, monitor), the recorder,
                     preset names and display colours; down while it's open
     Tuning down/up  tap: one channel (100 Hz on SSB and CW). Hold: search to the next
                     station. Either key stops a search that is running.

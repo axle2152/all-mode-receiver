@@ -24,6 +24,20 @@ KEY_HI     = (104, 106, 112)
 KEY_TEXT   = (232, 232, 226)
 REC_RED    = (214, 58, 46)                # the record key's dot
 
+# Panel finishes (Settings > Panel > Finish): the plate (None: woodgrain, art.wood_plate), the
+# printing on it and its softer notes, and each key well's lip and floor. Silver is the above.
+FINISHES = {
+    'silver':    dict(plate=PLATE_RGB, print=PRINT, soft=PRINT_SOFT, lip=LIP, well=WELL),
+    'gunmetal':  dict(plate=(62, 63, 66), print=(218, 218, 212), soft=(156, 157, 158),
+                      lip=(104, 105, 108), well=(12, 12, 13)),
+    'champagne': dict(plate=(206, 193, 162), print=(48, 42, 33), soft=(110, 98, 80),
+                      lip=(240, 232, 210), well=(22, 20, 17)),
+    'wood':      dict(plate=None, print=(238, 226, 198), soft=(196, 172, 136),
+                      lip=(146, 100, 62), well=(20, 13, 8)),
+}
+FINISH_NAMES = (('silver', 'SILVER'), ('gunmetal', 'GUNMETAL'), ('champagne', 'CHAMPAGNE'),
+                ('wood', 'WOODGRAIN'))
+
 PHOSPHOR     = np.array((95, 243, 208), np.float32)    # VFD blue-green
 PHOSPHOR_HOT = np.array((255, 118, 84), np.float32)    # red-filtered segments
 GHOST        = np.array((16, 30, 28), np.float32)

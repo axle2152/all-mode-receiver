@@ -149,6 +149,9 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 
 ## Careful with
 
+- The panels come in finishes (Settings > Panel > Finish: `theme.FINISHES`, the plates from
+  `art.panel_plate`): draw printing, lips and wells in the finish's colours (`self._ink` in
+  `app.py`), never in fixed ones, so they read on dark metal and woodgrain as on silver.
 - The displays are drawn on whole pixels at 100% (the owner's wish: nothing soft at 1:1). The dot
   matrix's dots are 2 px, 3 px apart (`vfd.dot_grid`; other sizes snap down to whole pixels), a
   character 18 px: the tuner holds 31 a row, Bands & Modes 50 (five over each soft key, labels of

@@ -265,6 +265,10 @@ TIPS = dict(
            "Until then, audio is recorded as WAV.",
     recdir="Where recordings go: named for when, where and the mode (2026-12-08_190312_146.94MHz_NFM). "
            "An IQ recording's .json beside it says where it was tuned, for Play. OPEN shows the folder.",
+    finish="The panels' finish: brushed silver; dark gunmetal; champagne, the warm brushed gold of a "
+           "lot of 70s and 80s hi-fi; or walnut woodgrain, the simulated wood of early-80s video "
+           "recorders. The printing changes with it to stay readable; the keys and displays stay "
+           "as they are.",
     prename="A name for this preset, shown on the tuner's text row while you're on it (station data "
             "from the station itself comes first). A repeater's call sign, a club's name.",
 )

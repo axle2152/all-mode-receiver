@@ -100,6 +100,11 @@ the blanker row), and clicking Noise reduction switched static cut on.
 
 ## Smaller items, any time
 
+- [x] Panel finishes (December 2026, the owner's idea): Settings > Panel > Finish. Brushed silver
+  as before (the default, pixel for pixel), dark gunmetal, champagne (the warm brushed gold of a
+  lot of 70s and 80s hi-fi), and walnut woodgrain like an early-80s video recorder's simulated
+  wood, drawn by the program (rings wandering along the panel, arches, pores). The printing,
+  key wells and their lips take colours that read on each.
 - [x] AM on an empty frequency (December 2026): the volume ran away until it clipped. Two causes.
   The envelope over a "carrier" that is only the noise's average plays the noise as loud as 50%
   modulation; and AUTO took the noise's swings for fading and put it through the synchronous

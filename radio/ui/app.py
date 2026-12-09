@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageTk
 
 from .advanced import AdvancedWindow
-from .art import _rrect, brushed_plate, num_chars
+from .art import _rrect, num_chars, panel_plate
 from .backend import AMReceiver, FMStereoReceiver, HFReceiver, NFMReceiver, _AM_ERR
 from .cli import build_parser
 from .constants import (
@@ -44,12 +44,12 @@ from .theme import (
     ADV_KEY, BANDS_KEY, DIRECT_KEY, FINE_DN, FINE_UP, TUNER_BAND_KEYS, BANDS_H, BASE_H, BASE_W,
     COLOR_DEFAULTS, COLOR_PANEL, CRT_BOX, CRT_WIN, FILTER_DN, FILTER_UP, GROUP_KEYS, MENU_BOX, MENU_COLS,
     MENU_WIN, N_SOFT, REV_KEY, SOFT_X0, SOFT_X1, SOFT_Y, SQL_DN, SQL_UP, TONE_KEY,
-    DOT_FIELDS, ECHO_KEY, FREEZE_KEY, HOLD_KEY, IF_KEY, KEY_PX, LABEL_PX, LABEL_Y, LINE2_N, LIP,
+    DOT_FIELDS, ECHO_KEY, FINISHES, FREEZE_KEY, HOLD_KEY, IF_KEY, KEY_PX, LABEL_PX, LABEL_Y, LINE2_N,
     LOWER_LABEL_Y, MEM_KEY, METER_KEY, MONITOR_KEY, MONO_KEY, MPX_KEY, PAD_GAP, PAD_PX, PAD_ROWS,
-    PAD_W, PAD_X, PLAY_KEY, POWER_KEY, PPM_KEY, PRINT, PRINT_SOFT, RACK_GAP, REC_KEY, RESET_KEY,
+    PAD_W, PAD_X, PLAY_KEY, POWER_KEY, PPM_KEY, RACK_GAP, REC_KEY, RESET_KEY,
     ROW3_LABEL_Y, STOP_KEY,
     SCALE_Y, SET_KEY, SIG_BOT, SIG_H1, SIG_PITCH, SIG_X, SMALL_PX, SPEC_AVG, SS, TUNE_DOWN,
-    TUNE_UP, VFD_BOX, VU_KEY, WELL, WIN)
+    TUNE_UP, VFD_BOX, VU_KEY, WIN)
 from .vfd import MenuVfd, MonitorVfd, TunerVfd
 from .widgets import Key
 
@@ -87,6 +87,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self.override = False
         saved = self._load_settings()                   # sets self.override first
         self.ui_size = saved.get('ui_size', 'fit')
+        self.finish = saved.get('finish', 'silver')            # Settings > Panel > Finish
         if self.ui_size not in UI_SIZES:
             self.ui_size = 'fit'
         if scale is None:                               # --scale overrides Settings > Size
@@ -415,6 +416,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         v = raw.get('ui_size')
         if v == 'fit' or (num(v) and v in UI_SIZES):
             out['ui_size'] = v
+        if raw.get('finish') in FINISHES:
+            out['finish'] = raw['finish']
         if raw.get('bandkey') in BP.BY_KEY:
             out['bandkey'] = raw['bandkey']
         if raw.get('last_sw') in BP.BY_KEY and BP.band(raw['last_sw']).group == 'shortwave':
@@ -545,6 +548,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             'monitor': bool(self.monitor_on),
             'bands': bool(self.bands_on),
             'ui_size': self.ui_size,
+            'finish': self.finish,
             'bandkey': self.bandkey,
             'region': self.region,
             'mode': self.mode,
@@ -951,12 +955,13 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 
     def _render_plates(self):
         s = self.s
+        self._ink = FINISHES[self.finish]               # the printing, lips and wells for the finish
         W, H = round(BASE_W * s), round(BASE_H * s)
         for kind, item, canvas, bh, seed in (('tuner', self._plate_item, self.canvas, BASE_H, 11),
                                              ('bands', self._bplate_item, self.bcanvas, BANDS_H, 31),
                                              ('monitor', self._mplate_item, self.mcanvas, BASE_H, 23)):
             H = round(bh * s)
-            plate = brushed_plate(W, H, seed=seed).convert('RGBA')
+            plate = panel_plate(self.finish, W, H, s, seed=seed).convert('RGBA')
             art = Image.new('RGBA', (round(BASE_W * s * SS), round(bh * s * SS)), (0, 0, 0, 0))
             d = ImageDraw.Draw(art)
             {'tuner': self._draw_tuner_panel, 'bands': self._draw_menu_panel,
@@ -971,7 +976,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         k = self.s * SS
         x0, y0, x1, y1 = box
         P = lambda *v: [x * k for x in v]
-        _rrect(d, P(x0 - 1, y0 + 1, x1 + 1, y1 + 2), 7 * k, LIP + (255,))
+        _rrect(d, P(x0 - 1, y0 + 1, x1 + 1, y1 + 2), 7 * k, self._ink['lip'] + (255,))
         _rrect(d, P(x0 - 1, y0 - 1, x1 + 1, y1 + 1), 7 * k, (58, 59, 62, 255))
         _rrect(d, P(x0, y0, x1, y1), 6 * k, (6, 8, 8, 255))
 
@@ -979,8 +984,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         k = self.s * SS
         P = lambda *v: [x * k for x in v]
         for bx0, by0, bx1, by1 in boxes:
-            _rrect(d, P(bx0 - 2.5, by0 - 1.5, bx1 + 2.5, by1 + 3.5), 3.5 * k, LIP + (255,))
-            _rrect(d, P(bx0 - 2.5, by0 - 2.5, bx1 + 2.5, by1 + 2.5), 3.5 * k, WELL + (255,))
+            _rrect(d, P(bx0 - 2.5, by0 - 1.5, bx1 + 2.5, by1 + 3.5), 3.5 * k, self._ink['lip'] + (255,))
+            _rrect(d, P(bx0 - 2.5, by0 - 2.5, bx1 + 2.5, by1 + 2.5), 3.5 * k, self._ink['well'] + (255,))
 
     def _nameplate(self, d, text):
         k = self.s * SS
@@ -989,7 +994,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         while px > 12 and text_width(text, f, 1.4 * k) > 160 * k:
             px -= 1
             f = font('badge', px * k)
-        draw_text(d, 30 * k, 50 * k, text, f, PRINT, tracking=1.4 * k)
+        draw_text(d, 30 * k, 50 * k, text, f, self._ink['print'], tracking=1.4 * k)
 
     def _draw_tuner_panel(self, d):
         k = self.s * SS
@@ -1011,12 +1016,12 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                            (TUNE_DOWN[0], LABEL_Y, 'Tuning'), (FINE_DN[0], LOWER_LABEL_Y, 'Fine tune'),
                            (TUNER_BAND_KEYS[0][0], ROW3_LABEL_Y, 'Band'),
                            (DIRECT_KEY[0], LOWER_LABEL_Y, 'Frequency')):
-            draw_text(d, x * k, y * k, text, lab, PRINT)
-        draw_text(d, pad_r * k, LABEL_Y * k, 'To store: Memory, then channel', small, PRINT_SOFT, align='r')
+            draw_text(d, x * k, y * k, text, lab, self._ink['print'])
+        draw_text(d, pad_r * k, LABEL_Y * k, 'To store: Memory, then channel', small, self._ink['soft'], align='r')
         draw_text(d, TUNE_UP[2] * k, LABEL_Y * k, 'Tap for manual, hold for auto', small,
-                  PRINT_SOFT, align='r')
+                  self._ink['soft'], align='r')
         draw_text(d, TUNE_UP[2] * k, ROW3_LABEL_Y * k, 'SW again: the next band', small,
-                  PRINT_SOFT, align='r')
+                  self._ink['soft'], align='r')
 
     @staticmethod
     def _soft_boxes():
@@ -1034,9 +1039,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                          + [FILTER_DN, FILTER_UP, SQL_DN, SQL_UP, REV_KEY, TONE_KEY])
         for x, y, text in ((REV_KEY[0], LOWER_LABEL_Y, 'Repeater'), (GROUP_KEYS[0][0], LABEL_Y, 'Bands'),
                            (FILTER_DN[0], FILTER_DN[1] - 8, 'Filter'), (SQL_DN[0], SQL_DN[1] - 8, 'Squelch')):
-            draw_text(d, x * k, y * k, text, lab, PRINT)
+            draw_text(d, x * k, y * k, text, lab, self._ink['print'])
         draw_text(d, SOFT_X1 * k, (SOFT_Y[1] + 20) * k, 'The keys under the display do what it shows above them',
-                  small, PRINT_SOFT, align='r')
+                  small, self._ink['soft'], align='r')
 
     def _draw_monitor_panel(self, d):
         k = self.s * SS
@@ -1046,12 +1051,12 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._draw_bezel(d, CRT_WIN)
         self._draw_wells(d, [RESET_KEY, PPM_KEY, VU_KEY, HOLD_KEY, IF_KEY, MPX_KEY, ECHO_KEY, FREEZE_KEY,
                              REC_KEY, PLAY_KEY, STOP_KEY])
-        draw_text(d, RESET_KEY[0] * k, LOWER_LABEL_Y * k, 'Loudness', lab, PRINT)
-        draw_text(d, REC_KEY[0] * k, ROW3_LABEL_Y * k, 'Recorder', lab, PRINT)
-        draw_text(d, PPM_KEY[0] * k, LABEL_Y * k, 'Meter', lab, PRINT)
-        draw_text(d, HOLD_KEY[0] * k, LABEL_Y * k, 'Peak', lab, PRINT)
-        draw_text(d, IF_KEY[0] * k, LOWER_LABEL_Y * k, 'Screen', lab, PRINT)
-        draw_text(d, FREEZE_KEY[2] * k, ROW3_LABEL_Y * k, 'Freeze holds the trace', small, PRINT_SOFT,
+        draw_text(d, RESET_KEY[0] * k, LOWER_LABEL_Y * k, 'Loudness', lab, self._ink['print'])
+        draw_text(d, REC_KEY[0] * k, ROW3_LABEL_Y * k, 'Recorder', lab, self._ink['print'])
+        draw_text(d, PPM_KEY[0] * k, LABEL_Y * k, 'Meter', lab, self._ink['print'])
+        draw_text(d, HOLD_KEY[0] * k, LABEL_Y * k, 'Peak', lab, self._ink['print'])
+        draw_text(d, IF_KEY[0] * k, LOWER_LABEL_Y * k, 'Screen', lab, self._ink['print'])
+        draw_text(d, FREEZE_KEY[2] * k, ROW3_LABEL_Y * k, 'Freeze holds the trace', small, self._ink['soft'],
                   align='r')
 
     def _wheel(self, e):

@@ -103,6 +103,26 @@ def child(appdir, band, fonts, secs):
                 if not (isinstance(after[mine], bool) and after[mine] == (not before[mine])
                         and after[1 - mine] == before[1 - mine]):
                     problems.append(f'Settings: clicking {name} went {before} -> {after}')
+        # Settings > Panel > Finish: all three panels redrawn in it, the printing to match, saved
+        import json
+        from radio.ui.theme import FINISHES
+        drawn, plate = [], A.panel_plate
+        A.panel_plate = lambda finish, *a, **kw: drawn.append(finish) or plate(finish, *a, **kw)
+        try:
+            for text, key in (('WOODGRAIN', 'wood'), ('GUNMETAL', 'gunmetal'), ('SILVER', 'silver')):
+                b = find(root, text)
+                if b is None:
+                    problems.append(f'Settings: no {text} finish')
+                    continue
+                drawn.clear()
+                b.invoke()
+                saved = json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
+                if (app.finish, drawn, app._ink is FINISHES[key], saved.get('finish')) != \
+                        (key, [key] * 3, True, key):
+                    problems.append(f'Settings: {text} gave finish {app.finish!r}, drew {drawn}, '
+                                    f'saved {saved.get("finish")!r}')
+        finally:
+            A.panel_plate = plate
         app._toggle_settings()
         real_print('INFO Settings clicks:', 'ok' if not problems else '; '.join(problems))
 
