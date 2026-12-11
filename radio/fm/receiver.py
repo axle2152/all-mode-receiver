@@ -85,7 +85,7 @@ def smoothstep(x, lo, hi):
 
 class FMStereoReceiver(Receiver):
     BAND = 'FM'
-    FEATURES = frozenset({'mono', 'fm_helpers', 'echo', 'fm_bandwidth', 'rds'})
+    FEATURES = frozenset({'mono', 'fm_helpers', 'echo', 'fm_bandwidth', 'rds', 'fm_deemphasis'})
 
     # ------------------------------------------------------------------
     # Tuning constants. Circle CNR is in dB; see module docstring.
@@ -485,12 +485,10 @@ class FMStereoReceiver(Receiver):
         self.scale_l  = blocks.multiply_const_ff(0.5)
         self.scale_r  = blocks.multiply_const_ff(0.5)
 
-        tau = 75e-6
-        w_c, k = 1.0 / tau, 2.0 * self.mpx_rate
-        b0 = w_c / (k + w_c)
-        a1 = (w_c - k) / (w_c + k)
-        self.deemph_l = filter.iir_filter_ffd([b0, b0], [1.0, a1], False)
-        self.deemph_r = filter.iir_filter_ffd([b0, b0], [1.0, a1], False)
+        self.deemph_us = 75                     # the Americas'; set_deemphasis(50) elsewhere
+        ff, fb = self._deemph_taps(self.deemph_us)
+        self.deemph_l = filter.iir_filter_ffd(ff, fb, False)
+        self.deemph_r = filter.iir_filter_ffd(ff, fb, False)
 
         # High-cut: crossfade between a delay-matched dry path and a 6 kHz low-pass.
         # Matching the delay removes the comb notch the old crossfade produced.
@@ -953,6 +951,9 @@ class FMStereoReceiver(Receiver):
     def sig_quality_db(self):
         return self.channel_dbfs
 
+    def source_freq(self):
+        return self.rf_freq(self.freq) + self.LO_NUDGE
+
     def rf_freq(self, freq):
         """RF frequency actually received for a channel (87.7 -> 87.75 MHz)."""
         khz = int(round(freq / 1e3))
@@ -1053,6 +1054,24 @@ class FMStereoReceiver(Receiver):
             if self._muted:
                 self.vol_gain_l.set_k(0.0)
                 self.vol_gain_r.set_k(0.0)
+
+    def _deemph_taps(self, us):
+        """A first-order de-emphasis (time constant `us` microseconds) at mpx_rate, by the bilinear
+        transform: (feed-forward, feedback) taps."""
+        w_c, k = 1.0 / (us * 1e-6), 2.0 * self.mpx_rate
+        b0 = w_c / (k + w_c)
+        a1 = (w_c - k) / (w_c + k)
+        return [b0, b0], [1.0, a1]
+
+    def set_deemphasis(self, us):
+        """Broadcast FM's de-emphasis: 75 us in the Americas (and for NTSC TV sound), 50 us almost
+        everywhere else (and for PAL TV sound)."""
+        if us == self.deemph_us:
+            return
+        self.deemph_us = us
+        ff, fb = self._deemph_taps(us)
+        self.deemph_l.set_taps(ff, fb)
+        self.deemph_r.set_taps(ff, fb)
 
     def set_enhancements(self, blend=None, hicut=None):
         """Turn stereo blend / high-cut on or off (off = always full stereo /
@@ -1328,15 +1347,16 @@ class FMStereoReceiver(Receiver):
         tap (de-emphasis) or the channel filter and the audio sink, plus the fixed
         delays after the tap (noise reducer, treble path). The sound card's own
         buffer, or Bluetooth, isn't included. None if the counters aren't there."""
-        if not self._counting():
-            return None
-        try:
-            played = self.audio_sink.nitems_read(0)
-            to_audio = self.audio_rate / self.mpx_rate
-            tap = self.deemph_l.nitems_written(0) * to_audio
-            front = self.rf_filter.nitems_written(0) * to_audio
-        except Exception:
-            return None
+        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
+            if not self._counting():
+                return None
+            try:
+                played = self.audio_sink.nitems_read(0)
+                to_audio = self.audio_rate / self.mpx_rate
+                tap = self.deemph_l.nitems_written(0) * to_audio
+                front = self.rf_filter.nitems_written(0) * to_audio
+            except Exception:
+                return None
         fixed = self.NR_FFT + getattr(self, '_tr_delay', 0) * to_audio
         r = float(self.audio_rate)
         return max(0.0, tap - played + fixed) / r, max(0.0, front - played + fixed) / r

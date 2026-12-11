@@ -1,6 +1,9 @@
 """
 radio/am.py - AM broadcast band (530-1710 kHz) with C-QUAM AM stereo
 ====================================================================
+Stations 10 kHz apart (the Americas) or 9 kHz (elsewhere, and long wave everywhere):
+set_channel_spacing moves everything that depends on it (the neighbours searched for, the
+whistle notch, the widths, the width reading, PEAK MOD's path). Below, the 10 kHz figures.
 The AM half of the head unit. It presents the same interface as
 FMStereoReceiver, so the GUI can drive either one.
 
@@ -65,7 +68,7 @@ W = filter.window.WIN_HAMMING
 class AMReceiver(Receiver):
     BAND = 'AM'
     FEATURES = frozenset({'mono', 'am_width', 'am_stereo', 'nrsc', 'blankers', 'am_sync', 'am_restore',
-                          'am_nr', 'am_hum'})
+                          'am_nr', 'am_hum', 'am_spacing'})
 
     # ---- source ----
     AM_SOURCE        = 'direct_q'   # 'direct_q' | 'native' | 'upconverter'
@@ -81,6 +84,12 @@ class AMReceiver(Receiver):
     AM_WIDTHS        = (2500.0, 5000.0, 8000.0, 10200.0)   # the widths the tuner offers
     AM_NARROW_HZ     = 4000.0       # set_if_mode('narrow'), from older settings
     AM_XWIDE_HZ      = 12000.0      # the Wide key: generous; no US station should send more
+    # Stations 9 kHz apart (set_channel_spacing): everything tied to the spacing moves with it. The
+    # widest regular width is the spacing itself (past it, the neighbour's carrier and sidebands);
+    # the Wide key, the notch, the width reading's noise reference and the neighbour table keep
+    # their distances to the neighbour; the narrowest broadcast width, half the spacing (4.5 kHz:
+    # Region 1's classic audio width). Restore highs is for full-width 10.2 kHz stations only
+    SPACING_HZ       = 10000.0
     # neighbours: a station 10 kHz away shows as its carrier, a steady line within ADJ_SEARCH_HZ of
     # +/-10 kHz standing ADJ_LINE_DB over the spectrum ADJ_AROUND_HZ around it. Program energy there
     # (cymbals, brass, bells on a 10.2 kHz station) is broad and comes and goes, so it doesn't count:
@@ -556,22 +565,14 @@ class AMReceiver(Receiver):
         self._hann = np.hanning(self.CH_N)
         self._hann_wp = float(np.sum(self._hann ** 2))
         self._edge_pos = np.arange(self.CH_N // 2 + 1, self.CH_N)   # +f bins; -f is CH_N minus each
-        fpos = fr[self._edge_pos]
-        self._edge_rings = [(lo + self.EDGE_STEP_HZ, np.where((fpos >= lo) & (fpos < lo + self.EDGE_STEP_HZ))[0])
-                            for lo in np.arange(500.0, self.AM_WIDE_HZ + 500.0, self.EDGE_STEP_HZ)]
-        self._edge_beyond = np.where((fpos >= self.EDGE_BEYOND_HZ[0]) & (fpos < self.EDGE_BEYOND_HZ[1]))[0]
         # noise reduction (NR_*): the channel filter's power response at its bins, and its mean where
         # the floor beside the station is read (EDGE_BEYOND_HZ, 1 dB down there)
         self.nr_on, self._nr_local, self._nr_bw, self._nr_hif = True, 1.0, None, None
         self.hum_on, self.hum_notches, self.hum_mains = True, [None] * self.HUM_MAX, None   # HUM_*
         self.nr.core.depth_db = self.NR_DEPTH_DB
         self._nr_h2 = self._dec2_h2(self.nr.core.f)
-        self._nr_beyond = self._edge_pos[self._edge_beyond]
-        self._nr_h2_beyond = float(np.mean(self._dec2_h2(self._fr[self._nr_beyond])))
+        self._set_spacing(self.SPACING_HZ)              # the neighbours' distance, and all that follows
         self._edge_reset()
-        self._adj_search = {s: np.where(np.abs(fr - s * 1e4) < self.ADJ_SEARCH_HZ)[0] for s in (-1, 1)}
-        self._adj_around = {s: np.where((np.abs(fr - s * 1e4) >= self.ADJ_AROUND_HZ[0])
-                                        & (np.abs(fr - s * 1e4) < self.ADJ_AROUND_HZ[1]))[0] for s in (-1, 1)}
         self._wbw = np.hanning(self.WB_N)
         self._wbw_wp = float(np.sum(self._wbw ** 2))
         self._pct_mean = -math.log(1.0 - self.NOISE_PCT / 100.0)   # noise: percentile / mean
@@ -608,6 +609,9 @@ class AMReceiver(Receiver):
     def _lo(self, f):
         lo = f + self.LO_OFFSET
         return lo + self.UPCONVERTER_HZ if self.am_source == 'upconverter' else lo
+
+    def source_freq(self):
+        return self._lo(self.freq)
 
     def _lp_taps(self, hz):
         """Windowed-sinc low-pass, fixed length (fixed delay) so it can slide."""
@@ -647,7 +651,7 @@ class AMReceiver(Receiver):
     def _apply_bw(self, hz):
         self.bw = hz
         self.if_khz = hz / 1e3
-        self.current_treble = min(1.0, hz / self.AM_WIDE_HZ)
+        self.current_treble = min(1.0, hz / self.wide_hz)
         taps = self._lp_taps(hz)
         self.if_filter.set_taps(taps)
         self.alp_l.set_taps(taps)
@@ -671,7 +675,7 @@ class AMReceiver(Receiver):
         """Notch each neighbour's whistle, at its measured pitch, while the filter is open far
         enough to pass it; nothing when there's no neighbour."""
         want = []
-        if self.bw >= self.NOTCH_FROM_HZ:
+        if self.bw >= self.notch_from_hz:
             for f in sorted(abs(hz) for hz, _ in self.adj_sides.values()):
                 if want and f - want[-1] < 5.0:          # two whistles at one pitch: one notch
                     want[-1] = (want[-1] + f) / 2
@@ -687,7 +691,7 @@ class AMReceiver(Receiver):
             getattr(self, f"notch_{ch}").set_taps(b, a)
 
     def _neighbours(self, now, P, own):
-        """The stations 10 kHz either side, by their carriers (see ADJ_LINE_DB): adj_sides,
+        """The stations either side (10 kHz or 9 kHz away), by their carriers (see ADJ_LINE_DB): adj_sides,
         {-1 or +1: (whistle Hz, dB re our carrier)}, and adj_db, the stronger (-60 with none)."""
         fr, found = self._fr, {}
         for s in (-1, 1):
@@ -718,8 +722,48 @@ class AMReceiver(Receiver):
         if self.if_mode == 'fixed':
             return self.auto_ceiling
         if self.if_mode in ('wide', 'narrow'):
-            return {'wide': self.AM_WIDE_HZ, 'narrow': self.AM_NARROW_HZ}[self.if_mode]
+            return {'wide': self.wide_hz, 'narrow': self.AM_NARROW_HZ}[self.if_mode]
         return min(self._bw_cur, self.auto_ceiling)
+
+    def _set_spacing(self, hz):
+        """The figures that follow the channel spacing (SPACING_HZ): at 10 kHz the class's own."""
+        d = hz - self.SPACING_HZ                       # 0, or -1000 for 9 kHz
+        self.spacing = float(hz)
+        self.wide_hz = self.AM_WIDE_HZ if d == 0 else float(hz)
+        self.xwide_hz = self.AM_XWIDE_HZ + d
+        self.notch_from_hz = self.NOTCH_FROM_HZ + d
+        self.snap_from_hz = self.SNAP_FROM_HZ if d == 0 else hz / 2
+        self.edge_beyond_hz = (self.EDGE_BEYOND_HZ[0] + d, self.EDGE_BEYOND_HZ[1] + d)
+        self.adj_table = [(lvl, lim + d) for lvl, lim in self.ADJ_TABLE] if d else list(self.ADJ_TABLE)
+        self.bw_table = [(c, min(w, self.wide_hz) if w == self.AM_WIDE_HZ else w) for c, w in self.BW_TABLE]
+        self.IF_WIDE_KHZ = self.wide_hz / 1e3
+        fr, fpos = self._fr, self._fr[self._edge_pos]
+        self._edge_rings = [(lo + self.EDGE_STEP_HZ, np.where((fpos >= lo) & (fpos < lo + self.EDGE_STEP_HZ))[0])
+                            for lo in np.arange(500.0, self.wide_hz + 500.0, self.EDGE_STEP_HZ)]
+        self._edge_beyond = np.where((fpos >= self.edge_beyond_hz[0]) & (fpos < self.edge_beyond_hz[1]))[0]
+        self._nr_beyond = self._edge_pos[self._edge_beyond]
+        self._nr_h2_beyond = float(np.mean(self._dec2_h2(self._fr[self._nr_beyond])))
+        self._adj_search = {s: np.where(np.abs(fr - s * hz) < self.ADJ_SEARCH_HZ)[0] for s in (-1, 1)}
+        self._adj_around = {s: np.where((np.abs(fr - s * hz) >= self.ADJ_AROUND_HZ[0])
+                                        & (np.abs(fr - s * hz) < self.ADJ_AROUND_HZ[1]))[0] for s in (-1, 1)}
+
+    def set_channel_spacing(self, hz):
+        """Stations 10 kHz apart (the Americas' medium wave) or 9 kHz (elsewhere, and long wave): the
+        neighbours searched for, the notch, the widths (the widest regular one is the spacing: 9 kHz;
+        10.2 at 10 kHz, NRSC-1), the Wide key, the width reading and PEAK MOD's path. The station's
+        width and its neighbours are measured afresh."""
+        hz = 9000.0 if hz == 9000 else self.SPACING_HZ
+        with self._lock:
+            if hz == self.spacing:
+                return
+            self._set_spacing(hz)
+            self._edge_reset()
+            self._adj_hist, self.adj_sides, self.adj_db = {-1: [], 1: []}, {}, -60.0
+            if self.mod_meter is not None:
+                self.mod_if.set_taps(self._lp_taps(self.wide_hz))
+            self.auto_ceiling = min(self.auto_ceiling, self.wide_hz)
+            self._bw_cur = min(self._bw_cur, self.wide_hz)
+            self._apply_bw(self.xwide_hz if self.wide else self._normal_bw())
 
     # --------------------------------------------------------------- controls
     def set_freq(self, freq):
@@ -768,20 +812,20 @@ class AMReceiver(Receiver):
             self._apply_gain()
 
     def set_wide(self, on):
-        """Wide key: the filter fixed at 12 kHz, past anything a US station should send,
-        a neighbour's whistle notched when there is one. Off: back to the chosen width
+        """Wide key: the filter fixed at 12 kHz (11 at 9 kHz spacing), past anything a station
+        should send, a neighbour's whistle notched when there is one. Off: back to the chosen width
         (auto narrows from there on noise and neighbours; fixed stays there)."""
         with self._lock:
             self.wide = bool(on)
-            hz = self.AM_XWIDE_HZ if self.wide else self._normal_bw()
+            hz = self.xwide_hz if self.wide else self._normal_bw()
             self._bw_cur = hz
             self._apply_bw(hz)
 
     def set_auto_ceiling(self, hz):
-        """The chosen width (2.5, 5, 8 or 10.2 kHz): the widest auto will open, or where
-        fixed stays."""
+        """The chosen width (2.5, 5, 8 or 10.2 kHz; 2.5, 4.5, 7 or 9 at 9 kHz spacing): the widest
+        auto will open, or where fixed stays."""
         with self._lock:
-            self.auto_ceiling = float(min(max(hz, self.AM_MIN_HZ), self.AM_WIDE_HZ))
+            self.auto_ceiling = float(min(max(hz, self.AM_MIN_HZ), self.wide_hz))
             if self.wide:
                 return
             if self.if_mode == 'fixed' or (self.if_mode == 'auto' and self._bw_cur > self.auto_ceiling):
@@ -905,14 +949,15 @@ class AMReceiver(Receiver):
         """How far the sound card trails what this receiver measures, in seconds:
         (meters, front end), from the samples queued between the audio low-pass
         (the meter tap) or the channel translator and the audio sink."""
-        if not self._counting():
-            return None
-        try:
-            played = self.audio_sink.nitems_read(0)
-            tap = self.notch_l.nitems_written(0) * self.audio_rate / self.ch_rate
-            front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-        except Exception:
-            return None
+        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
+            if not self._counting():
+                return None
+            try:
+                played = self.audio_sink.nitems_read(0)
+                tap = self.notch_l.nitems_written(0) * self.audio_rate / self.ch_rate
+                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
+            except Exception:
+                return None
         r = float(self.audio_rate)
         return max(0.0, tap - played) / r, max(0.0, front - played) / r
 
@@ -945,7 +990,7 @@ class AMReceiver(Receiver):
         rest = (f"   restore highs {self.restore_band[0] / 1e3:.1f}-{self.restore_band[1] / 1e3:.1f} kHz"
                 f" {100 * self._restore_k:.0f}%" if self.restore_on and self.restore_band and self._restore_k > 0
                 else '   restore highs waiting' if self.restore_on else '')
-        adj = ', '.join(f"{'+' if sd > 0 else '-'}10 kHz {db:+.0f} dB (whistle {abs(hz):.0f} Hz)"
+        adj = ', '.join(f"{'+' if sd > 0 else '-'}{self.spacing / 1e3:g} kHz {db:+.0f} dB (whistle {abs(hz):.0f} Hz)"
                         for sd, (hz, db) in sorted(self.adj_sides.items())) or 'none'
         mode = 'Wide key' if self.wide else self.if_mode
         occ = (f'{self.occupied_khz:4.1f} kHz' + ('' if self.station_set else ' (settling)')
@@ -986,7 +1031,7 @@ class AMReceiver(Receiver):
     def _station_edge(self, P, n_bin):
         """Where the station's sidebands meet the noise (Hz from the carrier, 0 if nowhere): the
         two sides folded, the weaker at each frequency, so a neighbour's splatter on one side
-        doesn't widen it; the median of each 125 Hz step, so a neighbour's carrier (the 10 kHz
+        doesn't widen it; the median of each 125 Hz step, so a neighbour's carrier (the 10 or 9 kHz
         whistle) doesn't count; contiguous from the carrier, a gap of EDGE_GAP_STEPS ending it.
         Read against the noise just past any station (the floor near the station can sit a few
         dB over the band's, n_bin, on medium wave at night or beside faint neighbours); None
@@ -1013,14 +1058,14 @@ class AMReceiver(Receiver):
         self.station_hz, self.station_set, self.occupied_khz = None, False, None
 
     def _snap(self, edge):
-        """A measured edge (Hz) to the width a station uses: the 500 Hz grid, 10.2 kHz on top,
-        5 kHz at least for a broadcast station."""
+        """A measured edge (Hz) to the width a station uses: the 500 Hz grid, 10.2 kHz on top (9 at
+        9 kHz spacing), 5 kHz at least for a broadcast station (4.5)."""
         if edge <= 0:
             return None
         w = math.floor((edge + self.EDGE_STEP_HZ) / self.SNAP_HZ) * self.SNAP_HZ
-        if w >= self.AM_WIDE_HZ - self.SNAP_HZ / 2:
-            return self.AM_WIDE_HZ
-        return max(self.SNAP_FROM_HZ if edge >= self.SNAP_BROADCAST_HZ else self.AM_MIN_HZ, w)
+        if w >= self.wide_hz - self.SNAP_HZ / 2:
+            return self.wide_hz
+        return max(self.snap_from_hz if edge >= self.SNAP_BROADCAST_HZ else self.AM_MIN_HZ, w)
 
     def _measure_edge(self, now, P):
         """The station's width: the widest reading while settling after tuning, snapped, then set;
@@ -1190,9 +1235,9 @@ class AMReceiver(Receiver):
         return [complex(v) for v in h]
 
     def _restore(self, dt):
-        """Restore highs: whether, and how much (RESTORE_*)."""
+        """Restore highs: whether, and how much (RESTORE_*); 10.2 kHz stations only (10 kHz spacing)."""
         wide = self.AM_WIDE_HZ
-        on = (self.restore_on and self.station_set and (self.station_hz or 0.0) >= wide
+        on = (self.restore_on and self.spacing == self.SPACING_HZ and self.station_set and (self.station_hz or 0.0) >= wide
               and self.bw >= wide and not self.wide and self._cnr_slow is not None)
         frac = 0.0
         if on:
@@ -1262,8 +1307,8 @@ class AMReceiver(Receiver):
 
         # IF bandwidth
         if not self.wide and self.if_mode == 'auto' and self._cnr_slow is not None and now >= self._blank_until:
-            tgt = np.interp(self._cnr_slow, [t[0] for t in self.BW_TABLE], [t[1] for t in self.BW_TABLE])
-            for lvl, lim in self.ADJ_TABLE:
+            tgt = np.interp(self._cnr_slow, [t[0] for t in self.bw_table], [t[1] for t in self.bw_table])
+            for lvl, lim in self.adj_table:
                 if self.adj_db >= lvl:
                     tgt = min(tgt, lim)
             if self.station_hz:                          # no wider than the station sends
@@ -1273,7 +1318,7 @@ class AMReceiver(Receiver):
             rate = self.BW_SLEW_IN if tgt < self._bw_cur else self.BW_SLEW_OUT
             self._bw_cur += max(-rate * dt, min(rate * dt, tgt - self._bw_cur))
             if abs(self._bw_cur - self.bw) >= self.BW_STEP or \
-                    (self._bw_cur >= self.AM_WIDE_HZ) != (self.bw >= self.AM_WIDE_HZ):
+                    (self._bw_cur >= self.wide_hz) != (self.bw >= self.wide_hz):
                 self._apply_bw(self._bw_cur)
 
         # C-QUAM pilot: 25 Hz in L-R, a second at a time

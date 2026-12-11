@@ -21,7 +21,17 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   receiver's hiss reduction (told its noise from the C/N reading, numpy, tested without GNU
   Radio) and `hum.py` its hum filter (finds mains hum lines in L+R; the notches are GNU Radio
   biquads in `am.py`); `ui/bandplan.py` the bands, modes and filters behind the
-  Bands & Modes unit (a dot-matrix menu display, `vfd.MenuVfd`, with soft keys); `meters.py` the read-only metering taps; `addons.py` finds installed add-ons;
+  Bands & Modes unit (a dot-matrix menu display, `vfd.MenuVfd`, with soft keys), for seven
+  regions (Settings > Region: `set_region` swaps `BANDS`, `BY_KEY` and `HOME`, so read them
+  through the module; settings keep any region's band keys, `ALL_KEYS`); `meters.py` the read-only metering taps; `addons.py` finds installed add-ons;
+  `recorder.py` recordings: IQ playback in place of the dongle (`played(cls, path, meta)`
+  overrides `_make_source`), the audio writer (MP3 with the optional `lameenc` package, else
+  WAV, on a thread of its own) and the disk reserve. The receivers' recorders
+  (`start_iq_recording`, `start_audio_recording` in `receiver.py`) join the flowgraph only while
+  recording, through `lock()`/`unlock()`: traces unchanged, but GNU Radio's sample counters
+  start again from zero each time (the watchdog takes any change as samples arriving).
+  Playback hands the receiver the RTL's own 136 ms lumps (`RTL_LUMP`): a throttle's steady
+  trickle had the Python blocks called many times as often (FM playback took twice the CPU);
   `ui/` is the window (`app.py` with the Settings and Advanced windows as mixins in
   `settings.py` and `advanced.py`; displays, widgets, artwork, fonts, theme, constants in
   their own modules).
@@ -51,6 +61,10 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
 
 ## How the pieces talk
 
+- Add-ons: a retune resets them twice (at once, and when the receiver's tuning blank,
+  `_blank_until`, is over): PMDS's decoder starts over only at its next samples, and its report
+  in between is the old station's. The window shows station data (RDS or an add-on's) through a
+  dropout and drops it after `STATION_HOLD_S` out of sync.
 - Add-ons: AM's hear the channel, FM's hear the composite. An FM add-on with
   `stereo_decoder()` joins the stereo matrix; its L-R plays only with no 19 kHz pilot and while
   it reports `stereo`. Without add-ons the FM receiver builds and calls exactly what it did
@@ -60,7 +74,12 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   that feature (`tb.has('am_width')`); building windows before a receiver runs, it asks
   `radio.ui.backend.band_has()`. No `hasattr` probing and no do-nothing stand-ins: a new
   mode is a new `Receiver` subclass that declares what it can do.
-- Settings files live beside `quartz_tuner_ui.py` (`radio.TOP_DIR`), never inside the package.
+- Settings files live beside `quartz_tuner_ui.py` (`radio.TOP_DIR`), never inside the package;
+  recordings in `recordings/` there by default (Settings > Recorder), ignored by git.
+- The window's recorder (`app.py`, `_rec_*`): a recording attaches to `_live_tb`, set by the
+  backend thread once a receiver has started and cleared before it stops, both under
+  `_rec_lock`; `_rec_attach` carries a recording into the next receiver. While IQ records,
+  `_iq_locked()` refuses anything that would retune the dongle.
 - `fonts.UI_FAMILY` and `fonts.FACE_FONT` are reassigned at start-up (Nimbus Sans): read them
   through the module, never `from .fonts import UI_FAMILY`.
 
@@ -95,6 +114,7 @@ Run before every commit:
     python3 tests/test_hf.py              # needs GNU Radio; SSB, CW, sync AM on pretend signals
     python3 tests/test_blanker_rx.py      # needs GNU Radio; the blankers in the AM and HF receivers
     python3 tests/test_am_sync.py         # needs GNU Radio; AM synchronous detection in a mush zone
+    python3 tests/test_recorder.py        # needs GNU Radio; IQ and audio recording, playback
     python3 addons/crosby/test_crosby.py  # needs GNU Radio; after changing radio/fm/ or add-ons
     python3 addons/btsc/test_btsc.py      # needs GNU Radio and scipy; the same
 
@@ -129,6 +149,14 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 
 ## Careful with
 
+- The panels come in finishes (Settings > Panel > Finish: `theme.FINISHES`, the plates from
+  `art.panel_plate`): draw printing, lips and wells in the finish's colours (`self._ink` in
+  `app.py`), never in fixed ones, so they read on dark metal and woodgrain as on silver.
+- The displays are drawn on whole pixels at 100% (the owner's wish: nothing soft at 1:1). The dot
+  matrix's dots are 2 px, 3 px apart (`vfd.dot_grid`; other sizes snap down to whole pixels), a
+  character 18 px: the tuner holds 31 a row, Bands & Modes 50 (five over each soft key, labels of
+  four characters at most). Draw rectangles with `VfdBase._px_rect` (Pillow's own fills a pixel
+  past the far corner), and give new layout values in whole pixels.
 - The audio path must flow steadily. An FFT filter passes samples on in lumps of its FFT size
   less its taps (4501 taps at 48 kHz: a quarter of a second), and the RTL already delivers in
   136 ms transfers at 960 ksps; lumps much over AM's 64 ms leave the sound card short ("aU"

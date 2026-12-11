@@ -69,6 +69,9 @@ It also shows how many data groups arrive each second and how many are lost.
   notches out the whistle it makes, at that whistle's exact pitch, with a notch only about 60 Hz
   wide, while the filter is open wide enough to let the whistle through. With no neighbour there's
   no notch, and the station's own top end (cymbals, brass) isn't mistaken for one.
+  Where stations are 9 kHz apart (medium wave outside the Americas, and long wave), all of this
+  moves with them: the widths are 2.5, 4.5 (Europe's classic width), 7 and 9 kHz, WIDE is 11 kHz,
+  the neighbours it listens for are 9 kHz away, and a 4.5 kHz station gets a 4.5 kHz filter.
 - **Synchronous detection.** At night, where a station's ground wave and sky wave meet (the
   "mush zone"), or when a distant station fades, the carrier can fade on its own while the
   rest of the signal doesn't. An ordinary AM radio then distorts and its volume swells. Locked
@@ -129,7 +132,8 @@ FRS/GMRS, MURS and public safety.
   70 cm, 1.6 MHz on 1.25 m), to hear whether the other station is close enough to reach directly.
 - **Both widths:** 5 kHz deviation (25 kHz channels) and 2.5 kHz (12.5 kHz channels), played
   equally loud. The Filter keys step between them.
-- **Repeater presets** remember the offset and the tone, and tone squelch if it was on.
+- **Repeater presets** remember the offset and the tone, and tone squelch if it was on, and
+  can carry a name (the repeater's call sign, say) that the display shows while you're there.
 - It follows a dongle's frequency error by itself (AFC), and sets the dongle's gain on its own
   so the S-meter always knows it.
 
@@ -183,9 +187,25 @@ so switching between them is instant.
   then it says UNCAL.
 - Phone-style signal bars, STEREO / TUNED / RDS indicators, and a dot-matrix line for the
   station name and RadioText.
-- The look is yours to change: the colour of every lit element, the glow of the glass, the
-  nameplate, even hand-drawn digits for the frequency display.
+- The look is yours to change: the panels' finish (brushed silver, dark gunmetal, champagne,
+  or walnut woodgrain like an early-80s video recorder), the colour of every lit element, the
+  glow of the glass, the nameplate, even hand-drawn digits for the frequency display.
 - It remembers your station, presets and settings.
+
+### Recording and playing back
+
+- **Record what you hear** as MP3 or WAV: press Rec on the monitor unit (or R). The recording
+  carries on when you change band or station. MP3 needs one small extra package
+  (`pip install lameenc`); without it the radio records WAV.
+- **Record the raw radio signal** (IQ): everything the dongle hears, about 0.9 MHz of the band
+  around the station (2.2 MHz on FM). Play it back later with Play and tune around inside it as
+  if it were on the air: a night's DX or a band opening, heard again whenever you like. It takes
+  about 7 GB an hour (17 on FM), and the tuning stays put while it records.
+- Recording stops by itself before the disk fills up, and Settings > Recorder shows how many
+  hours the free space holds. Recordings go into a `recordings` folder beside the program (or
+  wherever you choose), named for the date, time, frequency and mode.
+- Play also takes recordings made with `rtl_sdr` (it asks the sample rate and frequency the
+  first time).
 
 ### The monitor
 
@@ -209,13 +229,25 @@ so switching between them is instant.
 - A **Bands & Modes** unit in the style of 1980s and 90s gear: a dot-matrix display, with a row
   of keys under it that do whatever the display shows above them. A group key (Broadcast,
   Shortwave, Amateur, Public, Personal) puts that group's bands on those keys: the shortwave
-  broadcast bands, long wave, medium wave and FM, the amateur bands from 160 m to 23 cm, air,
-  marine, weather, public safety, CB, FRS/GMRS and MURS. The Mode key puts every mode there
+  broadcast bands, long wave, medium wave, FM and the sound of analog (NTSC) TV on channels 2 to
+  36, the amateur bands from 160 m to 23 cm, air, marine, weather, public safety, CB, FRS/GMRS
+  and MURS. (Today's digital TV can't be heard: its sound comes only from decoding the whole
+  channel, more than the dongle can take in.) The Mode key puts every mode there
   instead. The display also shows the band's range and modes, the filters on offer (stepped with
   the Filter keys), and narrow FM's squelch and repeater details. Each band remembers where you
   left it and picks its usual mode. On the channelized bands (CB, FRS/GMRS, weather, MURS,
-  marine) the radio goes channel to channel and shows the channel number, and you can give each
-  a home channel. Hide the unit, and the tuner and monitor make a plain broadcast radio.
+  marine, TV) the radio goes channel to channel and shows the channel number, and you can give
+  each a home channel. Hide the unit, and the tuner and monitor make a plain broadcast radio.
+- **Band plans for where you are** (Settings > Region): the Americas, Europe & Africa, the UK &
+  Ireland, Asia-Pacific, Japan, Australia or New Zealand. Medium wave steps 9 kHz outside the
+  Americas, FM uses the local band and de-emphasis (Japan's 76-95 MHz; 50 microseconds almost
+  everywhere but the Americas, so it doesn't sound dull), and the amateur bands, repeater offsets,
+  airband channels (8.33 kHz in Europe) and marine channel numbers follow the region. Personal
+  radio follows too: PMR446 in Europe, the UK's own CB channels, UHF CB in Australia (PRS in New
+  Zealand), Japan's eight CB channels. Analog TV uses the region's old channels, PAL or NTSC, for
+  listening to an old VCR or game console's RF output; channels since given to mobile phones are
+  left off. A band the region doesn't have, like NOAA weather or MURS outside the US, isn't
+  offered.
 - Panels that size themselves to your screen, so the lettering stays readable on a laptop, a
   big monitor or a 4K screen (or pick a size in Settings).
 - An Advanced window with the full diagnostics.
@@ -230,6 +262,9 @@ Hover the mouse over almost anything for a plain-words explanation of what it sh
   (`--am-source native`), or an external upconverter (`--am-source upconverter`).
 - **GNU Radio 3.10** with **gr-osmosdr**.
 - **Python 3.10 or newer**, with numpy, Pillow (including ImageTk) and Tk.
+- Optional: the **lameenc** package, to record MP3. On Windows, `pip install lameenc` in the
+  radioconda prompt; on Ubuntu, `pip install --user lameenc` (add `--break-system-packages` on
+  Ubuntu 23.04 and newer). Without it, recordings of the sound are WAV.
 - **Windows** (radioconda) **or Linux** (Ubuntu 22.04 or newer).
 
 ## Running it
@@ -259,11 +294,11 @@ tests:
 | `--audio-device pulse` | Which sound output to use. On Linux, `pulse` or an ALSA name such as `plughw:0,0`. Leave it off for the system default. |
 | `--am-source native` | How the dongle reaches AM: `direct_q` (default), `native` (V4) or `upconverter` (with `--upconverter-hz`) |
 | `--log drive.csv` | FM: write the receiver's measurements to a spreadsheet file |
-| `--record-iq drive.cs8` | FM: record the raw radio signal (about 4.8 MB a second). For AM and shortwave, `blanker_check.py --freq 1650e3 --secs 20` records instead. |
+| `--record-iq drive.cs8` | FM: record the raw radio signal from the start (about 4.8 MB a second). The Rec key records on any band. |
 
 Keyboard: Left and Right tune, Shift+Left and Shift+Right seek, 0 to 9 recall presets, M stores
-one, F and A pick FM and medium wave, O is mono, W steps to the next filter, P is power, and D or
-Enter starts direct frequency entry.
+one, F and A pick FM and medium wave, O is mono, W steps to the next filter, P is power, R starts
+and stops recording, and D or Enter starts direct frequency entry.
 
 The window looks best with the Nimbus Sans font (`fonts-urw-base35` on Ubuntu, usually already
 installed). Without it, it uses DejaVu or Liberation.
@@ -294,6 +329,7 @@ Inside `radio/`:
 | `fm/` | The FM stereo receiver, with its RDS decoder. `python3 -m radio.fm --freq 90.5e6` runs it without the window. |
 | `meters.py` | Audio and signal metering taps for the monitor |
 | `addons.py` | Finds and runs add-ons, if any are installed |
+| `recorder.py` | Recording the radio signal and the sound, and playing a recording back |
 | `ui/` | The window: the tuner and monitor, the Settings and Advanced windows, the displays and meters |
 
 ## Checks

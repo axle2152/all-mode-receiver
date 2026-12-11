@@ -24,7 +24,7 @@ bench tools (each has its own --help):
                      (--freq, --secs; a .cs8 IQ file at 960 ksps and its .json) and
                      reports the stations, the noise pulses and what each blanker
                      setting leaves; --replay FILE plays a recording back here.
-                     Also the way to record AM IQ for a bug report.
+                     (The window's Rec key records IQ on any band, Play plays it.)
   addons/crosby/crosby_check.py, addons/btsc/btsc_check.py
                      whether an FM add-on hears its stereo; --record SECS saves raw
                      IQ, --replay plays it back through the real receiver
@@ -36,7 +36,7 @@ tests (in tests/; the list to run before a commit is in CLAUDE.md):
   python3 tests/test_window.py     the window (needs a screen)
   python3 tests/test_gnuradio.py   real GNU Radio receivers on a pretend dongle; also
                                    test_nfm.py, test_hf.py, test_blanker_rx.py,
-                                   test_am_sync.py
+                                   test_am_sync.py, test_recorder.py
 """
 
 
@@ -56,7 +56,7 @@ def build_parser():
                     help='FM stereo: gain on the L-R (difference) signal, 1.0 = as received')
     ap.add_argument('--log', default=None, metavar='FILE', help='append receiver measurements to a CSV file')
     ap.add_argument('--record-iq', default=None, metavar='FILE',
-                    help='FM: record the raw IQ, int8 at 2.4 Msps (for AM and shortwave: blanker_check.py)')
+                    help='FM: record the raw IQ from the start, int8 at 2.4 Msps (the Rec key records on any band)')
     ap.add_argument('--am-source', default='direct_q', choices=('direct_q', 'native', 'upconverter'),
                     help='how the dongle reaches AM and shortwave: direct_q = Q-branch direct sampling '
                          '(most RTL-SDRs), native = a V4 tuning HF itself, upconverter (default: direct_q)')

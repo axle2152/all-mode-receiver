@@ -72,6 +72,25 @@ class Good:
         return ('Test data', 0.5, 'half')
 
 
+class LateReset(Good):
+    """Its reset takes effect when its next samples arrive (as PMDS's decoder's does): the update
+    straight after a retune still reports the old station, then it has nothing new to say."""
+
+    def __init__(self, rx):
+        super().__init__(rx)
+        self.holds, self.pending = True, False
+
+    def reset(self):
+        self.resets += 1
+        self.pending = True
+
+    def update(self, now):
+        out = {'ps': 'OLDSTN', 'pi': 0x54A8, 'call': 'WAAA', 'synced': True} if self.holds else None
+        if self.pending:                         # its samples come: now it has started over
+            self.pending, self.holds = False, False
+        return out
+
+
 class BrokenStart:
     BANDS = ('AM',)
 
@@ -348,9 +367,23 @@ def main():
     check("a retune resets it and clears the old station",
           tb.addons[0].obj.resets == 1 and tb.rds_ps == '' and tb.rds_pi is None and tb.station == {}
           and tb.rds_synced is False and tb.rds_af == [])
+    run(tb, 2.0)
+    check("and again when the tuning blank is over", tb.addons[0].obj.resets == 2)
     tb.stop()
     tb, said = build(FM, freq=90.5e6)
     check("not started on FM (it serves AM)", tb.addons == [] and said == '')
+    tb.stop()
+
+    install(EntryPoint('late', LateReset))
+    tb, said = build(AM, freq=1080e3)
+    run(tb, 0.5)
+    tb.set_freq(750e3)
+    run(tb, 0.1)
+    stale = tb.rds_ps
+    run(tb, 2.0)
+    check("one whose reset waits for its samples: the old station's last word doesn't stay",
+          stale == 'OLDSTN' and (tb.rds_ps, tb.rds_pi, tb.rds_synced) == ('', None, False)
+          and tb.addons[0].obj.resets == 2, f'{stale!r} then {(tb.rds_ps, tb.rds_pi, tb.rds_synced)}')
     tb.stop()
 
     install(EntryPoint('mono', SaysMono))

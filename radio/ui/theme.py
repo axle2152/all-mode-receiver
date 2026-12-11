@@ -22,6 +22,21 @@ KEY_DN_TOP, KEY_DN_BOT = (52, 53, 57), (36, 37, 40)
 KEY_SIDE   = (17, 18, 20)
 KEY_HI     = (104, 106, 112)
 KEY_TEXT   = (232, 232, 226)
+REC_RED    = (214, 58, 46)                # the record key's dot
+
+# Panel finishes (Settings > Panel > Finish): the plate (None: woodgrain, art.wood_plate), the
+# printing on it and its softer notes, and each key well's lip and floor. Silver is the above.
+FINISHES = {
+    'silver':    dict(plate=PLATE_RGB, print=PRINT, soft=PRINT_SOFT, lip=LIP, well=WELL),
+    'gunmetal':  dict(plate=(62, 63, 66), print=(218, 218, 212), soft=(156, 157, 158),
+                      lip=(104, 105, 108), well=(12, 12, 13)),
+    'champagne': dict(plate=(206, 193, 162), print=(48, 42, 33), soft=(110, 98, 80),
+                      lip=(240, 232, 210), well=(22, 20, 17)),
+    'wood':      dict(plate=None, print=(238, 226, 198), soft=(196, 172, 136),
+                      lip=(146, 100, 62), well=(20, 13, 8)),
+}
+FINISH_NAMES = (('silver', 'SILVER'), ('gunmetal', 'GUNMETAL'), ('champagne', 'CHAMPAGNE'),
+                ('wood', 'WOODGRAIN'))
 
 PHOSPHOR     = np.array((95, 243, 208), np.float32)    # VFD blue-green
 PHOSPHOR_HOT = np.array((255, 118, 84), np.float32)    # red-filtered segments
@@ -57,6 +72,7 @@ COLOR_ITEMS = {
               ('leg_USB', 'USB', _PH), ('leg_LSB', 'LSB', _PH), ('leg_CW', 'CW', _PH),
               ('leg_TONE', 'TONE', _PH),
               ('leg_TUNED', 'TUNED', _PH), ('leg_MEMORY', 'MEMORY', _PH),
+              ('leg_PLAY', 'PLAY (a recording)', _PH), ('leg_REC', 'REC', _HOT),
               ('signal', 'Signal bar', _PH), ('sig_label', 'Meter scale, UNCAL', _PH),
               ('ch_label', 'CH label', _PH), ('ch_digits', 'Channel digits', _PH),
               ('rds_call', 'RDS call letters', _PH), ('rds_ps', 'RDS station name', _PH),
@@ -113,17 +129,19 @@ TUNE_UP    = (1328, 51, 1450, 83)
 DIRECT_KEY = (1370, 107, 1450, 133)     # type a frequency on the preset keys
 FINE_DN    = (1192, 107, 1232, 133)     # fine tune: a small nudge down / up
 FINE_UP    = (1240, 107, 1280, 133)
-TUNER_BAND_KEYS = tuple((1192 + i * 66.5, 159, 1250.5 + i * 66.5, 185) for i in range(4))   # FM AM LW SW
+TUNER_BAND_KEYS = tuple((1192 + i * 66, 159, 1252 + i * 66, 185) for i in range(4))   # FM AM LW SW
 LABEL_Y, LOWER_LABEL_Y, ROW3_LABEL_Y = 43, 99, 151
 
 # Bands & Modes layout (base coordinates): a dot-matrix display with ten soft keys under it
-# (the display labels them), group keys, Filter and Squelch at the right, Rev and Tone at the left
+# (the display labels them), group keys, Filter and Squelch at the right, Rev and Tone at the left.
+# Its 50 columns are 18 px apart (DOT_PITCH below), five over each soft key, which sit 90 px apart
+# under them; a label's underline (the cursor row) marks the band or mode in use.
 BANDS_H    = 200
-MENU_WIN   = (230, 20, 1150, 128)
-MENU_BOX   = (233, 23, 1147, 125)
-MENU_ROWS, MENU_COLS = 4, 60
-MENU_X0, MENU_ROW_Y = 16, (11, 33, 55, 79)
-SOFT_X0, SOFT_X1, SOFT_Y, N_SOFT = 236, 1144, (146, 172), 10
+MENU_WIN   = (230, 20, 1150, 134)
+MENU_BOX   = (233, 23, 1147, 131)
+MENU_ROWS, MENU_COLS = 4, 50
+MENU_X0, MENU_ROW_Y = 9, (8, 31, 54, 79)
+SOFT_X0, SOFT_X1, SOFT_Y, N_SOFT = 244, 1136, (148, 174), 10
 GROUP_KEYS = tuple((1192 + c * 88, (51, 91)[r], 1274 + c * 88, (81, 121)[r]) for r in range(2) for c in range(3))
 FILTER_DN, FILTER_UP = (1192, 152, 1250, 178), (1256, 152, 1314, 178)
 SQL_DN, SQL_UP = (1328, 152, 1386, 178), (1392, 152, 1450, 178)
@@ -131,6 +149,7 @@ REV_KEY, TONE_KEY = (30, 107, 100, 133), (108, 107, 178, 133)
 
 # Monitor layout
 RESET_KEY  = (30, 107, 104, 133)
+REC_KEY, PLAY_KEY, STOP_KEY = (30, 159, 86, 185), (95, 159, 151, 185), (160, 159, 216, 185)   # Recorder
 CRT_WIN    = (836, 20, 1156, 180)
 CRT_BOX    = (839, 23, 1153, 177)
 PPM_KEY    = (1192, 51, 1250, 83)
@@ -157,7 +176,7 @@ FINE_TOP, FINE_H, FINE_W, FINE_T = 50, 28, 14, 3.0
 FINE_X     = (263, 282, 301)
 DP_GAP, DP_SIZE = 3.0, 4.4            # a decimal point sits this far right of its digit's foot
 UNIT_X, KHZ_Y, MHZ_Y = 324, 58, 78
-SIG_X, SIG_W, SIG_PITCH, SIG_H0, SIG_H1, SIG_BOT = 362, 7.5, 10.5, 8, 30, 70
+SIG_X, SIG_W, SIG_PITCH, SIG_H0, SIG_H1, SIG_BOT = 360, 8, 11, 8, 30, 70    # whole pixels at 100%
 SIG_RISE   = 9                        # the first 9 bars rise; the rest stand at full height
 # The signal meter shows S units or signal quality, its scale under it (label, bar it sits under)
 S_SCALE    = (('1', 0), ('3', 2), ('5', 4), ('7', 6), ('9', 8), ('+20', 10), ('+40', 12), ('+60', 14))
@@ -166,15 +185,22 @@ SCALE_Y, UNCAL_Y = 86, 36             # baselines: the scale, and UNCAL over the
 CH_LABEL_X  = 529
 CH_TOP, CH_H, CH_W, CH_T = 50, 28, 13, 3.0
 CH_X        = (548, 567)
-DOT_TOP, DOT_PITCH, DOT_SIZE = 104, 2.45, 1.9
-LINE2_X, LINE2_TOP, LINE2_N = 16, 128, 39      # the second dot-matrix row: one field, 39 characters
-DOT_FIELDS  = (('call', 16, 4), ('ps', 96, 8), ('rt', 235, 23))   # name, x, characters (gaps between zones)
+# The dot matrix (here and on Bands & Modes): 5x7 characters of 2 px dots 3 px apart at 100%, so
+# every dot is the same square of whole pixels (radio/ui/vfd.py dot_grid: at other sizes the largest
+# whole number of pixels that fits). A character takes six dot pitches, 18 px; a row of text is 20 px.
+DOT_PITCH, DOT_SIZE = 3, 2
+DOT_X0, DOT_COLS = 20, 31             # both rows: 31 character cells from x = 20
+DOT_TOP, LINE2_TOP = 100, 125         # the station row and the second row
+LINE2_N     = DOT_COLS
+DOT_FIELDS  = (('call', 0, 4), ('ps', 5, 8), ('rt', 14, 17))   # name, first cell, characters
 DOT_BLUR    = 1.3                     # dots glow less than the big segments
 ALWAYS_LIT  = ('CH',)
+LEGENDS2    = (('PLAY', 12), ('REC', 56))  # under the frequency digits: playing a recording, recording
+LEG2_Y      = 93
 
 # Monitor VFD layout, relative to VFD_BOX
 MON_LAB_PX, MON_SMALL_PX = 12.0, 11.0     # row and readout labels; scales and units
-MB_X0, MB_X1, MB_SEGS = 46, 392, 30
+MB_X0, MB_X1, MB_SEGS = 46, 376, 30      # segments 11 px apart: whole pixels at 100%
 MB_ROWS   = (('L', 10, 20), ('R', 25, 35), ('MOD', 62, 72), ('LUFS', 99, 109))
 MB_SCALE  = {'L': 'dB', 'R': 'dB', 'MOD': 'MOD', 'LUFS': 'LUFS'}
 SCALES    = {'dB':   dict(lo=-42.0, step=1.5, marks=(-40, -30, -20, -10, -6, -3, 0), y=51, hot=0.0),
@@ -193,7 +219,7 @@ NUMS      = (('int', 'INTEGRATED', 410, 22, ('LUFS',)),
 # Scope (CRT) lettering
 CRT_LAB_PX, CRT_SMALL_PX = 10.5, 9.5
 
-# Advanced window (Delco's dimensions)
+# Advanced window (the head unit's dimensions)
 SPEC_W, SPEC_H  = 512, 190
 SPEC_RANGE_DB   = 70
 SPEC_AVG        = 0.35

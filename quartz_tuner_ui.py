@@ -2,9 +2,9 @@
 """
 Stereo Tuner and Monitor
 ========================
-A face for the SDR receiver in two stacked units, on the same back end as
-the Delco head unit (fm_stereo.FMStereoReceiver / am_receiver.AMReceiver).
-Run this file, not fm_stereo.py.
+A face for the SDR receivers (in radio/) in stacked units: the tuner, the Bands & Modes
+unit and the monitor. It began as a fork of the head-unit face in the retro-stereo-receiver
+project.
 
     python quartz_tuner_ui.py
     python quartz_tuner_ui.py --freq 90.5e6 --scale 1.2
@@ -19,14 +19,16 @@ Tuner (top unit)
     Monitor         latching: shows or hides the monitor unit
     Advanced        the Advanced window (diagnostics); down while it's open
     Settings        reception (FM helpers, AM stereo, blankers, filters, squelch,
-                    gain, S-meter), panel (nameplate, size, monitor) and display
-                    colours; down while it's open
+                    gain, S-meter), panel (nameplate, finish, size, monitor), the recorder,
+                    preset names and display colours; down while it's open
     Tuning down/up  tap: one channel (100 Hz on SSB and CW). Hold: search to the next
                     station. Either key stops a search that is running.
     0 to 9          presets 1 to 24, each band its own (3-9 recall at once; 1 or 2
                     wait a moment for a second digit; 0 then a digit = 01 to 09). On
                     a channelized band (CB, FRS/GMRS, Weather...) they pick channels.
-    Memory          then a preset number: stores the station you're on, on this band
+    Memory          then a preset number: stores the station you're on, on this band.
+                    Settings > Presets names them (a repeater's call sign): the name
+                    shows on the text row while you're there.
     S units         latching: the signal bar in S units, or (up) signal quality;
                     see Display below
     Band            FM, AM (medium wave), LW: those broadcast bands. SW: the shortwave
@@ -47,9 +49,12 @@ Tuner (top unit)
                     outside every band it needs Band limits: Override.
     Display         TUNED = the retune has settled and there is a carrier the
                     receiver can hold (narrow FM: one that would open the squelch);
-                    STEREO = the back end's stereo indicator; TONE = tone squelch on.
+                    STEREO = the back end's stereo indicator; TONE = tone squelch on;
+                    REC = recording; PLAY = an IQ recording playing in place of the
+                    dongle.
                     The text: the station's own data (RDS, RBDS, PMDS) and its
-                    programme type, else the band. (The mode and filter are on the
+                    programme type, else the band; the station's data stays through a
+                    dropout and goes once it has been out of sync for 30 s. (The mode and filter are on the
                     Bands & Modes display; with that unit hidden, the second row.)
                     The bar shows signal quality (POOR / FAIR / GOOD, from the
                     carrier-to-noise) or signal strength in S units (S1 to S9, then
@@ -64,23 +69,25 @@ display shows above them
                     (its range and the modes of its parts, a repeater's input and the
                     tone heard), or the group or modes shown. Line 3: the filters on
                     offer, the one in use in brackets; narrow FM's squelch. Line 4: what
-                    the keys under it do; the band or mode in use in brackets.
-    Bands keys      Broadcast (LW, MW, FM), Shortwave (120 m to 11 m, in AM), Amateur
+                    the keys under it do; the band or mode in use underlined.
+    Bands keys      Broadcast (LW, MW, FM, TV), Shortwave (120 m to 11 m, in AM), Amateur
                     (160 m to 23 cm, each part in its usual mode: CW at the bottom of
                     the HF bands, then SSB; narrow FM on 2 m), Public (Air, Marine,
                     Weather, Police/Fire: VHF, UHF, 800 MHz, press again for the next),
                     Personal (CB, FRS/GMRS, MURS): that group's bands on the keys under
-                    the display. Shortwave and Amateur need two pages: MORE>, or the
+                    the display. Shortwave and Amateur need two pages: MORE, or the
                     group key again. The group follows the band you're on.
-    Mode            every kind on its own key: AM; SAM U and SAM L (synchronous AM on
+    Mode            every kind on its own key: AM; SAMU and SAML (synchronous AM on
                     the upper or lower sideband: only that side is heard, so
                     interference on the other drops away); FM; NFM (5 kHz deviation)
-                    and NFM N (2.5 kHz, 12.5 kHz channels); USB, LSB, CW. SSB, CW and
+                    and NFMN (2.5 kHz, 12.5 kHz channels); USB, LSB, CW. SSB, CW and
                     sync AM share one receiver, so moving between them is instant. The
                     dial reads the carrier: CW plays a 600 Hz tone when tuned on it.
                     A band, or a part of a band with a mode of its own, picks its mode.
     Filter          narrower / wider, for the mode in use. AM: 2.5, 5, 8, 10.2 kHz, then
                     WIDE (12 kHz, with a 10 kHz notch for adjacent-channel whistles);
+                    where stations are 9 kHz apart (medium wave outside the Americas,
+                    long wave): 2.5, 4.5, 7, 9 kHz, WIDE 11, the notch at 9 kHz;
                     with AUTO on in Settings the filter narrows below that on noise and
                     loud neighbours (it starts at 2.5 kHz when AM comes on and opens as
                     the signal allows). FM: narrow, auto, wide. Narrow FM: 2.5 or 5 kHz
@@ -96,17 +103,29 @@ display shows above them
                     CTCSS (PL) tone heard (or stored with the preset): only that
                     repeater's transmissions play. A preset stored on a repeater keeps
                     its offset, tone and tone squelch.
-    Channels        CB, FRS/GMRS, Weather, MURS and Marine go channel to channel: the
+    Regions         Settings > Region: the band plans of the Americas, Europe & Africa, the
+                    UK & Ireland, Asia-Pacific, Japan, Australia or New Zealand (band edges
+                    and steps, FM's band and de-emphasis, amateur bands and repeaters, the
+                    airband's channels, marine, CB and personal radio, TV channels).
+                    Settings > SSB / CW: the tuning keys' step (10 Hz to 1 kHz) and Fine
+                    tune's (1 or 10 Hz).
+    Channels        CB, FRS/GMRS, Weather, MURS, Marine and TV (and PMR446, UK CB, UHF CB and
+                    PRS in their regions) go channel to channel: the
                     tuning keys step channels (CB's 23 comes between 22 and 24, as on a
                     CB), the number keys pick one (4 then 0 = channel 40), and CH shows
-                    its number. Memory pressed twice makes the channel you're on the
+                    its number. TV is the sound of analog (NTSC) TV on channels 2 to 36
+                    (FM, 5.75 MHz above the channel's lower edge: channel 6 is 87.75
+                    MHz); TV pressed again goes to the next range: VHF low (2-6), VHF
+                    high (7-13), UHF (14-36). Digital TV (ATSC) can't be heard: its
+                    sound is in the data of the whole 6 MHz channel, more than the
+                    dongle takes in. Memory pressed twice makes the channel you're on the
                     band's home channel; its band key then goes there (Settings >
                     Reception: their band key, home channel or where I left it; channel
                     bands, by channel or ordinary steps).
                     Each band remembers where you left it. Crossing 28.8 MHz the dongle
                     reopens: direct sampling below, its tuner above.
 
-Monitor (bottom unit; needs rx_meters.py next to fm_stereo.py)
+Monitor (bottom unit)
     L / R           station audio level after de-emphasis, ahead of volume:
                     PPM (IEC type I fall-back) or VU ballistics, with peak hold.
                     0 dBFS = 75 kHz of L+R deviation (AM: 100% modulation).
@@ -132,18 +151,28 @@ Monitor (bottom unit; needs rx_meters.py next to fm_stereo.py)
     Screen          goniometer and phase correlation on the left; on the right
                     the channel before/after the equalizer (IF), the composite
                     spectrum (MPX) or the multipath echo profile (Echo)
+    Rec             records what Settings > Recorder says: AUDIO (what you hear, MP3
+                    with pip install lameenc, else WAV; it carries on when you change
+                    band), IQ (what the dongle sends, for Play; tuning is held while it
+                    records) or BOTH, into recordings/ beside this file. Pressed again,
+                    or Stop: the recording ends (a quick double click counts as one press). It stops by itself before the disk
+                    is down to 1 GB.
+    Play            plays an IQ recording in place of the dongle (.cs8 made here, or
+                    rtl_sdr's .cu8), tuned where it was made; tune around inside it
+                    as on the air. Stop: the dongle again.
 
 Keyboard: Left / Right tune, Shift+Left / Right search, 0 to 9 presets, M memory,
 F / A band (FM, AM), O mono, W the next filter, P power, D or Enter direct frequency entry,
-S signal meter (quality or S units).
+S signal meter (quality or S units), R record (and stop).
 Mouse wheel over the tuner display tunes.
 
 Hand-drawn digits: vfd_0.png ... vfd_9.png in a 'vfd' folder next to this file
 replace the tuner's drawn frequency segments (vfd_ghost.png: unlit pattern).
 
-Settings live in quartz_tuner_settings.json. On the first run the DSP options
-and gain are copied from the Delco's fm_radio_settings.json; after that this
-face keeps its own copy, changed from the Settings window. Colours chosen there
+Settings live in quartz_tuner_settings.json. On the first run the DSP options,
+gain and presets are copied from retro-stereo-receiver's fm_radio_settings.json if
+there is one beside this file; after that this face keeps its own copy, changed from
+the Settings window. Colours chosen there
 are saved per element ("colors"); delete an entry to go back to its default.
 """
 

@@ -39,7 +39,7 @@ class FakeDongle(gr.hier_block2):
     receiver's sample rate and in real time. Retuning moves the station in the band."""
 
     def __init__(self, rate, mode, station_hz, cnr_db, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-                 neighbours=(), on_air=True):
+                 neighbours=(), on_air=True, fm_tone=1000.0):
         gr.hier_block2.__init__(self, 'fake_dongle', gr.io_signature(0, 0, 0),
                                 gr.io_signature(1, 1, gr.sizeof_gr_complex))
         self.station_hz = self.centre = station_hz
@@ -75,8 +75,8 @@ class FakeDongle(gr.hier_block2):
                 self.connect(base, (turned, 0))
                 self.connect(total, pm, (turned, 1))
                 self._keep, base = (tones, total, pm), turned
-        else:                                  # 1 kHz tone at 50 kHz deviation, mono
-            tone = analog.sig_source_f(rate, analog.GR_SIN_WAVE, 1000.0, 1.0)
+        else:                                  # 1 kHz tone (or fm_tone) at 50 kHz deviation, mono
+            tone = analog.sig_source_f(rate, analog.GR_SIN_WAVE, fm_tone, 1.0)
             base = analog.frequency_modulator_fc(2 * math.pi * 50e3 / rate)
             self.connect(tone, base)
             amp = 0.3
@@ -130,7 +130,7 @@ class Speaker(gr.hier_block2):
 
 
 def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-             neighbours=(), on_air=True):
+             neighbours=(), on_air=True, fm_tone=1000.0):
     """The real receiver class, with the pretend dongle and a silent sound card."""
     from radio.am import AMReceiver
     from radio.fm.receiver import FMStereoReceiver
@@ -140,7 +140,7 @@ def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 
     class Rx({'AM': AMReceiver, 'NFM': NFMReceiver, 'HF': HFReceiver}.get(band, FMStereoReceiver)):
         def _make_source(self, args):
             return FakeDongle(self.samp_rate, band, station_hz, cnr_db, phase_tone, am_tones, am_noise, neighbours,
-                              on_air)
+                              on_air, fm_tone)
 
         def _make_audio_sink(self, rate, device):
             return Speaker()
@@ -207,6 +207,34 @@ def run(band, freq):
         check('no stereo pilot on a mono station', not tb.stereo_indicator, f"pilot {tb.pilot_level:.3f}")
     tb.stop()
     tb.wait()
+
+
+def deemphasis():
+    """Broadcast FM's de-emphasis, 75 us (the Americas) or 50 us (most of the world): a 9.1 kHz tone
+    (its lines well clear of the DC canceller) plays 3.25 dB louder at 50, its 1 kHz neighbour
+    the same."""
+    def level(us, hz):
+        tb = receiver('FM', 90.5e6, fm_tone=hz)(freq=90.5e6, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_deemphasis(us)
+        tb.start()
+        time.sleep(4.0)
+        x = np.asarray(tb.audio_sink.left.data())[-2 * tb.audio_rate:]
+        tb.stop()
+        tb.wait()
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        f = np.fft.rfftfreq(len(x), 1 / tb.audio_rate)
+        return 20 * math.log10(float(np.sqrt(np.sum(X[np.abs(f - hz) < 30] ** 2))) + 1e-12)
+    w = 2 * math.pi * 9100.0
+    want = 10 * math.log10((1 + (w * 75e-6) ** 2) / (1 + (w * 50e-6) ** 2))
+    hi = level(50, 9100.0) - level(75, 9100.0)
+    lo = level(50, 1100.0) - level(75, 1100.0)
+    w1 = 2 * math.pi * 1100.0
+    want_lo = 10 * math.log10((1 + (w1 * 75e-6) ** 2) / (1 + (w1 * 50e-6) ** 2))
+    check(f'50 us plays 9.1 kHz {want:.2f} dB louder than 75 us', abs(hi - want) < 0.4, f'{hi:+.2f} dB')
+    check(f'and 1.1 kHz {want_lo:.2f} dB', abs(lo - want_lo) < 0.3, f'{lo:+.2f} dB')
 
 
 def peak_mod():
@@ -294,6 +322,53 @@ def neighbour_runs():
     check('  notched there', notch and len(nhz) == 1 and abs(nhz[0] - 10012) < 5, f"notch {nhz}")
     _, w_off = run([(10012.0, -40.0)], 8000, 'fixed', notch=False)
     check('  the whistle 25 dB or more down for it', w_on < w_off - 25, f"{w_on - w_off:+.1f} dB")
+
+
+def nine_khz_runs():
+    """Stations 9 kHz apart (medium wave outside the Americas, long wave): set_channel_spacing(9000).
+    A 4.5 kHz station (Europe's classic width) is set to 4.5 kHz, not 5; a full 9 kHz one to 9; a
+    carrier 9 kHz away (at +9012 Hz, 40 dB down) is found by its carrier and its whistle notched,
+    the filter fixed at 9 kHz; and the Wide key opens to 11 kHz."""
+    def run(program_hz, neighbours=(), mode='auto', ceiling=9000, secs=7.0, notch=True, wide=False):
+        tb = receiver('AM', 1080e3, cnr_db=45.0, am_noise=program_hz, neighbours=neighbours)(freq=1080e3, agc=False)
+        tb.set_output_gain(0.5, 0.5)
+        tb.set_tone(0, 0)
+        tb.set_mute(False)
+        tb.set_channel_spacing(9000)
+        tb.set_auto_ceiling(ceiling)
+        tb.set_if_mode(mode)
+        tb.set_wide(wide)
+        if not notch:
+            tb._update_notch = lambda: None
+        tb.start()
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < secs:
+            tb.update_blend()
+            time.sleep(0.02)
+        x = np.asarray(tb.audio_sink.left.data())[-3 * tb.audio_rate:]
+        out = dict(occ=tb.occupied_khz, set=tb.station_set, bw=tb.bw, sides=dict(tb.adj_sides),
+                   notch=tb.notch_on, nhz=tuple(tb.notch_hz))
+        tb.stop()
+        tb.wait()
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        f = np.fft.rfftfreq(len(x), 1 / 48000)
+        out['whistle'] = 20 * math.log10(max(float(np.max(X[np.abs(f - 9012) < 8])), 1e-12))
+        return out
+    for width, want in ((4500, 4500), (9000, 9000)):
+        r = run(width)
+        check(f'a {width / 1e3:g} kHz station: set to {want / 1e3:g} kHz', r['set'] and r['occ'] == want / 1e3,
+              f"{r['occ']} kHz, {'set' if r['set'] else 'still settling'}")
+        check('  and the filter goes there', abs(r['bw'] - want) <= 200, f"{r['bw'] / 1e3:.2f} kHz")
+    r = run(7000, neighbours=[(9012.0, -40.0)], mode='fixed', secs=8.0)
+    up = r['sides'].get(1)
+    check('a carrier 9 kHz away: found, at its pitch and level', up is not None and abs(up[0] - 9012) < 5
+          and abs(up[1] + 40) < 3, f"{up and round(up[0], 1)} Hz, {up and round(up[1], 1)} dB")
+    check('  notched there', r['notch'] and len(r['nhz']) == 1 and abs(r['nhz'][0] - 9012) < 5, f"notch {r['nhz']}")
+    off = run(7000, neighbours=[(9012.0, -40.0)], mode='fixed', secs=8.0, notch=False)
+    check('  the whistle 25 dB or more down for it', r['whistle'] < off['whistle'] - 25,
+          f"{r['whistle'] - off['whistle']:+.1f} dB")
+    r = run(9000, secs=2.0, wide=True)
+    check('the Wide key: 11 kHz', abs(r['bw'] - 11000) < 1, f"{r['bw'] / 1e3:.1f} kHz")
 
 
 def quiet_runs():
@@ -647,6 +722,8 @@ def main():
     station_width(10200, 10200)
     print('AM: a station 10 kHz away')
     neighbour_runs()
+    print('AM: stations 9 kHz apart')
+    nine_khz_runs()
     print('AM: an empty frequency')
     quiet_runs()
     print('AM: restore highs')
@@ -660,6 +737,8 @@ def main():
     print('AM: tuning between stations')
     tuning()
     run('FM', 90.5e6)
+    print('FM de-emphasis (Settings > Region)')
+    deemphasis()
     print('Starting while the window asks for the audio lag')
     race('AM')
     race('FM')

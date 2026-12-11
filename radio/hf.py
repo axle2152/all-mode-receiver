@@ -289,6 +289,9 @@ class HFReceiver(TunerGain, Receiver):
         self._apply_gain()
 
     # ------------------------------------------------------------------ helpers
+    def source_freq(self):
+        return self._lo(self.freq)
+
     def _lo(self, f):
         lo = f + self.LO_OFFSET
         return lo + self.UPCONVERTER_HZ if self.am_source == 'upconverter' else lo
@@ -387,14 +390,15 @@ class HFReceiver(TunerGain, Receiver):
 
     def audio_lag(self):
         """(meters, front end) seconds the sound card trails the measurements, or None."""
-        if not self._counting():
-            return None
-        try:
-            played = self.audio_sink.nitems_read(0)
-            tap = self.up.nitems_written(0)
-            front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-        except Exception:
-            return None
+        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
+            if not self._counting():
+                return None
+            try:
+                played = self.audio_sink.nitems_read(0)
+                tap = self.up.nitems_written(0)
+                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
+            except Exception:
+                return None
         r = float(self.audio_rate)
         return max(0.0, tap - played) / r, max(0.0, front - played) / r
 

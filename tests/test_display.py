@@ -105,6 +105,34 @@ def main():
             views.add(vfd.render(st).tobytes())
         check('quality, S units, and UNCAL each draw', len(views) == 3, f'{len(views)} different frames')
 
+    print('The panel finishes')
+    try:
+        import numpy as np
+        from radio.ui.art import panel_plate
+        from radio.ui.theme import FINISH_NAMES, FINISHES
+    except ImportError as e:
+        print(f'  (skipped: {e})')
+    else:
+        means = {}
+        for key, _ in FINISH_NAMES:
+            a = np.asarray(panel_plate(key, 740, 100, 0.5), np.float32)
+            again = np.asarray(panel_plate(key, 740, 100, 0.5), np.float32)
+            means[key] = a[10:-10, 10:-10].reshape(-1, 3).mean(0)
+            check(f'{key}: drawn the same each time, at the size asked',
+                  a.shape == (100, 740, 3) and np.array_equal(a, again), f'{a.shape}')
+        m = means
+        check('silver light, gunmetal dark', m['silver'].mean() > 170 and m['gunmetal'].mean() < 90,
+              f"{m['silver'].round()} {m['gunmetal'].round()}")
+        check('champagne and walnut warm (red over blue)',
+              m['champagne'][0] - m['champagne'][2] > 25 and m['wood'][0] - m['wood'][2] > 25
+              and 50 < m['wood'].mean() < 110, f"{m['champagne'].round()} {m['wood'].round()}")
+        wood = np.asarray(panel_plate('wood', 740, 100, 0.5), np.float32).mean(2)
+        across, along = np.abs(np.diff(wood, axis=0)).mean(), np.abs(np.diff(wood, axis=1)).mean()
+        check('woodgrain runs along the panel', across > 1.5 * along, f'{across:.1f} across, {along:.1f} along')
+        contrast = {k: abs(np.mean(FINISHES[k]['print']) - m[k].mean()) for k in m}
+        check('its printing stands out on every finish', min(contrast.values()) > 90,
+              ', '.join(f'{k} {v:.0f}' for k, v in contrast.items()))
+
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0
 

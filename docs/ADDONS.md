@@ -50,7 +50,11 @@ class Addon:
         its own', below). Called once, after __init__."""
 
     def reset(self):
-        """The receiver was retuned: start over."""
+        """The receiver was retuned: start over. Called twice on each retune: at once, and
+        again when the receiver's tuning blank is over (a fraction of a second; up to about
+        1.6 s on AM), once the samples from before the retune have gone through. A reset done
+        at the decoder's next samples rather than at once is fine: what update() reports in
+        between is cleared by the second reset."""
 
     def update(self, now):
         """Called about every 20 ms from the receiver's own update, holding its lock.
@@ -82,7 +86,9 @@ When an add-on is running on AM:
 - its meter, if it has one, and a Blocks lost meter from `bler`
 - once a `pi` arrives, the station on the dot matrix (call letters, name, scrolling text) and
   in the Advanced window, the way RDS shows on FM, with its `readout` line under the details;
-  the RDS legend lights while `synced`
+  the RDS legend lights while `synced`. Through a dropout the dot matrix keeps the station's
+  data for 30 seconds after `synced` goes false (RDS on FM the same), then shows the band
+  again until `synced` comes back. So report `synced` false when it goes.
 - an `alert` of 2 blinks ALERT over the station name (1 blinks TEST)
 
 When an add-on is running on FM:
@@ -139,7 +145,7 @@ On FM:
 | `main_gain` | a stereo add-on that measures it: how much to raise the main channel now, in place of its decoder's `main_gain` (0.5 to 8; anything else is ignored) |
 | `own_pilot` | True: this station carries the add-on's own system's pilot, so whatever looks like a 19 kHz pilot isn't one, and the receiver ignores it. BTSC reports it: its L-R can put enough energy on 19 kHz to fool the FM stereo detector. Report it only when you're sure. |
 
-Any other key is kept in `rx.station`. A retune clears all of it.
+Any other key is kept in `rx.station`. A retune clears all of it (twice: see `reset()`).
 
 ## A stereo system of its own (FM)
 

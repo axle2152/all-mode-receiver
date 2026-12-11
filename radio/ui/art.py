@@ -1,5 +1,6 @@
 """
-radio/ui/art.py - Drawn artwork: segment shapes, brushed plates, keys, the smoked glass.
+radio/ui/art.py - Drawn artwork: segment shapes, the panel finishes (brushed metal, woodgrain),
+keys, the smoked glass.
 """
 import math
 
@@ -9,8 +10,8 @@ from PIL import Image, ImageDraw, ImageFilter
 from .fonts import draw_text, font, text_width
 from .theme import (
     GLASS_BEVEL, GLASS_DUST, GLASS_FRESNEL, GLASS_HAZE, GLASS_SHEEN, GLASS_SMOKE, GLASS_STREAK,
-    GLASS_TINT, GLASS_UNDER, KEY_BOT, KEY_DN_BOT, KEY_DN_TOP, KEY_HI, KEY_SIDE, KEY_TEXT,
-    KEY_TOP, PLATE_RGB, SS)
+    GLASS_TINT, GLASS_UNDER, KEY_BOT, KEY_DN_BOT, KEY_DN_TOP, KEY_HI, KEY_SIDE, KEY_TEXT, REC_RED,
+    FINISHES, KEY_TOP, PLATE_RGB, SS)
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +66,13 @@ def _rrect(d, box, r, fill):
     d.rounded_rectangle([round(v) for v in box], radius=max(0, round(r)), fill=fill)
 
 
-def brushed_plate(w, h, seed=11):
+def panel_plate(finish, w, h, s, seed=11):
+    """A unit's face plate, w x h pixels at scale s, in one of theme.FINISHES."""
+    rgb = FINISHES[finish]['plate']
+    return wood_plate(w, h, s, seed) if rgb is None else brushed_plate(w, h, seed, rgb)
+
+
+def brushed_plate(w, h, seed=11, colour=PLATE_RGB):
     rng = np.random.default_rng(seed)
     cols = max(8, w // 70)
     streak = Image.fromarray(rng.normal(0, 1, (h, cols)).astype(np.float32))
@@ -73,7 +80,7 @@ def brushed_plate(w, h, seed=11):
     fine = rng.normal(0, 1, (h, w)).astype(np.float32)
     row = rng.normal(0, 1, (h, 1)).astype(np.float32)
     lum = streak * 2.4 + fine * 1.5 + row * 1.6 + np.linspace(7, -9, h, dtype=np.float32)[:, None]
-    rgb = np.asarray(PLATE_RGB, np.float32)[None, None, :] + lum[..., None]
+    rgb = np.asarray(colour, np.float32)[None, None, :] + lum[..., None]
     e = max(1, round(h / 84))
     rgb[:e] += 30
     rgb[e:2 * e] += 12
@@ -82,6 +89,48 @@ def brushed_plate(w, h, seed=11):
     rgb[-e:] -= 75
     rgb[:, :e] -= 18
     rgb[:, -e:] -= 26
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
+
+
+def _smooth_noise(rng, h, w, cy, cx):
+    """Smooth noise (h, w): a random value every cy rows and cx columns, bicubic between."""
+    g = rng.normal(0, 1, (max(2, int(h / cy) + 2), max(2, int(w / cx) + 2))).astype(np.float32)
+    big = Image.fromarray(g).resize((max(w, int(g.shape[1] * cx)), max(h, int(g.shape[0] * cy))), Image.BICUBIC)
+    return np.asarray(big, np.float32)[:h, :w]
+
+
+def wood_plate(w, h, s, seed=11):
+    """Walnut-finish woodgrain, the simulated wood of early-80s video recorders and receivers:
+    the rings of a flat-sawn board wandering along the panel, an arch here and there, fine pores
+    along the grain. Its features are in panel units, so it looks the same at any size (s)."""
+    rng = np.random.default_rng(seed)
+    y = np.arange(h, dtype=np.float32)[:, None] / s
+    x = np.arange(w, dtype=np.float32)[None, :] / s
+    warp = _smooth_noise(rng, h, w, 70 * s, 300 * s) * 16 + _smooth_noise(rng, h, w, 20 * s, 80 * s) * 3.0
+    for _ in range(int(w / s / 380) + 1):                    # the arches of the figure
+        xc, yc = rng.uniform(0, w / s), rng.uniform(-40, 240)
+        warp = warp + rng.uniform(18, 34) * np.exp(-((x - xc) / rng.uniform(90, 170)) ** 2
+                                                   - ((y - yc) / rng.uniform(60, 110)) ** 2)
+    u = y + warp
+    r = u / 6.5 + 1.6 * np.sin(u / 21.0) + 0.9 * np.sin(u / 9.3 + 1.7)      # rings of uneven widths
+    t = r - np.floor(r)
+    late = np.clip((t - 0.55) / 0.45, 0, 1) ** 1.3          # each ring's dark late wood
+    ring = 1 - 0.52 * late - 0.15 * np.clip((0.12 - t) / 0.12, 0, 1)
+    pores = np.clip(_smooth_noise(rng, h, w, 0.8 * s, 34 * s) - 1.1, 0, None) * 0.35
+    fib = _smooth_noise(rng, h, w, 1.2 * s, 22 * s) * 0.045 + rng.normal(0, 1, (h, w)).astype(np.float32) * 0.02
+    tone = _smooth_noise(rng, h, w, 300 * s, 500 * s) * 0.07  # the colour drifts along the board
+    v = np.clip(ring - pores + fib + tone, 0, 1.15)
+    light, dark = np.array((116, 72, 41), np.float32), np.array((46, 27, 14), np.float32)
+    rgb = dark + (light - dark) * v[..., None]
+    rgb += np.linspace(7, -7, h, dtype=np.float32)[:, None, None]    # a soft sheen toward the top
+    e = max(1, round(h / 84))                                # the edges, as the metal plates'
+    rgb[:e] += 24
+    rgb[e:2 * e] += 9
+    rgb[-3 * e:-2 * e] -= 16
+    rgb[-2 * e:-e] -= 28
+    rgb[-e:] -= 40
+    rgb[:, :e] -= 12
+    rgb[:, -e:] -= 18
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
 
 
@@ -117,6 +166,15 @@ def render_key(w, h, s, legend, pressed, icon=None, size=13.0):
     x = W / 2 - total / 2
     if icon == 'left':
         d.polygon([(x, cy), (x + tri, cy - tri * 0.62), (x + tri, cy + tri * 0.62)], fill=KEY_TEXT)
+        x += tri + gap
+    elif icon in ('rec', 'play', 'stop'):           # a tape deck's transport keys
+        a = tri * 0.5                              # (not h: that's the key's height)
+        if icon == 'rec':                          # the red record dot
+            d.ellipse([x, cy - a, x + tri, cy + a], fill=REC_RED)
+        elif icon == 'play':
+            d.polygon([(x + tri, cy), (x, cy - a * 1.15), (x, cy + a * 1.15)], fill=KEY_TEXT)
+        else:
+            d.rectangle([x + tri * 0.05, cy - a * 0.9, x + tri * 0.95, cy + a * 0.9], fill=KEY_TEXT)
         x += tri + gap
     if legend:
         draw_text(d, x, cy, legend, f, KEY_TEXT, vanchor='m')

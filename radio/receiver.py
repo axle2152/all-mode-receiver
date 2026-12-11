@@ -12,11 +12,14 @@ Receiver is the base of the AM and FM receivers (and the modes still to come):
                  headroom that a full boost can't clip
   add-ons        decoders installed separately (radio/addons.py, docs/ADDONS.md): a
                  receiver that offers addon_tap() starts them once its blocks are built
+  recording      the dongle's IQ and the audio sent to the sound card (radio/recorder.py),
+                 their writers connected only while recording (the flowgraph paused a moment)
 
 A receiver says which band it is (BAND) and what it can do (FEATURES). The window shows
 the controls for the features a receiver has, and calls nothing else on it.
 """
 import math
+import threading
 import time
 
 import numpy as np
@@ -105,6 +108,7 @@ class Receiver(gr.top_block):
     #   'fm_helpers'    set_enhancements(blend, hicut), set_dip_hicut(on), set_noise_reduction(on)
     #   'echo'          the echo canceller: set_eq_mode(mode), eq_taps()
     #   'fm_bandwidth'  broadcast FM's filter: set_if_mode('auto' | 'wide' | 'narrow')
+    #   'fm_deemphasis' set_deemphasis(us): broadcast FM's de-emphasis, 75 (the Americas) or 50
     #   'am_width'      set_auto_ceiling(hz), set_if_mode('auto' | 'fixed'), set_wide(on)
     #   'am_stereo'     set_stereo_system('auto' | 'cquam' | 'kahn')
     #   'am_sync'       set_detector('auto' | 'envelope' | 'sync'), sync_k (0 envelope .. 1 sync)
@@ -112,6 +116,7 @@ class Receiver(gr.top_block):
     #   'am_nr'         set_noise_reduction(on), nr_reduction_db (what it takes off just now)
     #   'am_hum'        set_hum_filter(on), hum_notches (Hz, None for a notch not in use), hum_mains
     #   'nrsc'          set_nrsc_deemphasis(on)
+    #   'am_spacing'    set_channel_spacing(hz): stations 10 kHz apart (the Americas' medium wave) or 9 kHz
     #   'blankers'      set_blankers(impulse, noise), blanker_stats()
     #   'rds'           station data in rds_ps, rds_rt, rds_pi and the other rds_ fields
     FEATURES = frozenset()
@@ -146,6 +151,9 @@ class Receiver(gr.top_block):
         self._flowing = False                 # start() has returned: see _counting()
         self.addons = []                      # add-ons running on this receiver
         self.station = {}                     # what they last reported (radio/addons.py)
+        self._addons_again = False            # a retune's second reset is due (_update_addons)
+        self._blank_until = 0.0               # a receiver's tuning blank ends (its own set_freq)
+        self._iq_rec = self._audio_feed = None  # recordings in progress (radio/recorder.py)
 
     def has(self, feature):
         return feature in self.FEATURES
@@ -164,6 +172,87 @@ class Receiver(gr.top_block):
         """The label of the add-on whose stereo system this station is using (it may be
         blended to mono for now), or None."""
         return None
+
+    # ------------------------------------------------------------ recordings
+    def source_freq(self):
+        """The frequency the dongle (or an upconverter ahead of it) is tuned to."""
+        raise NotImplementedError
+
+    def rf_center_hz(self):
+        """The radio frequency at the centre of the dongle's samples (an upconverter's shift
+        taken out): an IQ recording's centre."""
+        f = self.source_freq()
+        if getattr(self, 'am_source', None) == 'upconverter':
+            f -= self.UPCONVERTER_HZ
+        return float(f)
+
+    def _reconnect(self, change):
+        """Connect or disconnect a recorder. Running, the flowgraph is paused for it (lock /
+        unlock), holding _lock with _flowing off: what reads GNU Radio's sample counters checks
+        _counting() under _lock (the watchdog in update_blend, audio_lag), so none is read while
+        the blocks are rewired (that crashed GNU Radio 3.10.1). The counters start again from
+        zero afterwards."""
+        lock = getattr(self, '_lock', None) or threading.RLock()
+        with lock:
+            running, self._flowing = self._flowing, False
+            if running:
+                self.lock()
+            try:
+                change()
+            finally:
+                if running:
+                    self.unlock()
+                self._flowing = running
+
+    def start_iq_recording(self, path):
+        """The dongle's samples to path as interleaved signed bytes (.cs8: lossless for an RTL)."""
+        if self._iq_rec is not None:
+            return
+        conv = blocks.complex_to_interleaved_char(False, 128.0)
+        sink = blocks.file_sink(gr.sizeof_char, path, False)
+        sink.set_unbuffered(False)
+        self._reconnect(lambda: self.connect(self.src, conv, sink))
+        self._iq_rec = (conv, sink)
+
+    def roll_iq_recording(self, path):
+        """Carry on in a new file, not a sample lost (before a file reaches 4 GB)."""
+        if self._iq_rec is not None:
+            self._iq_rec[1].open(path)
+
+    def stop_iq_recording(self):
+        if self._iq_rec is None:
+            return
+        conv, sink = self._iq_rec
+        self._iq_rec = None
+
+        def change():
+            self.disconnect(self.src, conv)
+            self.disconnect(conv, sink)
+        self._reconnect(change)
+        sink.close()
+
+    def start_audio_recording(self, writer):
+        """What goes to the sound card (both channels) to writer (radio/recorder.AudioWriter)."""
+        if self._audio_feed is not None:
+            return
+        from .recorder import AudioFeed
+        feed = AudioFeed(writer)
+
+        def change():
+            self.connect((self.headroom_l, 0), (feed, 0))
+            self.connect((self.headroom_r, 0), (feed, 1))
+        self._reconnect(change)
+        self._audio_feed = feed                 # kept referenced: a Python block must be
+
+    def stop_audio_recording(self):
+        if self._audio_feed is None:
+            return
+        feed, self._audio_feed = self._audio_feed, None
+
+        def change():
+            self.disconnect((self.headroom_l, 0), (feed, 0))
+            self.disconnect((self.headroom_r, 0), (feed, 1))
+        self._reconnect(change)
 
     # -------------------------------------------------- hardware (tests replace these)
     def _make_source(self, args):
@@ -304,15 +393,27 @@ class Receiver(gr.top_block):
             setattr(self, attr, list(empty) if isinstance(empty, list) else empty)
 
     def _reset_addons(self):
-        """On a retune: the add-ons start over, and the old station's data is cleared."""
+        """On a retune: the add-ons start over, and the old station's data is cleared; and again
+        when the receiver's tuning blank is over (see _update_addons)."""
         if not self.addons:
             return
         for a in self.addons:
             a.reset()
         self._clear_station()
+        self._addons_again = True
 
     def _update_addons(self, now):
-        """From update_blend(): what the add-ons report fills the station data fields."""
+        """From update_blend(): what the add-ons report fills the station data fields. A retune's
+        reset is done twice, as the FM receiver does its own RDS decoder's: at once, and again once
+        the tuning blank (_blank_until) is over and the samples from before the retune have gone
+        through. An add-on's decoder may only start over when its next samples arrive (PMDS's
+        does), and what it reports in between is still the old station."""
+        # (getattr: the PMDS repository's test runs this on a bare stand-in receiver)
+        if getattr(self, '_addons_again', False) and now >= self._blank_until:
+            self._addons_again = False
+            for a in self.addons:
+                a.reset()
+            self._clear_station()
         for a in self.addons:
             data = a.update(now)
             if data:

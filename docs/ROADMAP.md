@@ -10,10 +10,12 @@ listeners alike.
 
 **Next up:** Phase 6B, AM at its best whatever the band is doing: synchronous detection that
 rides out the mush zone, the IF width the station actually sends, and cancelling steady
-neighbours 10 kHz either side. Then the rest of Phase 6: noise reduction for SSB and CW; a
-passband shift, a notch and an AGC speed setting for SSB and CW, DSB, and DCS for narrowband
-FM. FM at a lower sample rate can go in any time. Phases 0 to 5 are done, and Phase 6's HF and
-narrowband FM receivers and blankers.
+neighbours either side (10 kHz away, or 9 where stations are 9 kHz apart). Then the rest of
+Phase 6: noise reduction for SSB and CW; a passband shift, a notch and an AGC speed setting for
+SSB and CW, DSB, and DCS for narrowband FM. FM at a lower sample rate can go in any time. Then
+Phase 6C, together: a code review, less CPU, and other SDRs (the Airspy HF+ Discovery first). Phases
+0 to 5 are done (regions and tuning steps in December 2026; the split layout for small screens
+is the one left), and Phase 6's HF and narrowband FM receivers and blankers.
 
 ## Phase 0: Linux and the README (done)
 
@@ -43,8 +45,34 @@ are so the split in Phase 2 can be shown to leave it that way.
   every block, setting, connection and call each receiver makes through a scripted session,
   so old and new code can be compared exactly; screenshots of the window, compared pixel for
   pixel, cover the window
-- [ ] Later, if recordings turn up: play an IQ recording through a receiver in place of the
-  dongle, with reference results (C/N, filter width, stereo, RDS text, loudness, peaks)
+- [x] Play an IQ recording through a receiver in place of the dongle (December 2026):
+  `radio/recorder.py`'s PlaybackSource, through each receiver's `_make_source` (the one place
+  the dongle is opened, as the tests stand in theirs). The Play key on the Monitor unit; in real
+  time, over and over; tuning anywhere inside the recording works as on the air (the station
+  shifted where tuning to it puts it), with OUTSIDE THE RECORDING past its edges. Takes .cs8
+  (made here, with a .json saying where it was tuned) and rtl_sdr's .cu8; a file at another
+  rate (rtl_sdr's 2.048 Msps) is resampled to the receiver's; one without a .json asks its rate
+  and centre once and keeps the answers. `tests/test_recorder.py` records the pretend repeater
+  and plays it back: squelch, CTCSS, the tone's level and the C/N as they were live.
+- [ ] Reference results from recordings, once the bench has some (C/N, filter width, stereo,
+  RDS text, loudness, peaks): now that the radio records IQ itself, any listening session can
+  make one
+- [x] Recording (December 2026): Rec and Stop on the Monitor unit (R on the keyboard), REC and
+  PLAY lit under the tuner's digits. Settings > Recorder: AUDIO (what you hear, MP3 with the
+  optional lameenc package or WAV; it carries on across a change of band), IQ (what the dongle
+  sends: 1.9 MB a second, 4.8 on FM; tuning is held while it records) or BOTH, and the folder
+  (recordings/ beside the program). Recording stops before the disk is down to 1 GB plus 30 s
+  of the recording, or on a write error; files carry on in a new part before 4 GB (FAT32 and
+  WAV's limit). The recorders join the flowgraph only while recording (as gqrx does): nothing
+  added to the receivers' traces, no CPU when idle, and the sound pauses about 60 ms as one
+  joins or leaves (GNU Radio pauses the flowgraph to rewire it).
+  On the owner's bench it works. Fixed after the first try: the Play key stayed down (its file
+  dialog took the mouse before the key heard the button come up: it now opens as the key comes
+  up); a quick double click on Rec started and at once stopped (a second press within a second
+  is now the same press; Stop always stops); and playback took twice the CPU on FM (the throttle
+  handed the receiver a steady trickle, so its Python blocks were called many times as often:
+  the recording is now handed over in the RTL's own 136 ms lumps, and costs what the dongle
+  does).
 
 ## Phase 2: Split into parts (no change in behaviour)
 
@@ -72,6 +100,11 @@ the blanker row), and clicking Noise reduction switched static cut on.
 
 ## Smaller items, any time
 
+- [x] Panel finishes (December 2026, the owner's idea): Settings > Panel > Finish. Brushed silver
+  as before (the default, pixel for pixel), dark gunmetal, champagne (the warm brushed gold of a
+  lot of 70s and 80s hi-fi), and walnut woodgrain like an early-80s video recorder's simulated
+  wood, drawn by the program (rings wandering along the panel, arches, pores). The printing,
+  key wells and their lips take colours that read on each.
 - [x] AM on an empty frequency (December 2026): the volume ran away until it clipped. Two causes.
   The envelope over a "carrier" that is only the noise's average plays the noise as loud as 50%
   modulation; and AUTO took the noise's swings for fading and put it through the synchronous
@@ -103,6 +136,62 @@ the blanker row), and clicking Noise reduction switched static cut on.
 
 - [ ] The Settings window: it has grown busy. Group and streamline it so the everyday settings
   are easy to find and the rarely touched ones are out of the way (owner, December 2026).
+
+- [x] The dot matrix at Size 100% (owner, December 2026): dark lines run through the characters
+  of the tuner's text rows and the Bands & Modes display, and the text looks rough. Wanted:
+  every element whole-pixel at 100%, as if drawn for it. Why it happens:
+  - The dots are 2.45 px apart at 100% (1.9 px dots, 0.55 px gaps). No screen can draw that
+    sharply: each gap lands somewhere different on the pixels, so most dots run together and
+    the odd gap that fills a whole pixel column or row shows as a dark line. FIT on a 1080p
+    screen (117%, 2.86 px apart) does the same.
+  - Pillow fills a rectangle out to its far corner, so every dot comes out one supersample
+    wider and taller than meant (2 to 2.5 px at 100%), which swallows most of the gaps.
+  - The tube's grid mesh and one of its two filament wires cross the dots: the wire at 72% of
+    the tuner's height runs through its first text row, the one at 34% of the Bands & Modes
+    display through its second row.
+
+  The dots can only be sharp 2 or 3 px apart at 100%. Mock-ups sent to the owner, at 100%:
+  - A. The same size, each dot drawn to its exact area, the mesh and wire evened out over a dot:
+    no hard dark lines, but still soft.
+  - B. 3 px apart (2 px dots, 1 px gaps), every size after that snapped down to whole pixels:
+    sharp, but the dot text is 22% bigger, so both displays need a new layout (fewer characters
+    a line, or wider displays: the Bands & Modes display's 60 columns would take 1080 px of its
+    914, the tuner's second row 702 of 594).
+  - C. 2 px apart (1 px dots): sharp, but small and dim.
+
+  The signal bars (7.5 px wide, 10.5 apart) and the monitor's bar segments (9.1 px wide, 11.5
+  apart) land between pixels too, so their edges differ from bar to bar; snap them to whole
+  pixels along with whichever is chosen.
+
+  Done as B, the owner's choice (December 2026), keeping today's panels:
+  - The dots: 2 px, 3 px apart at 100% (radio/ui/vfd.py dot_grid); at any other size the
+    largest whole number of pixels that fits (117% and 125%: still 3 px; 150%: 4; 200%: 6, 4 px
+    dots; 4K's 234%: 7, 5 px dots; 75%: 2, 1 px dots). Each character sits on whole pixels where
+    the layout puts it, so at sizes between those the spaces between characters grow, not the
+    dots, and the soft-key labels stay over their keys. Rectangles now cover exactly the pixels
+    meant. A dot sees the mesh and wires evened out (it's too small to show them); the mesh
+    itself is whole pixels apart now (3 px at 100%), an even crosshatch on the segments.
+  - The tuner: two rows of 31 characters (were 39); call letters 4, station name 8, RadioText
+    17 (was 23, so more of it scrolls). The station row is one run of cells now, without the
+    gaps between fields, so a message too long for RadioText's field (OUT OF BAND: OVERRIDE
+    OFF, TONE SQUELCH 100.0) has the whole row when no station name is shown: those were cut
+    at 23 characters before.
+  - Bands & Modes: 4 rows of 50 characters (were 60), five over each soft key; the window 6 px
+    taller, the keys 82 px wide and 90 apart, under their labels. Labels of four characters at
+    most, so neighbours keep a space: MAR (Marine), POL (Police/Fire), SAMU, SAML, NFMN, MORE.
+    The band or mode in use is underlined with an eighth row of dots (a VFD's cursor row), not
+    bracketed: brackets took two of the five cells. Rows too long for 50 characters leave off
+    whole parts from the end instead of being cut (an amateur band's modes: as many as fit; on
+    the tuner's second row a cut 'CH 16' read 'CH 1').
+  - Whole pixels at 100% elsewhere: the signal bars 8 px wide, 11 apart (were 7.5 and 10.5); the
+    monitor's segments 9 px wide, 11 apart (the bars 16 px shorter); the decimal points; the
+    tuner's four band keys 60 px wide, 66 apart (were 58.5 and 66.5).
+
+  Checked: test_window.py (AM, FM and both add-on runs; with only Ubuntu's DejaVu fonts too);
+  the displays drawn with Pillow 9.0.1 and numpy 1.21 on Python 3.10, the dots identical to
+  Pillow 10's; screenshots of both windows on AM and FM at 100%, old against new: outside the
+  displays, the Bands & Modes unit and the band keys, pixel for pixel the same; and looked at
+  75%, 100%, 117%, 150%, 200% and 234%.
 
 - [x] The Monitor's PEAK MOD on AM came and went on a strong, clean station, and when it
   showed, read 75 to 80% on program whose troughs reached -64% (bench, November 2026: a GNU
@@ -212,6 +301,12 @@ github.com/axle2152/pmds). None of its code goes in this repository.
   `all_mode_receiver.addons` entry point; installing that folder is all it takes
 - [x] The PMDS repository keeps only PMDS and its add-on. Its copies of this repository's
   tuner and receivers are retired, which ends the drift between the copies.
+- [x] Station text that stayed (December 2026): on tuning to another preset, PMDS's name and
+  text stayed until the next retune. The receiver reset the add-on and cleared the fields at
+  once, but PMDS's decoder starts over only when its next samples arrive, and the report in
+  between (the old station's) filled them again. A retune now resets add-ons twice, as the FM
+  receiver does its RDS decoder: at once, and again when the tuning blank is over. And station
+  data out of sync for 30 seconds (an add-on's or RDS) leaves the dot matrix until sync is back.
 
 Checked end to end in GNU Radio: a simulated station through this repository's real AM
 receiver, with the add-on attached the way the tuner attaches it, decodes call letters, name
@@ -354,7 +449,7 @@ the monitor, and modes on the tuner.
   69.3 stay apart), shown in the second text row (PL 100.0, or TSQ 100.0 with tone squelch),
   and kept out of the speaker; Tone squelches on the tone heard or a preset's; Rev at the band
   plan's offset or a preset's (GMRS +5 MHz on 15-22). DCS still to come.
-- [ ] Regions, chosen in Settings, because band edges and channel spacing depend on where you
+- [x] Regions, chosen in Settings, because band edges and channel spacing depend on where you
   are:
   - AM: 530 to 1700 kHz in 10 kHz steps in the Americas; 531 to 1602 kHz in 9 kHz steps in
     Europe, Africa and most of Asia (to 1701 kHz in Australia); long wave, 153 to 279 kHz in
@@ -367,10 +462,77 @@ the monitor, and modes on the tuner.
     2, 1 and 3), and a few by country (60 m).
   - Public service and utility bands differ by country too (airband channels 8.33 kHz apart
     in much of Europe and 25 kHz in the US; CB on AM in the US and mostly FM in Europe).
-- [ ] Tuning steps by mode, with a setting to change them: 5 kHz for AM and narrowband FM on
+
+  Done (December 2026), Settings > Region, seven of them (radio/ui/bandplan.py set_region; the
+  Americas exactly as before, band for band): the Americas; Europe & Africa and the UK & Ireland
+  (ITU Region 1: MW 531-1602 kHz in 9 kHz, FM 87.5-108 in 100 kHz, IARU Region 1's bands with 40 m
+  to 7.2 and 80 m to 3.8, a 4 m band, 2 m repeaters -600 kHz on 145.6-145.8, 70 cm -7.6 MHz, or
+  the UK's reversed pairs, +1.6 MHz on 433.0-433.375; airband 8.33 kHz; CB on its 40 CEPT
+  channels in FM, the UK's 27/81 channels too, PMR446's 16); Asia-Pacific (Region 3: MW 9 kHz,
+  40 m to 7.2, 2 m 144-148, no repeater offsets built in, as they vary by country; CB on AM);
+  Japan (FM 76-95 MHz since the wide-FM extension, no 60 m, 2 m 144-146, repeaters only on 70 cm
+  (outputs 439-440, -5 MHz) and 23 cm; its eight 27 MHz CB channels); Australia (MW to 1701 kHz,
+  40 m to 7.3, 70 cm 420-450 with the WIA's -7 MHz pairs (2015), 2 m -600 kHz under 147.0 and
+  +600 above, UHF CB's 80 channels with repeaters 750 kHz up on 1-8 and 41-48, 22-23 and 61-63
+  left off); New Zealand (the same UHF CB as PRS, 70 cm -5 MHz). Outside the Americas marine VHF
+  takes the international channel table (the coast's side of the duplex ones, 87 and 88 as
+  ship-to-ship) and there are no NOAA weather, MURS, FRS/GMRS or police and fire bands (public
+  safety is digital nearly everywhere else). FM's de-emphasis follows too: 50 us outside the
+  Americas (the FM receiver's new set_deemphasis; 75 us still everywhere in the Americas, where
+  the receiver's trace is identical to before). Settings keep every region's bands, presets and
+  home channels, so going back finds them; a band the new region lacks moves to FM.
+
+  Analog TV by region too (the owner's: for an old VCR or game console's RF modulator), each
+  channel on its sound carrier, and without the channels since given to mobile phones: Europe,
+  Africa and Asia-Pacific the CCIR plan (E2-E12 at 7 MHz, UHF 21-48 at 8 MHz, sound 5.5 MHz over
+  the picture, PAL's 50 us); the UK & Ireland System I (UHF 21-48, sound 6.0 MHz over: a
+  modulator's channel 36 is 597.25 MHz); Japan NTSC-J (J1-J12, 7 and 8 overlapping, UHF 13-52,
+  75 us); Australia (0-12 with 10 and 11 where they've been since 2001, UHF 28-51 at 7 MHz;
+  channel 0 typed as 0 alone); New Zealand (1-11, UHF 21-48). BTSC was never used with PAL or
+  SECAM (only Brazil's PAL-M): PAL's stereo was A2 (Zweikanalton: Germany, Australia...) or
+  NICAM (the UK, Scandinavia, New Zealand...), and Japan's was EIAJ; the radio plays each one's
+  mono sound, and their stereo could come as add-ons like BTSC.
+
+  Tests: test_bandplan.py (every band in every region sane, homes in their bands, the groups'
+  lines fit; each region's TV, CB, PMR446, UHF CB and marine tables; edges, offsets and steps
+  that differ), test_window.py (Settings > Region: Europe's 9 kHz MW, PMR446 and PAL TV, Japan's
+  FM, Australia's channel 0 and UHF CB, back to the Americas from a band it lacks; saved),
+  test_gnuradio.py (real GNU Radio: a 9.1 kHz tone 3.25 dB louder at 50 us than 75, 1.1 kHz
+  0.54 dB, as calculated). Not done: Eastern Europe's OIRT band and TV channels, China's TV
+  channels (System D), and the NTSC countries of Asia-Pacific (South Korea, Taiwan, the
+  Philippines: their TV channels are the Americas' table).
+- [x] AM at 9 kHz channel spacing. The AM receiver is built round neighbours 10 kHz away: it
+  finds a neighbour by its carrier at 10 kHz, notches the whistle near 10 kHz, opens to 10.2 kHz
+  (NRSC-1, a US rule) and reads the station's width against the noise at 11-12 kHz. In a 9 kHz
+  region neighbours sit 9 kHz away: their whistles aren't notched and don't narrow the filter,
+  and the width reading waits while a neighbour fills 11-12 kHz. Tuning in 9 kHz steps works
+  already (Settings > Region); the receiver's neighbour handling wants the channel spacing as a
+  setting, tested in GNU Radio as the 10 kHz case is.
+
+  Done (December 2026): the AM receiver's set_channel_spacing (feature am_spacing), sent by the
+  window with the mode's settings: 9 kHz wherever the band steps 9 kHz (medium wave outside the
+  Americas, long wave everywhere), else 10 kHz, which stays exactly as it was (the receivers'
+  traces identical but for the new attributes). At 9 kHz: neighbours searched for 9 kHz away; their
+  whistles notched once the filter opens past 8.5 kHz; the widest regular width 9 kHz (past it,
+  the neighbour), the Wide key 11; the neighbour table a kHz lower all through (the neighbour is a
+  kHz closer: -25 dB narrows to 4 kHz, not 5); the width reading's noise reference at 10-11 kHz;
+  4.5 kHz allowed as a broadcast width (Region 1's classic audio width; 5 at 10 kHz), 9 on top;
+  PEAK MOD's path 9 kHz wide; no restore highs (that's for full 10.2 kHz stations). The window's
+  widths there are 2.5, 4.5, 7 and 9 kHz (the Filter keys, Settings > AM width, the Bands & Modes
+  row), the chosen width keeping its place (8 kHz is 7). C/N stays a reading in 10 kHz, as every
+  threshold was tuned to it. Tests: test_am_width.py (stand-in: the widths, the table, Wide, a
+  neighbour at -25 dB, a carrier 9 kHz away found and notched, one 10 kHz away not, the width
+  reading and snapping, no restore, back to 10 kHz as before), test_gnuradio.py (real GNU Radio:
+  a 4.5 kHz station set to 4.5, a 9 kHz one to 9; a carrier at +9012 Hz, -40 dB, found at 9012.0
+  Hz and -40.1 dB, its whistle 53.6 dB down; Wide 11 kHz), test_window.py (Europe's MW offers the
+  9 kHz widths and tells the receiver; back in the Americas, 10.2 again).
+- [x] Tuning steps by mode, with a setting to change them: 5 kHz for AM and narrowband FM on
   the shortwave and amateur bands, 10 Hz or 1 Hz for SSB and CW. Done so far: SSB and CW step
   100 Hz (Fine tune 10 Hz), and a band key brings back exactly where the band was left. The
   setting is still to come.
+  Done (December 2026): Settings > SSB / CW step (10, 50, 100, 500 Hz or 1 kHz) and fine tune (1 or
+  10 Hz); the Bands & Modes display shows the step. AM and narrow FM keep their band's steps (5 kHz
+  on shortwave, the band plan's on the amateur bands). Test: test_window.py (500 Hz and 1 Hz on 20 m).
 - [x] Channelized bands (the owner's idea): CB (40), FRS/GMRS (22; GMRS repeater pairs on
   15-22), weather (WX1-7), MURS (1-5) and marine VHF (US numbering; 18A shows as 18) tune
   channel to channel, in channel order (CB's 23 between 22 and 24), the number keys pick a
@@ -378,6 +540,49 @@ the monitor, and modes on the tuner.
   to 40, marine to 88). No presets there: Memory pressed twice sets the band's home channel,
   and Settings > Reception chooses whether the band key goes to it or to where it was left,
   and whether these bands step by channel or by their ordinary spacing.
+- [x] TV sound (the owner's, December 2026): a TV key in the Broadcast group, channels 2 to 36,
+  each tuned to its sound carrier, 5.75 MHz above the channel's lower edge (channel 2 59.75 MHz,
+  6 87.75, 7 179.75, 13 215.75, 14 475.75, 24 535.75, 36 607.75), on the FM receiver, so the
+  BTSC add-on plays its stereo. Analog TV is off the air, and channels 38 up are mobile phone
+  spectrum since the 600 MHz auction (37 is radio astronomy's): 36 is the last. A channelized
+  band like CB: the CH digits show the channel, the number keys pick one, the tuning keys step
+  over the gaps (6 to 7, 13 to 14), Memory twice sets a home channel; off a channel, 10 kHz steps
+  (stations sat 10 kHz off their channel against co-channel beats). TV pressed again goes to its
+  next range, as Police/Fire does: VHF low (2-6), VHF high (7-13), UHF (14-36), each where it
+  was left; frequencies between them aren't TV. 87.75 MHz typed on FM stays FM. Tests:
+  test_bandplan.py (the channel table, the steps over the gaps, the ranges, which band a
+  frequency is in) and test_window.py (the key, 2 then 4, a step from 6, TV again and again).
+  Named NTSC TV on the displays (NTSC TV VHF LOW, VHF HIGH, UHF): analog only. Digital TV (ATSC)
+  carries its sound in the data of the whole 6 MHz channel, more than an RTL-SDR takes in.
+  Left as it is (the owner's call, December 2026): a mono TV station plays about 9.5 dB quieter
+  than an FM station (25 kHz of deviation is TV sound's 100%, against FM's 75). TV sets are built
+  for 25 kHz, but radios with a TV band played it through their FM detector, quieter, and the
+  TV sound still on the air in the US (the FM6 stations on 87.75 MHz, grandfathered in 2023 beside
+  their digital picture) mostly runs FM radio's 75 kHz with a 19 kHz pilot: a fixed boost would
+  overload it. BTSC stereo is raised to FM's level by its add-on, from its pilot.
+- [ ] The other analog TV stereo systems, as add-ons like BTSC (the owner's, December 2026), for the
+  regions' TV channels (an old VCR, game console or set-top box's RF modulator):
+  - EIAJ (Japan, 1978): L+R on the main carrier, L-R (or a second language) on an FM subcarrier at
+    twice the line rate (31.47 kHz), and a control tone at 3.5 times it (55.07 kHz) saying stereo
+    or dual language. It's all in the composite, so it fits the FM add-on interface as it is.
+  - A2, Zweikanalton (Germany, 1981; Austria, Switzerland, the Netherlands, Australia, South Korea
+    on NTSC): a second FM sound carrier 242.1875 kHz above the first, which carries (L+R)/2 as
+    ever; the second carries R in stereo or the second language, and a pilot at 54.6875 kHz on it,
+    tone-modulated, says which. The second carrier is outside the composite: FM add-ons need the
+    IQ around the station too (an addition to docs/ADDONS.md).
+  - NICAM-728 (the UK 1986, Scandinavia, Spain, New Zealand, Hong Kong...): digital stereo, 728
+    kbit/s DQPSK about 700 kHz wide, 350 kHz above the FM sound carrier on System B/G and 552 kHz
+    on the UK's System I; within the dongle's 2.4 Msps, but it needs the IQ as A2 does, and a
+    digital decoder (de-interleaving, 10-bit companded audio with scale factors, parity).
+  SECAM L in France carried its sound in AM (at 6.5 MHz), so France's channels would want the AM
+  receiver. Bench check: the owner's HackRF can send each, as it sends BTSC.
+- [ ] The military airband (the owner's, December 2026): 225 to 400 MHz, AM, 25 kHz channels, the
+  UHF band air forces use worldwide (NATO's, and also the US, Japanese, Australian and New
+  Zealand forces'), a classic scanner band. A Public group key (MIL) in every region where it
+  applies, which is all seven today; the air traffic at military airfields is plain AM, though
+  some traffic is encrypted or frequency-hopping (HAVE QUICK) and some of the band is satellite
+  links. The airband's 8.33 kHz channels in Europe are civil VHF only; the military band stays at
+  25 kHz.
 - [x] Presets by band (the owner's choice over pages): 24 for each band, except the
   channelized ones; a preset stores band, mode, frequency and filter, and on narrow FM the
   repeater offset (or Rev) and the PL tone. Existing presets carry over (FM to FM, AM to the
@@ -386,6 +591,11 @@ the monitor, and modes on the tuner.
   on narrow FM the offset, the tone and tone squelch (in the settings file as
   'NFM 146.94 OFS-600 PL100.0 TSQ'); on SSB, CW and sync AM the filter ('HF 14.0525 CW W500').
   AM's width stays a setting of its own, as before.
+- [x] Preset names (December 2026): Settings > Presets names the band's presets (a repeater's
+  call sign, a club's name), shown on the tuner's text row while you're on one (station data
+  from the station itself comes first). Kept in quotes at the end of the preset in the
+  settings file ('NFM 146.94 OFS-600 PL100.0 "W4DOC"'); storing the same frequency again keeps
+  its name.
 
 ## Phase 6: Shortwave, VHF/UHF and more analog modes
 
@@ -681,6 +891,51 @@ item's GNU Radio test should score the same way.
   station in its mush zone at night, and of a station with neighbours 10 kHz away on both
   sides, to replay here through the real receiver, before and after.
 
+## Phase 6C: A code review, less CPU, and other SDRs
+
+Asked for in December 2026, after a long run of features: a step back to tidy up, then more
+hardware. They go together: the review decides how the receivers open their hardware and at
+what rates, which is most of what another SDR needs.
+
+- [ ] A full code review: every module read through for what's grown tangled as features were
+  added. What to look for: long functions in `radio/ui/app.py` (about 3,100 lines: the tuning,
+  presets, recorder and display logic could be modules of their own, as the Settings and
+  Advanced windows already are), settings reading and writing in one place with one table of
+  keys, repeated code between the AM, HF and narrow FM receivers (their front ends are much
+  alike), names and comments that no longer match, dead code. No change in behaviour: proved
+  with the trace tool and pixel-for-pixel screenshots, as the Phase 2 split was.
+- [ ] Less CPU. Measure first (per block: GNU Radio's performance counters, or timing the
+  Python blocks), then the cheap wins before any porting:
+  - the Python blocks (blankers, sync AM, hiss reduction, hum, the meters) are numpy, but a call
+    costs per call and per copy: bigger pieces, fewer copies, float32 throughout
+  - decimate earlier and run filters at the lowest rate that holds the signal (FM at a lower
+    sample rate, already on the list, is the big one: 2.4 Msps is 2.5 times the others)
+  - the window: the displays already redraw only when what they show changes; measure the
+    meters, the scope and the Advanced window's readings, and take no readings for a unit
+    that's hidden
+  - what's left hot after that can move into C++: an out-of-tree GNU Radio module (gr-modtool)
+    for the blocks now in Python. That means a compiled package for Windows and Linux to
+    build and ship, so only for what measuring shows is worth it.
+- [ ] Other SDRs, the Airspy HF+ Discovery first. It covers 0.5 kHz to 31 MHz and 64 to 260 MHz
+  (FM broadcast, airband and the 2 m band included) with far more dynamic range than an
+  RTL-SDR (110 dB blocking dynamic range on HF, a preselector, a 6 dB-step attenuator and
+  AGC), at well under 1 Msps; libairspyhf drives it, and gr-osmosdr (airspyhf=0) and SoapySDR
+  (driver=airspyhf) both reach it. What the radio needs:
+  - a device setting (Settings, and `--device` on the command line) that the receivers' source
+    opener (`_make_source`, one place) uses, osmosdr or SoapySDR arguments by device
+  - the receivers at the device's own rates: AM, narrow FM and HF assume 960 ksps from the
+    dongle and FM 2.4 Msps. The playback source already resamples a recording to the
+    receiver's rate, which shows the way; better, decimate from what the device sends, and FM at
+    under 1 Msps (the lower-rate FM item above) so the HF+ can play FM broadcast
+  - gain by device: an attenuator and AGC thresholds in place of the RTL tuner's gain table,
+    the Clip reading from the device's own overload flag where it has one; the S-meter
+    calibrated per device
+  - no direct-sampling crossover or upconverter for a receiver that tunes HF itself
+  - a stand-in device in the tests at the HF+'s rates, and `rx_check.py` naming the device; the
+    bench check is the owner's, once there's one on the bench
+  Others after it as asked: Airspy R2 and Mini, SDRplay (through SoapySDR), HackRF as a
+  receiver.
+
 ## Phase 7: Amateur digital modes
 
 - [ ] Automatic identification of digital signals. Each system has its own modulation, symbol
@@ -692,7 +947,12 @@ item's GNU Radio test should score the same way.
   they fit
 - [ ] Voice on D-STAR, DMR, System Fusion and NXDN uses DVSI's proprietary AMBE codecs (P25
   uses IMBE). Decoding it raises the same kind of patent and licensing question as HD Radio,
-  so identification and header data only until that's settled.
+  so identification and header data only until that's settled. Talked over in December 2026:
+  the way that keeps this repository clear is to leave codecs out of it altogether. The radio
+  can hand the demodulated bits to a decoder the listener installs themselves (an add-on, as
+  PMDS is, or an outside program such as DSD-FME), or to a licensed DVSI hardware vocoder
+  (ThumbDV and similar, AMBE-3000 chips): that route is licensed, and the radio would only
+  carry the serial protocol.
 
 ## Back burner: DRM and HD Radio
 

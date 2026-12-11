@@ -46,7 +46,8 @@ def main():
                                                      '22', '19', '16', '15', '13', '11'], ' '.join(sw))
     check("amateur keys as on the mock-up", ham == ['160', '80', '60', '40', '30', '20', '17', '15', '12',
                                                     '10', '6', '2', '1.25', '70cm', '33cm', '23cm'], ' '.join(ham))
-    check('broadcast: LW, MW, FM together', [b.label for b in B.BANDS if b.group == 'broadcast'] == ['LW', 'MW', 'FM'])
+    check('broadcast: LW, MW, FM, TV together',
+          [b.label for b in B.BANDS if b.group == 'broadcast'] == ['LW', 'MW', 'FM', 'TV'])
     bad = [b.key for b in B.BANDS if b.hi > 1766 * M or b.lo < 100 * k]
     check("all within an RTL-SDR's reach (100 kHz to 1766 MHz)", not bad, ', '.join(bad))
 
@@ -110,17 +111,122 @@ def main():
     check('GMRS repeaters on 15-22 (+5 MHz), none on FRS 1-7',
           B.repeater_offset(frs, B.channel_freq(frs, 18)) == 5 * M and B.repeater_offset(frs, B.channel_freq(frs, 3)) == 0)
     check('top channel numbers: CB 40, marine 88', (B.top_channel(cb), B.top_channel(mar)) == (40, 88))
+    tv = B.band('TV')
+    check('TV: channels 2 to 36, on the FM receiver', [l for l, _, _ in tv.channels] == [str(n) for n in range(2, 37)]
+          and B.MODE_RX[tv.mode] == 'FM' and B.top_channel(tv) == 36)
+    for n, f in ((2, 59.75), (4, 71.75), (5, 81.75), (6, 87.75), (7, 179.75), (13, 215.75), (14, 475.75),
+                 (24, 535.75), (36, 607.75)):
+        got = B.channel_freq(tv, n)
+        check(f'TV channel {n} sounds on {f:g} MHz', got is not None and abs(got - f * M) < 1, f'{(got or 0) / M:g}')
+    steps = [B.channel_at(tv, B.next_channel(tv, B.channel_freq(tv, n), +1)) for n in (4, 6, 13, 36)]
+    check('TV steps 4>5, 6>7, 13>14, 36>2 over the gaps', steps == ['5', '7', '14', '2'], ' '.join(steps))
+    check('TV steps through VHF low, VHF high and UHF, named NTSC', [r[3] for r in tv.ranges] ==
+          ['NTSC TV VHF LOW', 'NTSC TV VHF HIGH', 'NTSC TV UHF'])
+    check('off a channel, TV tunes in 10 kHz steps', abs(B.snap(tv, 535.7537 * M) - 535.75 * M) < 1
+          and B.step(tv, 535.75 * M) == 10 * k)
 
     print('Which band a frequency is in')
     for f, prefer, want in ((7200 * k, None, 'SW41'), (7100 * k, None, 'HAM40'), (162.55 * M, None, 'WX'),
                             (156.8 * M, None, 'MARINE'), (153.0 * M, None, 'MURS'), (90.5 * M, None, 'FM'),
-                            (7200 * k, 'HAM40', 'HAM40'), (5 * M, None, 'SW60'), (300 * M, None, None)):
+                            (7200 * k, 'HAM40', 'HAM40'), (5 * M, None, 'SW60'), (300 * M, None, None),
+                            (535.75 * M, None, 'TV'), (179.75 * M, None, 'TV'), (87.75 * M, None, 'FM'),
+                            (87.75 * M, 'TV', 'TV'), (100 * M, 'TV', 'FM'), (146.52 * M, 'TV', 'HAM2')):
         got = B.band_for(f, prefer)
         got = got.key if got else None
         check(f'{f / M:g} MHz' + (f' (on {prefer})' if prefer else ''), got == want, f'{got} (want {want})')
 
+    regions()
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0
+
+
+def regions():
+    """Settings > Region: every region's plan sane, and its channel tables where they count."""
+    print('Regions')
+    check('seven regions', B.REGION_KEYS == ('americas', 'europe', 'uk', 'asia', 'japan', 'australia', 'nz'))
+    titles = {'broadcast': 'BROADCAST', 'shortwave': 'SHORTWAVE', 'amateur': 'AMATEUR', 'public': 'PUBLIC',
+              'personal': 'PERSONAL'}
+    for r in B.REGIONS:
+        B.set_region(r.key)
+        bad = [b.key for b in B.BANDS if not (0 < b.lo < b.hi and 0 < b.step < b.hi - b.lo)]
+        bad += [f'{b.key} part' for b in B.BANDS for lo, hi, m in b.parts
+                if m not in B.MODES or not (b.lo <= lo < hi <= b.hi)]
+        bad += [f'{b.key} {l}' for b in B.BANDS for l, f, _ in b.channels if not B.in_band(b, f)]
+        bad += [b.key for b in B.BANDS if b.channels and len({l for l, _, _ in b.channels}) != len(b.channels)]
+        bad += [f'{b.key} offsets' for b in B.BANDS for lo, hi, _ in b.offsets if not b.lo <= lo < hi <= b.hi]
+        bad += [b.key for b in B.BANDS if b.hi > 1766 * M or b.lo < 100 * k or b.group not in B.GROUPS]
+        bad += [b.key for b in B.BANDS if b.mode not in B.MODES]
+        bad += [k_ for k_ in B.HOME if k_ in B.BY_KEY and not B.in_band(B.BY_KEY[k_], B.HOME[k_])]
+        bad += [g for g in titles if not any(b.group == g for b in B.BANDS)]
+        bad += [g for g in titles if len(titles[g]) + 2 + len(B.group_info(g)) > 50]
+        bad += ['keys repeat'] if len(B.BY_KEY) != len(B.BANDS) else []
+        check(f'{r.name}: every band sane, homes in their bands', not bad, ', '.join(bad))
+        sw = [b.key for b in B.BANDS if b.group == 'shortwave']
+        check(f'{r.name}: the same shortwave bands', len(sw) == 14 and B.BY_KEY['SW31'].lo == 9400 * k)
+
+    def at(region, key, n, mhz):
+        B.set_region(region)
+        got = B.channel_freq(B.band(key), n)
+        check(f'{region} {key} {n} on {mhz:g} MHz', got is not None and abs(got - mhz * M) < 1,
+              f'{(got or 0) / M:g}')
+    for n, f in ((2, 53.75), (4, 67.75), (5, 180.75), (12, 229.75), (21, 476.75), (48, 692.75)):
+        at('europe', 'TV', n, f)
+    for n, f in ((21, 477.25), (36, 597.25), (48, 693.25)):
+        at('uk', 'TV', n, f)
+    for n, f in ((1, 95.75), (3, 107.75), (4, 175.75), (7, 193.75), (8, 197.75), (12, 221.75), (13, 475.75),
+                 (52, 709.75)):
+        at('japan', 'TV', n, f)
+    for n, f in ((0, 51.75), (2, 69.75), (3, 91.75), (5, 107.75), (6, 180.75), (10, 215.75), (12, 229.75),
+                 (28, 532.75), (51, 693.75)):
+        at('australia', 'TV', n, f)
+    for n, f in ((1, 50.75), (3, 67.75), (4, 180.75), (11, 229.75), (21, 476.75), (48, 692.75)):
+        at('nz', 'TV', n, f)
+    for region, key, n, f in (('europe', 'PMR446', 1, 446.00625), ('europe', 'PMR446', 16, 446.19375),
+                              ('uk', 'CBUK', 1, 27.60125), ('uk', 'CBUK', 40, 27.99125), ('europe', 'CB', 19, 27.185),
+                              ('japan', 'CB', 1, 26.968), ('japan', 'CB', 8, 27.144),
+                              ('australia', 'UHFCB', 1, 476.425), ('australia', 'UHFCB', 40, 477.400),
+                              ('australia', 'UHFCB', 41, 476.4375), ('australia', 'UHFCB', 80, 477.4125),
+                              ('nz', 'UHFCB', 11, 476.675), ('europe', 'MARINE', 16, 156.8),
+                              ('europe', 'MARINE', 1, 160.65), ('europe', 'MARINE', 60, 160.625),
+                              ('europe', 'MARINE', 88, 157.425), ('japan', 'MARINE', 28, 162.0)):
+        at(region, key, n, f)
+    B.set_region('australia')
+    ucb = B.band('UHFCB')
+    check('UHF CB: no 22, 23, 61-63; repeaters 1-8, 41-48 in 750 kHz up',
+          all(B.channel_freq(ucb, n) is None for n in (22, 23, 61, 62, 63))
+          and B.repeater_offset(ucb, B.channel_freq(ucb, 3)) == 750 * k
+          and B.repeater_offset(ucb, B.channel_freq(ucb, 45)) == 750 * k
+          and B.repeater_offset(ucb, B.channel_freq(ucb, 11)) == 0)
+    check("Australia: 40 m to 7.3 MHz, MW to 1701 kHz", B.band('HAM40').hi == 7300 * k and B.band('MW').hi == 1701 * k)
+    check('Australia: 70 cm repeaters -7 MHz', B.repeater_offset(B.band('HAM70'), 438.5 * M) == -7 * M)
+    check('New Zealand calls its UHF CB PRS', (B.set_region('nz') or B.band('UHFCB').label) == 'PRS')
+    B.set_region('europe')
+    check('Europe: MW 531-1602 kHz in 9 kHz, FM 87.5-108 in 100 kHz',
+          (B.band('MW').lo, B.band('MW').hi, B.band('MW').step, B.band('FM').hi, B.band('FM').step)
+          == (531 * k, 1602 * k, 9 * k, 108 * M, 100 * k))
+    check('Europe: airband in 8.33 kHz channels', abs(B.snap(B.band('AIR'), 118.009 * M) - 118.008333 * M) < 1)
+    check('Europe: 40 m 7.0-7.2, 2 m 144-146, a 4 m band', B.band('HAM40').hi == 7200 * k
+          and B.band('HAM2').hi == 146 * M and 'HAM4' in B.BY_KEY)
+    check('Europe: 70 cm repeaters -7.6 MHz, CB in FM', B.repeater_offset(B.band('HAM70'), 439.0 * M) == -7.6 * M
+          and B.band('CB').mode == 'NFM2')
+    check('Europe: no MURS, weather, police, FRS', not {'MURS', 'WX', 'PUBLIC', 'FRS'} & set(B.BY_KEY))
+    check('Europe: TV 49 up is mobile phones now', B.channel_freq(B.band('TV'), 49) is None
+          and B.band_for(700 * M) is None)
+    B.set_region('uk')
+    check("UK: 70 cm repeaters reversed (433.2 out, +1.6 MHz)", B.repeater_offset(B.band('HAM70'), 433.2 * M) == 1.6 * M)
+    B.set_region('japan')
+    check('Japan: FM 76-95 MHz, no 60 m, 2 m 144-146', (B.band('FM').lo, B.band('FM').hi) == (76 * M, 95 * M)
+          and 'HAM60' not in B.BY_KEY and B.band('HAM2').hi == 146 * M)
+    check('Japan: 90 MHz is FM; 95.75 on TV is channel 1', B.band_for(90 * M).key == 'FM'
+          and B.band_for(95.75 * M, 'TV').key == 'TV' and B.channel_at(B.band('TV'), 95.75 * M) == '1')
+    check('Japan: 70 cm repeaters -5 MHz, none on 2 m', B.repeater_offset(B.band('HAM70'), 439.5 * M) == -5 * M
+          and not B.band('HAM2').offsets)
+    check('Japan: TV ends at 52 (53 up is mobile)', B.top_channel(B.band('TV')) == 52)
+    for region, fm, tv in (('americas', 75, 75), ('europe', 50, 50), ('japan', 50, 75), ('australia', 50, 50)):
+        B.set_region(region)
+        check(f'{region}: de-emphasis FM {fm} us, TV {tv} us',
+              (B.fm_deemphasis_us('FM'), B.fm_deemphasis_us('TV')) == (fm, tv))
+    B.set_region('americas')
 
 
 if __name__ == '__main__':

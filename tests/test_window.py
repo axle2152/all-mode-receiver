@@ -103,6 +103,26 @@ def child(appdir, band, fonts, secs):
                 if not (isinstance(after[mine], bool) and after[mine] == (not before[mine])
                         and after[1 - mine] == before[1 - mine]):
                     problems.append(f'Settings: clicking {name} went {before} -> {after}')
+        # Settings > Panel > Finish: all three panels redrawn in it, the printing to match, saved
+        import json
+        from radio.ui.theme import FINISHES
+        drawn, plate = [], A.panel_plate
+        A.panel_plate = lambda finish, *a, **kw: drawn.append(finish) or plate(finish, *a, **kw)
+        try:
+            for text, key in (('WOODGRAIN', 'wood'), ('GUNMETAL', 'gunmetal'), ('SILVER', 'silver')):
+                b = find(root, text)
+                if b is None:
+                    problems.append(f'Settings: no {text} finish')
+                    continue
+                drawn.clear()
+                b.invoke()
+                saved = json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
+                if (app.finish, drawn, app._ink is FINISHES[key], saved.get('finish')) != \
+                        (key, [key] * 3, True, key):
+                    problems.append(f'Settings: {text} gave finish {app.finish!r}, drew {drawn}, '
+                                    f'saved {saved.get("finish")!r}')
+        finally:
+            A.panel_plate = plate
         app._toggle_settings()
         real_print('INFO Settings clicks:', 'ok' if not problems else '; '.join(problems))
 
@@ -165,7 +185,7 @@ def child(appdir, band, fonts, secs):
         root.after(250, sample)
 
     def finish():
-        if 'keys' in done and not done['keys'] and time.monotonic() - t_start < secs + 20:
+        if 'keys' in done and not done['keys'] and time.monotonic() - t_start < secs + 40:
             root.after(500, finish)                     # the key checks are still going
             return
         path = getattr(F.font('vfd', 20), 'path', None)
@@ -181,8 +201,19 @@ def child(appdir, band, fonts, secs):
         """The pretend add-on's station data on the dot matrix and in Advanced; alert; key I."""
         now = time.monotonic()
         call, ps, rt = app._rds_fields(app.tb, now)
-        if (call.strip(), ps.strip()) != ('WAAA', 'TESTING') or not rt.startswith('Testing one'):
+        loop = 'Testing one two three' + ' ' * 4          # longer than its field: it scrolls
+        if (call.strip(), ps.strip()) != ('WAAA', 'TESTING') or not rt.strip() or rt not in loop + loop:
             problems.append(f'add-on: dot matrix shows {(call, ps, rt)!r}')
+        # out of sync: the station's data held through a dropout, then the band; back with sync
+        from types import SimpleNamespace
+        lost = SimpleNamespace(rds_synced=False, rds_pi=0x54A8, rds_ps='TESTING', rds_rt='', rds_call='WAAA',
+                               addons=[object()], station={}, addon_stereo=None, stereo_indicator=False)
+        app._sync_seen_t = now
+        held, gone = app._rds_fields(lost, now + 25)[1].strip(), app._rds_fields(lost, now + 31)
+        lost.rds_synced = True
+        back = app._rds_fields(lost, now + 32)[1].strip()
+        if (held, gone, back) != ('TESTING', ('', '', ''), 'TESTING'):
+            problems.append(f'add-on out of sync: held {held!r}, after 31 s {gone!r}, back {back!r}')
         app._toggle_advanced()
         root.update()
         root.after(1500, addon_checks_2)
@@ -208,7 +239,7 @@ def child(appdir, band, fonts, secs):
         the panels rebuilt in place at the new scale, the choice saved, and 'fit' right for
         1080p, 4K and 720p screens."""
         import json
-        from radio.ui.theme import BASE_W
+        from radio.ui.theme import BASE_W, SOFT_Y
         mine = []
         done['keys'] = False
 
@@ -220,7 +251,7 @@ def child(appdir, band, fonts, secs):
 
         class OnTheUnit:
             """A band (or mode) picked on the Bands & Modes unit, as a person would: its group key,
-            then its soft key, paging with MORE> (or the group key again) until it's there."""
+            then its soft key, paging with MORE (or the group key again) until it's there."""
             def __init__(self, ident, group):
                 self.ident, self.group = ident, group
 
@@ -235,7 +266,7 @@ def child(appdir, band, fonts, secs):
             return next((k for k in app.keys if k.canvas is canvas and k.legend == legend), None)
 
         def soft_keys():
-            return [k for k in app.keys if k.canvas is app.bcanvas and k.legend == '' and k.box[1] == 146]
+            return [k for k in app.keys if k.canvas is app.bcanvas and k.legend == '' and k.box[1] == SOFT_Y[0]]
 
         def pick(ident, group):
             gk = key_on(app.bcanvas, dict(MENU_GROUPS)[group])
@@ -247,7 +278,7 @@ def child(appdir, band, fonts, secs):
                 if i is not None:
                     press(soft_keys()[i])
                     return True
-                press(soft_keys()[len(items) - 1])     # MORE>
+                press(soft_keys()[len(items) - 1])     # MORE
             return False
 
         def pick_mode(m):
@@ -410,6 +441,88 @@ def child(appdir, band, fonts, secs):
             if round(app.freq) != 26995000 or ch():
                 mine.append(f'ordinary steps on CB from 26.985: {app.freq / 1e6:g} MHz, CH {ch()!r}')
             app.channel_steps, app.band_key_goes = True, 'home'
+            # TV: channels 2 to 36 on the FM receiver, each on its sound carrier; CH shows the channel
+            kb['TV'] = key_for_band('TV')
+            status = lambda: app._menu_state()['rows'][0]
+            press(kb['TV'])
+            if (app.bandkey, app.band, app.mode, round(app.freq), ch()) != ('TV', 'FM', 'FM', 59750000, '2'):
+                mine.append(f'TV key: band {app.bandkey} on {app.band} in {app.mode} at {app.freq / 1e6:g} MHz, '
+                            f'CH {ch()!r} (want FM on 59.75, channel 2)')
+            app._digit(2)
+            app._digit(4)
+            if (round(app.freq), ch()) != (535750000, '24') or not status().startswith('NTSC TV UHF') \
+                    or 'CHANNEL 24' not in status():
+                mine.append(f'2 then 4 on TV: {app.freq / 1e6:g} MHz, CH {ch()!r}, status {status()!r}')
+            app._pick(6)
+            app._step(+1, manual=True)                  # 6 to 7, over FM and the airband
+            if (app.bandkey, round(app.freq), ch()) != ('TV', 179750000, '7'):
+                mine.append(f'a step up from TV 6: {app.bandkey} at {app.freq / 1e6:g} MHz, CH {ch()!r} (want 7)')
+            got = []
+            for _ in range(3):                          # TV again: the next range, as left there
+                press(kb['TV'])
+                got.append(ch())
+            if got != ['14', '2', '7']:
+                mine.append(f'TV pressed again and again: CH {got} (want 14, 2, 7)')
+            press(kb['FM'])
+            app._direct = '87.75'                       # channel 6's sound typed on FM: stays FM
+            app._direct_enter()
+            if (app.bandkey, round(app.freq)) != ('FM', 87750000):
+                mine.append(f'typed 87.75 on FM: {app.bandkey} at {app.freq / 1e6:g} MHz (want FM)')
+            # Settings > Region: another region's plan, its bands and channels, and back
+            press(kb['MW'])
+            app._set_region('europe')
+            if (BP.REGION, app.region, app.bandkey) != ('europe', 'europe', 'MW') or 'WX' in BP.BY_KEY \
+                    or (round(app.freq) - 531000) % 9000 or not 531e3 <= app.freq <= 1602e3:
+                mine.append(f'Europe from MW: region {BP.REGION}/{app.region}, {app.bandkey} at '
+                            f'{app.freq / 1e3:g} kHz (want MW on its 9 kHz steps)')
+            from radio.ui.constants import AM_WIDTHS, AM_WIDTHS_9
+            app._apply_mode()                           # (as every tick does)
+            choices, cur = app._filter_choices()
+            labels = [w.cget('text') for w in app._amw_keys]
+            tb_sp = getattr(app.tb, 'spacing', None) if app.tb is not None and app.tb.BAND == 'AM' else 9000.0
+            if (choices, cur) != (list(AM_WIDTHS_9) + ['WIDE'], AM_WIDTHS_9[AM_WIDTHS.index(app.am_normal_hz)]) \
+                    or labels != ['2.5 kHz', '4.5 kHz', '7 kHz', '9 kHz'] or tb_sp != 9000.0 \
+                    or '4.5' not in app._menu_filter_row():
+                mine.append(f'Europe MW, 9 kHz apart: filters {choices} at {cur}, Settings keys {labels}, '
+                            f'receiver spacing {tb_sp}, row {app._menu_filter_row()!r}')
+            press(key_for_band('PMR446'))
+            labels = app._menu_state()['rows'][3]
+            if (app.bandkey, app.mode, round(app.freq), ch()) != ('PMR446', 'NFM2', 446006250, '1') \
+                    or 'PMR' not in labels or 'FRS' in labels:
+                mine.append(f'Europe, PMR446: {app.bandkey} in {app.mode} at {app.freq / 1e6:g} MHz, '
+                            f'CH {ch()!r}, keys {labels!r}')
+            press(key_for_band('TV'))                   # where TV was left (US 7: Europe's 5), then 2
+            near = ch()
+            app._pick(2)
+            if (near, round(app.freq), ch()) != ('5', 53750000, '2') or not status().startswith('PAL TV VHF LOW') \
+                    or BP.fm_deemphasis_us(app.bandkey) != 50:
+                mine.append(f'Europe, TV: first CH {near!r}, then {app.freq / 1e6:g} MHz, CH {ch()!r}, '
+                            f'status {status()!r}')
+            app._set_region('japan')
+            press(key_for_band('FM'))
+            if (BP.REGION, app.bandkey) != ('japan', 'FM') or not 76e6 <= app.freq <= 95e6:
+                mine.append(f'Japan, FM: {BP.REGION}, {app.bandkey} at {app.freq / 1e6:g} MHz (want 76-95)')
+            app._set_region('australia')
+            press(key_for_band('TV'))
+            app._digit(0)
+            app._entry_timeout()                        # 0 alone: Australia's channel 0
+            if (round(app.freq), ch()) != (51750000, '0'):
+                mine.append(f'Australia, TV 0: {app.freq / 1e6:g} MHz, CH {ch()!r}')
+            press(key_for_band('UHFCB'))
+            if (app.bandkey, ch(), app.mode) != ('UHFCB', '11', 'NFM2'):
+                mine.append(f'Australia, UHF CB: {app.bandkey}, CH {ch()!r} in {app.mode} (want 11, NFM2)')
+            app._set_region('americas')                 # no UHF CB there: FM
+            if (BP.REGION, app.bandkey) != ('americas', 'FM') or not 87.5e6 <= app.freq <= 107.9e6:
+                mine.append(f'back to the Americas from UHF CB: {BP.REGION}, {app.bandkey} at {app.freq / 1e6:g} MHz')
+            press(kb['MW'])
+            app._apply_mode()
+            if (round(app.freq) - 530000) % 10000 or app._filter_choices()[0][:4] != list(AM_WIDTHS) \
+                    or [w.cget('text') for w in app._amw_keys][3] != '10.2 kHz':
+                mine.append(f'Americas MW: {app.freq / 1e3:g} kHz (want its 10 kHz steps), filters '
+                            f'{app._filter_choices()[0]}')
+            with open(os.path.join(appdir, 'quartz_tuner_settings.json')) as f:
+                if json.load(f).get('region') != 'americas':
+                    mine.append('the region was not saved')
             # presets are by band: the same number holds a different station on each
             press(kb['FM'])
             app._tune_to(90.9e6)
@@ -614,6 +727,15 @@ def child(appdir, band, fonts, secs):
             app._step(+1, manual=True)
             if round(app.freq) != 14200200:
                 hf.append(f'a step from 14200.11 kHz: {app.freq:.0f} Hz (want back on 100 Hz: 14200200)')
+            app._ssb_tuning_changed('ssb_step', 500)    # Settings > SSB / CW step and fine tune
+            app._ssb_tuning_changed('ssb_fine', 1)
+            app._step(+1, manual=True)
+            app._fine(-1)
+            if (round(app.freq), 'STEP 500 Hz' in app._menu_state()['rows'][0]) != (14200499, True):
+                hf.append(f'500 Hz step and 1 Hz fine tune from 14200.2 kHz: {app.freq:.0f} Hz (want 14200499), '
+                          f'status {app._menu_state()["rows"][0]!r}')
+            app._ssb_tuning_changed('ssb_step', 100)
+            app._ssb_tuning_changed('ssb_fine', 10)
             root.after(3000, hf_2)                     # the HF receiver starts
 
         def hf_2():
@@ -739,16 +861,17 @@ def child(appdir, band, fonts, secs):
             press(tk_['SW'])
             got.append((app.bandkey, tk_['SW']._down))
             press(tk_['SW'])
-            rows = app._menu_state()['rows']
+            menu = app._menu_state()
+            rows, (c0, n) = menu['rows'], menu['cursor'] or (0, 0)
             got.append((app.bandkey, app.menu_group))
             if got != [('FM', True), ('MW', True), ('LW', True), ('SW41', True), ('SW31', 'shortwave')] \
-                    or '[31]' not in rows[3]:
-                hf.append(f'the tuner band keys: {got}, soft labels {rows[3]!r}')
+                    or rows[3][c0:c0 + n] != '31':
+                hf.append(f'the tuner band keys: {got}, soft labels {rows[3]!r}, underlined {rows[3][c0:c0 + n]!r}')
             ka = key_on(app.bcanvas, 'Amateur')        # a long group: its key again shows its next page
             press(ka)
             first = app._menu_items()[0][2]
             press(ka)
-            if (first, app._menu_items()[0][2], app._menu_items()[-1][0]) != ('HAM160', 'HAM10', 'MORE>'):
+            if (first, app._menu_items()[0][2], app._menu_items()[-1][0]) != ('HAM160', 'HAM10', 'MORE'):
                 hf.append(f'Amateur key and again: pages start {first}, {app._menu_items()[0][2]}')
             for m in ('AM', 'SAM_U'):                 # the Mode row starts with the mode in use
                 pick_mode(m)
@@ -759,6 +882,156 @@ def child(appdir, band, fonts, secs):
             press(kb['MW' if band == 'AM' else 'FM'])
             problems.extend(hf)
             real_print('INFO SSB, CW, sync AM and Width:', 'ok' if not hf else '; '.join(hf))
+            rec_0(time.monotonic())
+
+        # ---- the recorder (Rec, Play, Stop on the Monitor unit) and preset names
+        import json as _json
+        import wave
+        import numpy as np
+        from collections import namedtuple
+        rc = []
+        usage = A.shutil.disk_usage
+        Usage = namedtuple('Usage', 'total used free')
+        app.rec_folder = os.path.join(appdir, 'recordings')
+        rec_key, stop_key = (key_for(f) for f in (app._rec_key, app._stop_key))
+        play_key = next((k for k in app.keys if k.on_release == app._play_key), None)   # acts on release
+        msg = lambda: app._dm_msg[0] if app._dm_msg else ''
+        lit = lambda name: name in app._vfd_state()['legends']
+
+        def rec_press():
+            """Rec, a separate press (not the second of a double click)."""
+            app._rec_key_t = -1e9
+            press(rec_key)
+
+        def rec_0(t0):
+            if (app._live_tb is None or app._live_tb is not app.tb or app._restart_req) \
+                    and time.monotonic() - t0 < 8:
+                root.after(200, lambda: rec_0(t0))          # the receiver is still starting
+                return
+            rec_1()
+
+        def rec_1():
+            if None in (rec_key, stop_key, play_key):
+                rc.append('Rec, Play or Stop key missing')
+                return rec_end()
+            app.rec_what, app.rec_audio_fmt = 'both', 'wav'
+            tb = app.tb
+            rec_press()
+            press(rec_key)                              # a double click: one press, still recording
+            r = app._rec
+            if r is None or not rec_key._down or not lit('REC'):
+                rc.append(f'Rec: not recording ({msg()!r}; receiver started {app._live_tb is app.tb}, '
+                          f'restart asked {app._restart_req}, {app._status})')
+                return rec_end()
+            meta = A.REC.read_meta(r['base'] + '.cs8')
+            if not os.path.exists(r['base'] + '.wav') or not meta or meta['rate'] != tb.samp_rate \
+                    or meta['rf_center_hz'] != tb.rf_center_hz() or meta['band'] != app.band:
+                rc.append(f'Rec: files {os.listdir(app.rec_folder)}, IQ notes {meta}')
+            f0 = app.freq                               # recording IQ, tuning is held
+            app._step(+1, manual=True)
+            if app.freq != f0 or 'STOP IT TO TUNE' not in msg() or app._band_key('FM' if band == 'AM' else 'MW'):
+                rc.append(f'IQ recording: tuning not held ({app.freq} from {f0}, {msg()!r})')
+            A.shutil.disk_usage = lambda p: Usage(1 << 40, 0, 600 << 20)   # 600 MB left
+            app._rec_tick(time.monotonic() + 5)
+            if app._rec is not None or 'DISK NEARLY FULL' not in msg():
+                rc.append(f'disk nearly full: still recording ({msg()!r})')
+            rec_press()
+            if app._rec is not None or msg() != 'REC: DISK NEARLY FULL':
+                rc.append(f'disk nearly full: Rec started ({msg()!r})')
+            A.shutil.disk_usage = usage
+            app.rec_what = 'audio'                      # audio: carries on across a change of band
+            rec_press()
+            r = app._rec
+            app._step(+1, manual=True)
+            if r is None or r['iq'] is not None or app.freq == f0:
+                rc.append(f'audio recording: {r}, tuned {app.freq} from {f0}')
+                return rec_end()
+            press(kb['FM' if band == 'AM' else 'MW'])
+            root.after(3000, rec_2)
+
+        def rec_2():
+            r = app._rec
+            if r is None or app._live_tb is None or r['tb'] is not app._live_tb:
+                rc.append('audio recording: not carried on into the new receiver')
+            press(stop_key)
+            if app._rec is not None or not msg().startswith('REC STOPPED') or lit('REC'):
+                rc.append(f'Stop: still recording ({msg()!r})')
+            try:
+                with wave.open(r['base'] + '.wav') as w:
+                    if (w.getnchannels(), w.getframerate()) != (2, 48000):
+                        rc.append(f'audio recording: WAV {w.getnchannels()} ch {w.getframerate()} Hz')
+            except Exception as e:
+                rc.append(f'audio recording: WAV unreadable ({e})')
+            # preset names: kept in the settings file, shown on the dot matrix, named in Settings
+            c = app._parse_channel('NFM 146.94 OFS-600 PL100.0 TSQ "W4DOC"')
+            if not c or c.get('name') != 'W4DOC' or \
+                    app._channel_text(c) != 'NFM 146.94 OFS-600 PL100.0 TSQ "W4DOC"':
+                rc.append(f'preset name: read {c}, written {c and app._channel_text(c)!r}')
+            lst = app._band_presets()
+            lst[0] = {'band': app.band, 'freq': app._out_freq(), 'mode': app.mode, 'name': 'Club net'}
+            if app._text_lines(app.tb, ('', '', ''))[0] != ('', '', 'CLUB NET'):
+                rc.append(f'preset name: tuner shows {app._text_lines(app.tb, ("", "", ""))[0]}')
+            app._toggle_settings()
+            app._tab_var.set('presets')
+            app._presets_refresh()
+            row = app._pre_rows[0]
+            if row[1].get() != 'Club net' or 'MHz' not in row[0].cget('text') and 'kHz' not in row[0].cget('text'):
+                rc.append(f'Settings > Presets: {row[0].cget("text")!r} {row[1].get()!r}')
+            row[1].set('  W4DOC  "net" ')
+            app._preset_named(0)
+            app._toggle_settings()
+            saved = _json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
+            if lst[0].get('name') != "W4DOC 'net'" or \
+                    not any(t and t.endswith('''"W4DOC 'net'"''') for t in saved['presets'].get(app.bandkey, [])):
+                rc.append(f"preset named in Settings: {lst[0].get('name')!r}")
+            # Play: an IQ recording in place of the dongle (here, a short one made up)
+            tb = app.tb
+            path = os.path.join(appdir, 'made_up.cs8')
+            (np.random.default_rng(1).integers(-20, 20, 200000, dtype=np.int8)).tofile(path)
+            A.REC.write_meta(path, {'format': 'cs8', 'rate': float(tb.samp_rate),
+                                    'rf_center_hz': tb.rf_center_hz(), 'freq': app.freq, 'band': app.band,
+                                    'mode': app.mode})
+            from tkinter import filedialog              # Play: the file dialog opens as the key
+            asked = []                                  # comes up, the key up before it opens
+            ask = filedialog.askopenfilename
+            filedialog.askopenfilename = lambda **kw: asked.append(play_key._down) or path
+            try:
+                play_key._press(None)
+                before = list(asked)
+                play_key._release(None)
+                root.update()
+            finally:
+                filedialog.askopenfilename = ask
+            if before or asked != [False]:
+                rc.append(f'Play: dialog opened on press {before}, on release with the key down {asked}')
+            root.after(3000, rec_3)
+
+        def rec_3():
+            tb = app._live_tb
+            if app._playback is None or tb is None or type(tb.src).__name__ != 'PlaybackSource' \
+                    or not play_key._down or not lit('PLAY'):
+                rc.append(f"Play: playing {app._playback is not None}, source "
+                          f"{type(tb.src).__name__ if tb else None}")
+            app.rec_what = 'iq'
+            rec_press()
+            if app._rec is not None or 'NO IQ' not in msg():
+                rc.append(f'Play: IQ recording started ({msg()!r})')
+            press(stop_key)
+            if app._playback is not None or lit('PLAY'):
+                rc.append('Stop: still playing')
+            root.after(3000, rec_4)
+
+        def rec_4():
+            tb = app._live_tb
+            if tb is None or type(tb.src).__name__ == 'PlaybackSource':
+                rc.append('Stop: the dongle did not come back')
+            press(kb['MW' if band == 'AM' else 'FM'])
+            rec_end()
+
+        def rec_end():
+            A.shutil.disk_usage = usage
+            problems.extend(rc)
+            real_print('INFO recorder and preset names:', 'ok' if not rc else '; '.join(rc))
             done['keys'] = True
 
     def stereo_checks():
@@ -876,10 +1149,11 @@ def run(band, fonts):
             cmd += ['--fonts', fonts]
         try:
             p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               text=True, timeout=SECS + 60)
+                               text=True, timeout=SECS + 80)
             out = p.stdout
         except subprocess.TimeoutExpired as e:
-            out = (e.stdout or '') + '\nRESULT FAIL (timed out)'
+            out = e.stdout.decode(errors='replace') if isinstance(e.stdout, bytes) else (e.stdout or '')
+            out += '\nRESULT FAIL (timed out)'
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     ok = 'RESULT PASS' in out

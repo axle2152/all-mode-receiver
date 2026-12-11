@@ -41,7 +41,17 @@ TIPS = dict(
     lamp_sql="A station is opening the squelch.",
     lamp_tone="A CTCSS (PL) tone is heard.",
     lamp_tsq="Tone squelch is on: the speaker plays only while its tone is heard.",
-    chsteps="CB, FRS/GMRS, weather, MURS and marine radio come in numbered channels. BY CHANNEL: the "
+    region="Where you listen. The bands follow its plans: medium wave in 10 kHz steps in the Americas, "
+           "9 kHz elsewhere; FM's band, steps and de-emphasis (Japan's 76-95 MHz); the amateur bands and "
+           "repeater offsets; the airband's channels (8.33 kHz in Europe); marine channel numbers; CB, "
+           "PMR446, UHF CB and the rest of personal radio; analog TV's channels (NTSC or PAL). A band "
+           "the region doesn't have isn't offered.",
+    ssbstep="How far the tuning keys move on SSB and CW (and the raster they keep to): 10 Hz to creep "
+            "onto a voice, 1 kHz to cross a band quickly. Held, they search as ever.",
+    ssbfine="How far Fine tune nudges on SSB and CW: 10 Hz, or 1 Hz to put a CW note or a voice exactly "
+            "where you want it.",
+    chsteps="CB, FRS/GMRS, weather, MURS, marine radio and TV come in numbered channels (and PMR446, the UK's "
+            "CB and UHF CB in their regions). BY CHANNEL: the "
             "tuning keys step channel to channel, the number keys pick a channel, and CH shows its number. "
             "ORDINARY STEPS: their usual spacing, like any other band.",
     homech="On a channelized band, press Memory twice to make the channel you're on its home channel. "
@@ -71,7 +81,8 @@ TIPS = dict(
        "it never narrows on loud music. The white tick is how wide the station really is.",
     mod="How hard the station is modulating. 75 kHz (the tick) is 100%, the legal limit in the US.",
     am_quality="Carrier-to-noise ratio of the AM station in a 10 kHz channel. Above 20 dB is clean.",
-    am_adj="How strong the stations 10 kHz either side are, measured by their carriers (the station's "
+    am_adj="How strong the stations either side are (10 kHz away, or 9 kHz where stations are 9 kHz "
+           "apart), measured by their carriers (the station's "
            "own treble doesn't count). Each one's whistle is notched out at its own pitch while the "
            "filter is open wide enough to hear it; a strong one also narrows the filter, against its "
            "splatter. 'none': no carrier there.",
@@ -99,10 +110,11 @@ TIPS = dict(
           "the first fade until 10 s after the last. AM stereo stations always get the envelope, "
           "which their stereo is built for.",
     am_bw="Width of the AM filter: the width chosen in Settings, narrower on weak stations or with "
-          "loud neighbours when AUTO is on, 12 kHz with the Wide key. The faint mark is how wide the "
-          "station itself sends: measured from its sidebands in the first seconds after tuning "
-          "(from about 25 dB of signal quality), set to the nearest width stations use (5, 5.5, 6 "
-          "... 10.2 kHz) and then held. AUTO opens no wider than that.",
+          "loud neighbours when AUTO is on, 12 kHz with the Wide key (11 where stations are 9 kHz "
+          "apart). The faint mark is how wide the station itself sends: measured from its sidebands "
+          "in the first seconds after tuning (from about 25 dB of signal quality), set to the nearest "
+          "width stations use (5, 5.5, 6 ... 10.2 kHz; 4.5 ... 9 kHz where stations are 9 kHz "
+          "apart) and then held. AUTO opens no wider than that.",
     am_pilot="Strength of the stereo pilot tone that tells the receiver a station is in AM stereo: "
              "25 Hz for C-QUAM, 15 Hz for Kahn ISB.",
     am_ib="Impulse blanker: spikes per minute it patched (envelope spikes beyond +300%, which no legal "
@@ -176,7 +188,9 @@ TIPS = dict(
     amwidth="How wide the AM filter opens when the Wide key is off. 2.5 kHz digs a weak station out "
             "of a crowded band; 5 kHz is what most AM radios do; 8 kHz is AMAX-class wideband; "
             "10.2 kHz is everything a US station may send (NRSC-1), with the whistle of a station "
-            "10 kHz away notched out when there is one. The Wide key opens it to 12 kHz.",
+            "10 kHz away notched out when there is one. The Wide key opens it to 12 kHz. Where "
+            "stations are 9 kHz apart (medium wave outside the Americas, long wave) the keys are "
+            "2.5, 4.5 (Europe's classic width), 7 and 9 kHz, with the Wide key at 11.",
     amauto="AUTO: the AM filter starts at its narrowest when the radio comes on and opens up as the "
            "signal allows, narrows by itself on noisy stations or when the stations next door are "
            "loud, and never opens wider than the width chosen here. Off: it stays at that width.",
@@ -240,4 +254,21 @@ TIPS = dict(
              "stereo subcarrier (the 1958 standard is 50%). The line under the station details has more.",
     am_blocks="Station data blocks that failed their check lately. Blocks the decoder could repair "
               "don't count.",
+    recwhat="What Rec records. AUDIO: what you hear, as MP3 or WAV; it carries on when you change "
+            "band. IQ: what the dongle sends, every station in its 0.9 or 2.2 MHz, to play back later "
+            "with Play and tune around in; 1.9 MB a second (4.8 on FM), and tuning is held while it "
+            "records. BOTH: the two at once.",
+    recfmt="MP3: 160 kbps, about 70 MB an hour. WAV: uncompressed, 690 MB an hour; a WAV carries on "
+           "in a new file every 3.9 GB.",
+    recmp3="MP3 needs the lameenc package: pip install lameenc (in radioconda's prompt on Windows; "
+           "on Ubuntu, pip install --user lameenc, with --break-system-packages on 23.04 and newer). "
+           "Until then, audio is recorded as WAV.",
+    recdir="Where recordings go: named for when, where and the mode (2026-12-08_190312_146.94MHz_NFM). "
+           "An IQ recording's .json beside it says where it was tuned, for Play. OPEN shows the folder.",
+    finish="The panels' finish: brushed silver; dark gunmetal; champagne, the warm brushed gold of a "
+           "lot of 70s and 80s hi-fi; or walnut woodgrain, the simulated wood of early-80s video "
+           "recorders. The printing changes with it to stay readable; the keys and displays stay "
+           "as they are.",
+    prename="A name for this preset, shown on the tuner's text row while you're on it (station data "
+            "from the station itself comes first). A repeater's call sign, a club's name.",
 )

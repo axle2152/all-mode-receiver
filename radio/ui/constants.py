@@ -34,6 +34,8 @@ UI_SIZES   = ('fit', 0.75, 1.0, 1.25, 1.5, 2.0)    # Settings > Panel > Size ('f
 SCALE_MIN, SCALE_MAX = 0.5, 3.0
 FIT_WIDTH  = 0.9                           # 'fit' fills this share of the screen's width
 AM_WIDTHS  = (2500, 5000, 8000, 10200)     # Settings > AM width (Hz); the Wide key is 12 kHz
+AM_WIDTHS_9 = (2500, 4500, 7000, 9000)     # ...where stations are 9 kHz apart (the Wide key 11 kHz);
+                                           # the chosen width keeps its place: 8 kHz is 7 there
 
 SEEK_MIN_CNR_DB = 6.0      # FM; AM uses its receiver's own SEEK_MIN_DB
 SEEK_QUICK_N    = 3
@@ -59,6 +61,8 @@ SIG_FALL_PER_S = 8.0 * SIG_STEPS / 9      # steps a second: the bar falls as fas
 
 OUTPUT_DB_DEFAULT = -6.0
 OUTPUT_DB_CHOICES = (-12.0, -9.0, -6.0, -3.0, 0.0)
+SSB_STEPS  = (10, 50, 100, 500, 1000)          # Settings > SSB / CW: the tuning keys' step, Hz
+SSB_FINES  = (1, 10)                           # ...and Fine tune's
 BADGE_DEFAULT     = 'Stereo Tuner'
 
 # Monitor
@@ -114,13 +118,18 @@ PILOT_COMP     = 10 ** (0.11 / 20)
 RDS_COMP       = 10 ** (0.83 / 20)
 RDS_CREST      = 1.443
 RDS_CAL_STEREO_TOOL = 1.24               # Settings > Panel > RDS level: Stereo Tool's scale
-RDS_SCROLL_S   = 0.25                     # RadioText marquee: one character per step (the Delco's)
+RDS_SCROLL_S   = 0.25                     # RadioText marquee: one character per step (the head unit's)
 RDS_RT_PAUSE_S = 2.0                      # ... after showing the start of the text
+REC_GUARD_S    = 1.0                      # Rec pressed again this soon (a double click): one press
+STATION_HOLD_S = 30.0                     # station data (RDS, an add-on's) shown through a dropout;
+                                          # gone once it has been out of sync this long
 SCOPE_DECAY    = 0.55                     # CRT phosphor left each frame
 GONIO_FILL     = 0.33                     # program RMS sits at this fraction of the radius
 
 _ASSET_DIR = TOP_DIR                       # beside quartz_tuner_ui.py, not in this package
 SETTINGS_NAME     = 'quartz_tuner_settings.json'
 SETTINGS_FALLBACK = os.path.join(os.path.expanduser('~'), '.' + SETTINGS_NAME)
-DELCO_SETTINGS    = [os.path.join(_ASSET_DIR, 'fm_radio_settings.json'),
-                     os.path.join(os.path.expanduser('~'), '.fm_radio_settings.json')]
+# retro-stereo-receiver's head-unit settings (this project began as a fork of it): read once, on
+# the first run, for the DSP options, gain and presets
+HEAD_UNIT_SETTINGS = [os.path.join(_ASSET_DIR, 'fm_radio_settings.json'),
+                      os.path.join(os.path.expanduser('~'), '.fm_radio_settings.json')]
