@@ -909,7 +909,9 @@ hardware. They go together: the review decides how the receivers open their hard
 what rates, which is most of what another SDR needs.
 
 - [ ] A full code review: every module read through for what's grown tangled as features were
-  added. What to look for: long functions in `radio/ui/app.py` (about 3,100 lines: the tuning,
+  added. Survey done (December 2026): the measurements, findings and the plan are in
+  docs/CODE_REVIEW.md, where its steps are ticked off as they land. The original brief, what to
+  look for: long functions in `radio/ui/app.py` (about 3,100 lines: the tuning,
   presets, recorder and display logic could be modules of their own, as the Settings and
   Advanced windows already are), settings reading and writing in one place with one table of
   keys, repeated code between the AM, HF and narrow FM receivers (their front ends are much

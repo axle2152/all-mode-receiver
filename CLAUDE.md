@@ -45,6 +45,10 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   for GNU Radio and osmosdr that the tests put first on the path; it pretends a dongle is
   sending samples, and with `STANDIN_TRACE=1` it logs every block, connection and call.
 - `docs/ROADMAP.md`: the phased plan. Tick items off and add notes as work lands.
+- `docs/CODE_REVIEW.md`: the December 2026 review (sizes, where the CPU goes, findings) and its
+  step-by-step plan, ticked off there as steps land. `tests/cpu_receivers.py` measures a
+  receiver's CPU (the process, each Python block, GNU Radio's counters): before and after any
+  CPU work, on the same machine.
 - `docs/ADDONS.md`: the add-on interface. Add-on packages declare themselves in `setup.py`:
   Ubuntu 22.04's pip builds with setuptools 59.6, which can't read `pyproject.toml`'s
   `[project]`. That pip needs `--user --no-build-isolation -e`; a newer pip `--user -e` (plus

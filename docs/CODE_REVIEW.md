@@ -1,0 +1,136 @@
+# Code review (December 2026)
+
+The roadmap's Phase 6C asked for a full review after a long run of features: what has grown
+tangled, and where the CPU and memory go. This is what was found, measured in a cloud session
+with real GNU Radio (3.10.9) and the stand-in for the window, and the plan that follows from
+it. Each step leaves the radio doing exactly what it did, proved the way the Phase 2 split was:
+`tests/trace_receivers.py` identical before and after, the window's screenshots identical pixel
+for pixel, and every test passing. Steps that change what the radio does on purpose (the CPU
+work) say what changes and how it was measured.
+
+## Size
+
+About 24,000 lines of Python, 13,000 of them the radio itself (`radio/`).
+
+| | Lines | |
+|---|---|---|
+| `radio/ui/app.py` | 3,131 | the window: one class, 180 methods (plus the Settings and Advanced windows as mixins) |
+| `radio/fm/receiver.py` | 1,923 | the FM receiver: 74 methods |
+| `radio/am.py` | 1,445 | the AM receiver: 61 methods |
+| `radio/ui/advanced.py` | 932 | the Advanced window |
+| `radio/ui/settings.py` | 798 | the Settings window |
+
+25 of the 797 functions run over 60 lines. The longest: building the Settings window (395 lines),
+the FM receiver's constructor (329) and its update (328), the AM receiver's constructor (320).
+
+The window's methods by what they do:
+
+| Lines | Methods | |
+|---|---|---|
+| 652 | 52 | the tuner display (its state, the text rows, messages, the Bands & Modes display) |
+| 338 | 10 | settings: reading and writing the settings file |
+| 332 | 19 | the Monitor unit |
+| 248 | 18 | the recorder |
+| 247 | 14 | building the window |
+| 237 | 19 | power, bands, mono |
+| 216 | 23 | tuning |
+| 116 | 9 | presets |
+
+## CPU
+
+Each receiver fed the way the RTL feeds it (131,072 samples at a time, in real time), with a
+station on frequency; percent of one core, this cloud machine:
+
+| Receiver | All of it | Its Python blocks | GNU Radio's blocks at work | the rest |
+|---|---|---|---|---|
+| AM (960 ksps) | 74% | 27%: blankers 12, hiss reduction 7, meters 6, glitch gate 3, sync level 3 | 14% | about 30% |
+| SSB/CW (960 ksps) | 64% | 28%: blankers 15, meters 9, AGC 3 | | |
+| Narrow FM (960 ksps) | 11% | 2% | | |
+| FM (2.4 Msps) | 135 to 155% | 23%: hiss reduction 10, meters 10, static cut 2, RDS 1 | 40%: the echo canceller 15 | about 70% |
+
+- **FM costs most, and most of it isn't the Python.** GNU Radio's own counters see 40% of a
+  core in its blocks' work, 15% of it the echo canceller. About 70% of a core goes to running
+  many small blocks, each in a thread of its own, at 2.4 Msps: handing buffers along, waking
+  threads. Fewer blocks at the full rate, and FM at a lower rate (already on the roadmap), are
+  the big levers.
+- **The echo canceller runs even when it's off.** It keeps adapting in every mode (AUTO has to,
+  to judge whether it would help); with Settings > Echo canceller OFF it could stop: 15% of a
+  core.
+- **The Python blocks cost per call** (numpy's set-up each time), and some are called often:
+  the AM blankers 156 times a second between them, the SSB/CW meters and AGC over 90 each.
+- **The update the window calls 50 times a second** (`update_blend`) is cheap: 3 to 8% of a core.
+- **The window** (the stand-in receiver behind it, Size 100%) uses about 17% of a core. Half of
+  that is the Monitor unit's scope screen: 17 frames a second at 5.5 ms each, much of it the
+  phosphor glow's blur. The dot-matrix displays redraw only when what they show changes, and
+  cost little.
+
+Measured with `tests/cpu_receivers.py` (needs GNU Radio): it times each Python block's calls
+(`time.thread_time`: the wall clock also counts the time a block waits for Python's lock, and
+overstated them twice over) and reads GNU Radio's performance counters
+(`GR_CONF_PERFCOUNTERS_ON=True`, `pc_work_time_total()`). The window was profiled with cProfile
+under the stand-in.
+
+## Memory
+
+About 210 to 225 MB for a receiver's process, most of it GNU Radio, numpy and their buffers
+(Python and GNU Radio alone, before a receiver: 40 MB). Nothing grows over a long session:
+every history the receivers and the window keep is bounded (a fixed length, a time window, or
+trimmed), checked one by one.
+
+## Findings
+
+1. **The window is one 3,100-line class.** Its parts (the display, the Monitor unit, the
+   recorder, tuning and presets, the settings file) are separate concerns that only meet through
+   a few attributes. The Settings and Advanced windows already live in modules of their own as
+   mixins; the rest can follow.
+2. **A setting lives in three places.** Its default and validation in `_load_settings` (138
+   lines), its writing in `_save_settings` (80), its start-up value in `__init__` (159); adding a
+   setting touched all three, and they can drift. One table (key, default, check) would serve
+   all three.
+3. **The receivers repeat each other.** 26 methods are written in two or more receivers; six are
+   identical in all four (`set_mute`, `set_output_gain`, `cnr_since_tune`, `addon_tap`,
+   `_dongle_block`, `source_freq`) and more nearly so (`audio_lag` 92% alike, `snapshot` 88%,
+   `monitor` 80%, the C/N bookkeeping kept the same way four times). They belong in the base
+   `Receiver`.
+4. **The window probes receivers.** 35 places read an attribute only "if the receiver has one"
+   (`getattr(tb, 'rds_pi', None)`, `getattr(tb, 'stereo_indicator', False)`), the probing
+   CLAUDE.md rules out. With those attributes given their empty values in the base `Receiver`,
+   the window reads them plainly.
+5. **Long functions.** Building the Settings window is one 395-line function (one per tab would
+   do); the FM receiver's update is 328 lines of stages (wideband level, quality, pilot, RDS,
+   equalizer, AGC...) that read better as named steps; the receivers' constructors (AM 320 lines,
+   FM 329) build the front end, detector, audio path and meters in one go.
+6. **Errors swallowed.** Six `except Exception: pass` (four in the window) hide a failure
+   completely; the window's own `_report` (once per kind, with the traceback) is the pattern to
+   use.
+7. **A little dead code.** Five FM receiver methods nothing calls (`is_stereo`, `pilot_snr`,
+   `raw_snr`, `sig_quality_db`, `set_phase_trim`), `bandplan.region_name`, `theme.hex_of`;
+   checked against the tests, the add-ons and the PMDS repository.
+
+None of these is a bug today. They're what makes the next change slower and riskier than it
+needs to be.
+
+## Plan
+
+Structure first, then CPU: the structure steps make the CPU work smaller and safer. Each step is
+a commit of its own.
+
+1. [ ] **Split the window** into modules by what they do, mixins like `settings.py` and
+   `advanced.py`: the tuner display, the Monitor unit, the recorder, tuning and presets, the
+   settings file. Methods move unchanged. Proof: screenshots and traces identical, all tests.
+2. [ ] **The receivers' shared code into the base `Receiver`**, and the attributes the window reads
+   given their empty values there, so the 35 probes become plain reads. Proof: traces identical
+   (the stand-in records every call), the PMDS add-on test.
+3. [ ] **The settings in one table.** Proof: a settings file read and written back identical, old
+   files (the head unit's included) read as before.
+4. [ ] **The long functions broken into named steps** (the Settings window by tab, the FM update by
+   stage, the constructors by part). Proof: traces and screenshots identical.
+5. [ ] **Errors reported, dead code gone.**
+6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`:
+   - FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
+     rate; stop the echo canceller while it's OFF
+   - FM at a lower sample rate (its own roadmap item: the biggest single saving)
+   - the Python blocks called less often where their latency allows (the meters can take bigger
+     pieces than the audio path)
+   - the scope screen: fewer frames a second and a cheaper glow, nothing drawn while hidden
+   - C++ only for what's still hot after that
