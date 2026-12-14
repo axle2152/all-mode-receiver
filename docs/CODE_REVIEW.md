@@ -115,9 +115,16 @@ needs to be.
 Structure first, then CPU: the structure steps make the CPU work smaller and safer. Each step is
 a commit of its own.
 
-1. [ ] **Split the window** into modules by what they do, mixins like `settings.py` and
+1. [x] **Split the window** into modules by what they do, mixins like `settings.py` and
    `advanced.py`: the tuner display, the Monitor unit, the recorder, tuning and presets, the
    settings file. Methods move unchanged. Proof: screenshots and traces identical, all tests.
+   Done (December 2026): `app.py` from 3,131 lines to 773 (building the window, the receiver's
+   thread, the tick); `persist.py` 381, `tuning.py` 691, `display.py` 406, `bands_unit.py` 392,
+   `monitor_unit.py` 392, `recording.py` 301, the shared tables `tables.py` 23. Every method moved
+   byte for byte by a script working from the parsed source, with the comments above it; each
+   module imports what its methods use (checked with Python's symtable: no name undefined, no
+   import unused). Screenshots of the window and the Settings window, AM and FM, pixel-identical;
+   the receivers' traces identical; all the tests.
 2. [ ] **The receivers' shared code into the base `Receiver`**, and the attributes the window reads
    given their empty values there, so the 35 probes become plain reads. Proof: traces identical
    (the stand-in records every call), the PMDS add-on test.

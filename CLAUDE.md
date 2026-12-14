@@ -32,9 +32,13 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   start again from zero each time (the watchdog takes any change as samples arriving).
   Playback hands the receiver the RTL's own 136 ms lumps (`RTL_LUMP`): a throttle's steady
   trickle had the Python blocks called many times as often (FM playback took twice the CPU);
-  `ui/` is the window (`app.py` with the Settings and Advanced windows as mixins in
-  `settings.py` and `advanced.py`; displays, widgets, artwork, fonts, theme, constants in
-  their own modules).
+  `ui/` is the window: `app.py` builds it, runs the receiver and ticks the displays; what it does
+  is in mixins of `TunerApp`, a module each (the settings file `persist.py`; tuning, bands and
+  presets `tuning.py`; the tuner's display `display.py`; the Bands & Modes unit `bands_unit.py`;
+  the Monitor unit `monitor_unit.py`; the recorder `recording.py`; the Settings and Advanced
+  windows `settings.py`, `advanced.py`), sharing state as attributes of self; the window's
+  tables in `tables.py`; displays, widgets, artwork, fonts, theme, constants in their own
+  modules.
 - `rx_check.py`: runs a receiver without the window and reports per-stage sample counts and a
   verdict. First thing to ask for when a receiver misbehaves on a machine you can't see.
 - `blanker_check.py`: records a few seconds of a noisy frequency from the dongle and reports the

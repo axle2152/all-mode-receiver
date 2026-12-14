@@ -63,7 +63,9 @@ def child(appdir, band, fonts, secs):
     def tee(*a, **k):
         log.append(' '.join(str(x) for x in a))
         real_print(*a, **k)
-    A.print = tee
+    from radio.ui import bands_unit, display, monitor_unit, persist, recording, tuning
+    for m in (A, bands_unit, display, monitor_unit, persist, recording, tuning):   # what the window prints
+        m.print = tee
     root = tk.Tk()
     done, t_start = {}, time.monotonic()
 
@@ -893,7 +895,7 @@ def child(appdir, band, fonts, secs):
         import numpy as np
         from collections import namedtuple
         rc = []
-        usage = A.shutil.disk_usage
+        usage = shutil.disk_usage
         Usage = namedtuple('Usage', 'total used free')
         app.rec_folder = os.path.join(appdir, 'recordings')
         rec_key, stop_key = (key_for(f) for f in (app._rec_key, app._stop_key))
@@ -934,14 +936,14 @@ def child(appdir, band, fonts, secs):
             app._step(+1, manual=True)
             if app.freq != f0 or 'STOP IT TO TUNE' not in msg() or app._band_key('FM' if band == 'AM' else 'MW'):
                 rc.append(f'IQ recording: tuning not held ({app.freq} from {f0}, {msg()!r})')
-            A.shutil.disk_usage = lambda p: Usage(1 << 40, 0, 600 << 20)   # 600 MB left
+            shutil.disk_usage = lambda p: Usage(1 << 40, 0, 600 << 20)   # 600 MB left
             app._rec_tick(time.monotonic() + 5)
             if app._rec is not None or 'DISK NEARLY FULL' not in msg():
                 rc.append(f'disk nearly full: still recording ({msg()!r})')
             rec_press()
             if app._rec is not None or msg() != 'REC: DISK NEARLY FULL':
                 rc.append(f'disk nearly full: Rec started ({msg()!r})')
-            A.shutil.disk_usage = usage
+            shutil.disk_usage = usage
             app.rec_what = 'audio'                      # audio: carries on across a change of band
             rec_press()
             r = app._rec
@@ -1032,7 +1034,7 @@ def child(appdir, band, fonts, secs):
             rec_end()
 
         def rec_end():
-            A.shutil.disk_usage = usage
+            shutil.disk_usage = usage
             problems.extend(rc)
             real_print('INFO recorder and preset names:', 'ok' if not rc else '; '.join(rc))
             done['keys'] = True
