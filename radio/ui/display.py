@@ -8,7 +8,7 @@ import time
 from PIL import ImageTk
 
 from .constants import (
-    RDS_RT_PAUSE_S, RDS_SCROLL_S, SEEK_MIN_CNR_DB, SIG_FALL_PER_S, SIG_RANGE, SIG_STEPS,
+    RDS_RT_PAUSE_S, RDS_SCROLL_S, SIG_FALL_PER_S, SIG_RANGE, SIG_STEPS,
     STATION_HOLD_S, TUNED_HYST_DB, TUNED_SETTLE_S)
 from .frequency import as_text, freq_digits
 from . import smeter
@@ -26,11 +26,11 @@ class TunerDisplay:
                 or now - self._tb_t < TUNED_SETTLE_S):
             self._q_on = False
             return False
-        if (self.band == 'AM' or self.mode in ('SAM_U', 'SAM_L')) and not getattr(tb, 'locked', True):
+        if (self.band == 'AM' or self.mode in ('SAM_U', 'SAM_L')) and not tb.locked:
             self._q_on = False
             return False
-        q = getattr(tb, 'cnr_db', 0.0)
-        thr = getattr(tb, 'SEEK_MIN_DB', SEEK_MIN_CNR_DB)
+        q = tb.cnr_db
+        thr = tb.SEEK_MIN_DB
         if q >= thr:
             self._q_on = True
         elif q < thr - TUNED_HYST_DB:
@@ -44,7 +44,7 @@ class TunerDisplay:
             target = 0.0
         else:
             lo, hi = SIG_RANGE[self.band]
-            q = getattr(tb, 'cnr_db', 0.0)
+            q = tb.cnr_db
             target = SIG_STEPS * min(1.0, max(0.0, (q - lo) / (hi - lo)))
         self._sig = target if target >= self._sig else max(target, self._sig - SIG_FALL_PER_S * dt)
         return int(round(self._sig))
@@ -143,10 +143,10 @@ class TunerDisplay:
 
         # What the receiver measures now, then shown as of when the audio you're
         # hearing was received (Settings > Panel > Sync to audio)
-        rx = dict(stereo=tb is not None and not self._moving() and getattr(tb, 'stereo_indicator', False),
+        rx = dict(stereo=tb is not None and not self._moving() and tb.stereo_indicator,
                   tuned=self._tuned(tb, now),
                   rds=(tb is not None and (tb.has('rds') or bool(tb.addons)) and not self._moving()
-                       and getattr(tb, 'rds_synced', False)),
+                       and tb.rds_synced),
                   sig=self._signal_steps(tb, now), smeter=self._smeter_steps(tb, now),
                   text=self._rds_fields(tb, now))
         self._rx_line.push(now, rx)
@@ -352,18 +352,18 @@ class TunerDisplay:
         nothing = (None, '', '')
         if tb is None or self._moving() or now - self._tuned_t < TUNED_SETTLE_S:
             return nothing
-        if getattr(tb, 'rds_synced', False) or self._sync_seen_t < self._tuned_t:
+        if tb.rds_synced or self._sync_seen_t < self._tuned_t:
             self._sync_seen_t = now
-        data = getattr(tb, 'rds_pi', None) is not None and now - self._sync_seen_t <= STATION_HOLD_S
+        data = tb.rds_pi is not None and now - self._sync_seen_t <= STATION_HOLD_S
         if self.band == 'AM' and not (tb.addons and data):  # (held through a dropout, then gone)
-            if not getattr(tb, 'stereo_indicator', False):
+            if not tb.stereo_indicator:
                 return nothing
-            return None, 'KAHN ISB STEREO' if getattr(tb, 'stereo_system', '') == 'kahn' else 'C-QUAM STEREO', ''
+            return None, 'KAHN ISB STEREO' if tb.stereo_system == 'kahn' else 'C-QUAM STEREO', ''
         if not data:                                    # a stereo add-on's system is named,
             st = tb.addon_stereo                          # as AM stereo is
-            return None, f'{st} STEREO' if st and getattr(tb, 'stereo_indicator', False) else '', ''
+            return None, f'{st} STEREO' if st and tb.stereo_indicator else '', ''
         call = (self._call_for(tb) or '')[:4]
-        pty = getattr(tb, 'rds_pty', None)
+        pty = tb.rds_pty
         pty = _pty_name(pty).upper() if pty else ''
         ps = (tb.rds_ps or '').strip()[:8]
         alert = tb.station.get('alert', 0)              # an add-on's alert: blink ALERT or TEST

@@ -60,15 +60,16 @@ from .blanker import BlankerBlock, GlitchGateBlock, describe
 from .sync import SyncLevelBlock
 from .nr import NoiseReducerBlock
 from .hum import HumFinderBlock, HumFinderCore, notch_taps
-from .receiver import Receiver
+from .receiver import ChannelReceiver
 
 W = filter.window.WIN_HAMMING
 
 
-class AMReceiver(Receiver):
+class AMReceiver(ChannelReceiver):
     BAND = 'AM'
     FEATURES = frozenset({'mono', 'am_width', 'am_stereo', 'nrsc', 'blankers', 'am_sync', 'am_restore',
                           'am_nr', 'am_hum', 'am_spacing'})
+    LAG_TAP, SNAP_DETAIL = 'notch_l', 'snap_pll'   # ChannelReceiver: the meters' tap; 'pre'/'post': after the carrier lock
 
     # ---- source ----
     AM_SOURCE        = 'direct_q'   # 'direct_q' | 'native' | 'upconverter'
@@ -267,7 +268,7 @@ class AMReceiver(Receiver):
 
     def __init__(self, freq=1080e3, rf_gain=0.0, agc=False, audio_device="",
                  device_args="numchan=1 rtl=0", am_source=None, upconverter_hz=None, **_):
-        Receiver.__init__(self, "AM Receiver")
+        ChannelReceiver.__init__(self, "AM Receiver")
         self._lock = threading.RLock()
         self.am_source = am_source or self.AM_SOURCE
         if upconverter_hz:
@@ -806,16 +807,6 @@ class AMReceiver(Receiver):
             self.ib.core.reset()
             self._reset_addons()
 
-    def set_output_gain(self, left, right):
-        with self._lock:
-            self._out_gain = (max(0.0, float(left)), max(0.0, float(right)))
-            self._apply_gain()
-
-    def set_mute(self, muted):
-        with self._lock:
-            self._muted = bool(muted)
-            self._apply_gain()
-
     def set_wide(self, on):
         """Wide key: the filter fixed at 12 kHz (11 at 9 kHz spacing), past anything a station
         should send, a neighbour's whistle notched when there is one. Off: back to the chosen width
@@ -927,10 +918,6 @@ class AMReceiver(Receiver):
         if self.am_source != 'direct_q':
             self.src.set_gain_mode(bool(on), 0)
 
-    def cnr_since_tune(self):
-        with self._lock:
-            return list(self._tune_cnr)
-
     NRSC_POLE_HZ, NRSC_ZERO_HZ = 2122.0, 8700.0      # NRSC-1-C receiver de-emphasis
 
     def set_nrsc_deemphasis(self, on):
@@ -950,43 +937,12 @@ class AMReceiver(Receiver):
         for ch in ("l", "r"):
             getattr(self, f"nrsc_{ch}").set_taps(b, a)
 
-    def audio_lag(self):
-        """How far the sound card trails what this receiver measures, in seconds:
-        (meters, front end), from the samples queued between the audio low-pass
-        (the meter tap) or the channel translator and the audio sink."""
-        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
-            if not self._counting():
-                return None
-            try:
-                played = self.audio_sink.nitems_read(0)
-                tap = self.notch_l.nitems_written(0) * self.audio_rate / self.ch_rate
-                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-            except Exception:
-                return None
-        r = float(self.audio_rate)
-        return max(0.0, tap - played) / r, max(0.0, front - played) / r
-
-    def monitor(self):
-        """Meter readings since the last call (mod in percent), or None."""
-        if self.audio_meter is None:
-            return None
-        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
-
     def signal_level(self):
         """(carrier dBFS, tuner gain dB): no tuner with direct sampling, and an unknown gain
         while the tuner's own AGC has it."""
         if self.am_source == 'direct_q':
             return self.channel_dbfs, 0.0
         return self.channel_dbfs, (None if self.agc_enabled else self.gain_db)
-
-    def snapshot(self, kind):
-        if kind == 'iq':
-            return np.asarray(self.snap_ch.level(), dtype=np.complex64)
-        if kind in ('pre', 'post'):
-            return np.asarray(self.snap_pll.level(), dtype=np.complex64)
-        if kind == 'mpx':
-            return np.asarray(self.snap_aud.level(), dtype=np.float32)
-        return np.zeros(0, np.complex64)
 
     def readout(self):
         """ADV text for AM."""
@@ -1030,9 +986,6 @@ class AMReceiver(Receiver):
         return (self.if_filter, 0)
 
     # ---------------------------------------------------------------- update
-    def _dongle_block(self):
-        return self.xlate
-
     def _station_edge(self, P, n_bin):
         """Where the station's sidebands meet the noise (Hz from the carrier, 0 if nowhere): the
         two sides folded, the weaker at each frequency, so a neighbour's splatter on one side
@@ -1286,9 +1239,7 @@ class AMReceiver(Receiver):
             if self._n0_hz and now >= self._blank_until:
                 q = 10 * math.log10(max(C, 1e-20) / (self._n0_hz * 1e4))
                 q = min(max(q, -10.0), 80.0)
-                self._tune_cnr.append(q)
-                if len(self._tune_cnr) > 200:
-                    del self._tune_cnr[:100]
+                self._note_cnr(q)
                 self._cnr_slow = q if self._cnr_slow is None else self._cnr_slow + 0.1 * (q - self._cnr_slow)
                 self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._cnr_slow
 

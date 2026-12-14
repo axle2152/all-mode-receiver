@@ -9,7 +9,7 @@ import numpy as np
 from .backend import AMReceiver, _AM_ERR
 from .constants import (
     BANDS, ENTRY_WAIT_S, FM_DEVICE_ARGS, HOLD_TO_SEARCH_S, LAMP_TEST_S, MEMORY_WAIT_S, N_CHANNELS,
-    POWER_SLEEP_S, RTL_RANGE, SEEK_CONFIRM_N, SEEK_MIN_CNR_DB, SEEK_QUICK_N, SEEK_TIMEOUT_S,
+    POWER_SLEEP_S, RTL_RANGE, SEEK_CONFIRM_N, SEEK_QUICK_N, SEEK_TIMEOUT_S,
     TUNER_MIN, XOVER_HZ)
 from . import bandplan as BP
 from .tables import FAMILY_MODE, FREQ_ATTR, RX_CLASS, TUNER_BANDS
@@ -501,11 +501,11 @@ class Tuning:
 
     def _seek_check(self):
         self._seek_job = None
-        st = self._seek_state
-        if not st or not self.tb:
+        st, tb = self._seek_state, self.tb
+        if not st or not tb:
             self._seek_cancel()
             return
-        vals = self.tb.cnr_since_tune()
+        vals = tb.cnr_since_tune()
         waited = time.monotonic() - st['t0']
         if len(vals) < SEEK_QUICK_N:
             if waited > SEEK_TIMEOUT_S:
@@ -514,7 +514,7 @@ class Tuning:
                 self._seek_job = self.root.after(20, self._seek_check)
             return
         q = float(np.median(vals))
-        thr = getattr(self.tb, 'SEEK_MIN_DB', SEEK_MIN_CNR_DB)
+        thr = tb.SEEK_MIN_DB
         if len(vals) < SEEK_CONFIRM_N:
             if q < thr - 3.0:
                 self._seek_next()

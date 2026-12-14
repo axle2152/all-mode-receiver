@@ -222,7 +222,7 @@ class AdvancedWindow:
         if self.band == 'AM':
             src = {'before': tb.snapshot('iq'), 'after': tb.snapshot('post')}
             caps = {'before': f"C/N {tb.cnr_db:4.1f} dB",
-                    'after': 'locked' if getattr(tb, 'locked', False) else 'searching'}
+                    'after': 'locked' if tb.locked else 'searching'}
         else:
             pre = tb.snapshot('pre')
             src = {'before': pre, 'after': tb.snapshot('post') if tb.eq_active else pre}
@@ -419,7 +419,7 @@ class AdvancedWindow:
             if data:
                 self._lamps.show('data', tb.rds_synced)
                 self._lamps.show('alert', bool(tb.station.get('alert', 0)))
-            self._lamps.show('lock', getattr(tb, 'locked', False))
+            self._lamps.show('lock', tb.locked)
             if tb.has('am_sync'):
                 self._lamps.show('sync', tb.sync_k >= 0.5)
             self._lamps.show('amst', tb.stereo_indicator)
@@ -467,16 +467,16 @@ class AdvancedWindow:
                 self._addon_station_show(tb, data)
             else:
                 self._ps_var.set(f"{self.freq / 1e3:.0f} AM")
-                stereo = (('KAHN ISB AM STEREO' if getattr(tb, 'stereo_system', '') == 'kahn' else 'C-QUAM AM STEREO')
+                stereo = (('KAHN ISB AM STEREO' if tb.stereo_system == 'kahn' else 'C-QUAM AM STEREO')
                           if tb.stereo_indicator else
-                          ('Kahn ISB' if getattr(tb, 'stereo_system', '') == 'kahn' else 'C-QUAM') + ', blended to mono'
+                          ('Kahn ISB' if tb.stereo_system == 'kahn' else 'C-QUAM') + ', blended to mono'
                           if tb.pilot_on else 'AM, mono')
                 if data:
                     label = data[0].label
                     self._id_var.set(stereo + (f"\n{label} found, reading..." if tb.rds_synced
                                                else f"\n{label}: searching"))
                 else:
-                    self._id_var.set(stereo + ('\ncarrier locked' if getattr(tb, 'locked', False)
+                    self._id_var.set(stereo + ('\ncarrier locked' if tb.locked
                                                else '\nsearching for carrier'))
                 src = {'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
                        'upconverter': f"upconverter +{tb.UPCONVERTER_HZ / 1e6:.0f} MHz"}.get(tb.am_source, '')
@@ -508,8 +508,9 @@ class AdvancedWindow:
             ('static', 'STATIC CUT', SEG_ON['fair'], TIPS['lamp_static']),
             ('agc', 'AGC', SEG_ON['good'], TIPS['lamp_agc']),
             ('clip', 'CLIP', SEG_ON['poor'], TIPS['lamp_clip'])])
-        nr = tb.nr_reduction_db if getattr(tb, 'noise_reduction', False) else 0.0
-        dip = tb.dip_activity if getattr(tb, 'dip_hicut', False) else 0.0
+        helpers = tb.has('fm_helpers')
+        nr = tb.nr_reduction_db if helpers and tb.noise_reduction else 0.0
+        dip = tb.dip_activity if helpers and tb.dip_hicut else 0.0
         mp = max(0.0, tb.mp_excess_db, tb.eq_gain_db if tb.eq_active else 0.0)
         self._lamps.show('stereo', tb.stereo_indicator)
         self._lamps.show('rds', tb.rds_synced)
@@ -542,9 +543,9 @@ class AdvancedWindow:
             self._meters.show('eq', tb.eq_gain_db / 15, f"+{max(0.0, tb.eq_gain_db):.1f} dB")
         else:
             self._meters.show('eq', 0, 'off' if tb.eq_mode == 'off' else 'learning' if tb.eq_gate else 'standby')
-        self._meters.show('nr', nr / 12, 'off' if not getattr(tb, 'noise_reduction', False)
+        self._meters.show('nr', nr / 12, 'off' if not (helpers and tb.noise_reduction)
                           else 'idle' if nr < 0.1 else f"-{nr:.1f} dB")
-        self._meters.show('dip', dip, f"{100 * dip:3.0f}%" if getattr(tb, 'dip_hicut', False) else 'off')
+        self._meters.show('dip', dip, f"{100 * dip:3.0f}%" if helpers and tb.dip_hicut else 'off')
         self._meters.show('st', tb.current_blend if tb.stereo_indicator else 0,
                           f"{100 * tb.current_blend:3.0f}%" if tb.stereo_indicator else 'mono')
         for i, m in meters:
@@ -705,7 +706,7 @@ class AdvancedWindow:
             x = tb.snapshot('mpx')
             n = len(x)
             w = np.hanning(n).astype(np.float32)
-            full = getattr(tb, 'MPX_FULL', 1.8)
+            full = tb.MPX_FULL
             p = (2 * np.abs(np.fft.rfft(x * w))[:n // 2] / np.sum(w) / full) ** 2
         if not np.any(p):
             return

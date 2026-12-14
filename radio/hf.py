@@ -51,7 +51,7 @@ from gnuradio import gr, blocks, filter, analog
 from . import meters as rx_meters
 from .agc import AGCBlock, max_gain_for
 from .blanker import BlankerBlock, describe
-from .receiver import Receiver, TunerGain
+from .receiver import ChannelReceiver, TunerGain
 
 
 def _kaiser_lp(fc, fs, n, beta=7.0):
@@ -67,9 +67,10 @@ def _band_taps(lo, hi, fs, n, beta=8.0):
     return h * np.exp(2j * np.pi * (hi + lo) / 2 * k / fs)
 
 
-class HFReceiver(TunerGain, Receiver):
+class HFReceiver(TunerGain, ChannelReceiver):
     BAND = 'HF'
     FEATURES = frozenset({'hf_mode', 'hf_width', 'blankers'})
+    LAG_TAP, SNAP_DETAIL = 'up', 'snap_sb'   # ChannelReceiver: the meters' tap; 'pre'/'post': the sideband (or sync AM) path
 
     # ---- source (as the AM receiver) ----
     AM_SOURCE        = 'direct_q'   # 'direct_q' | 'native' | 'upconverter'
@@ -124,7 +125,7 @@ class HFReceiver(TunerGain, Receiver):
     def __init__(self, freq=14.2e6, rf_gain=29.7, agc=True, audio_device="",
                  device_args="numchan=1 rtl=0", am_source=None, upconverter_hz=None,
                  mode='USB', width=None, **_):
-        Receiver.__init__(self, "HF Receiver")
+        ChannelReceiver.__init__(self, "HF Receiver")
         self._lock = threading.RLock()
         self.am_source = am_source or self.AM_SOURCE
         if upconverter_hz:
@@ -374,53 +375,6 @@ class HFReceiver(TunerGain, Receiver):
         core = self.nb.core
         return core.big.per_min, (100.0 * core.frac if self.nb_level != 'off' else 0.0), 0.0
 
-    def set_output_gain(self, left, right):
-        with self._lock:
-            self._out_gain = (max(0.0, float(left)), max(0.0, float(right)))
-            self._apply_gain()
-
-    def set_mute(self, muted):
-        with self._lock:
-            self._muted = bool(muted)
-            self._apply_gain()
-
-    def cnr_since_tune(self):
-        with self._lock:
-            return list(self._tune_cnr)
-
-    def audio_lag(self):
-        """(meters, front end) seconds the sound card trails the measurements, or None."""
-        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
-            if not self._counting():
-                return None
-            try:
-                played = self.audio_sink.nitems_read(0)
-                tap = self.up.nitems_written(0)
-                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-            except Exception:
-                return None
-        r = float(self.audio_rate)
-        return max(0.0, tap - played) / r, max(0.0, front - played) / r
-
-    def monitor(self):
-        """Meter readings since the last call (sync AM's modulation in percent), or None."""
-        if self.audio_meter is None:
-            return None
-        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
-
-    def signal_level(self):
-        """(passband dBFS, tuner gain dB): no tuner with direct sampling."""
-        return self.channel_dbfs, (0.0 if self.direct else self.gain_db)
-
-    def snapshot(self, kind):
-        if kind == 'iq':
-            return np.asarray(self.snap_ch.level(), dtype=np.complex64)
-        if kind in ('pre', 'post'):
-            return np.asarray(self.snap_sb.level(), dtype=np.complex64)
-        if kind == 'mpx':
-            return np.asarray(self.snap_aud.level(), dtype=np.float32)
-        return np.zeros(0, np.complex64)
-
     def readout(self):
         """ADV text for the HF receiver."""
         lo, hi = self.passband()
@@ -436,13 +390,7 @@ class HFReceiver(TunerGain, Receiver):
                 f"Clip     {self.clip_pct:6.3f} %   source: {src}"
                 f"   blankers: {describe(self.ib_on, self.nb_level)}")
 
-    def addon_tap(self):
-        return None
-
     # ---------------------------------------------------------------- update
-    def _dongle_block(self):
-        return self.xlate
-
     def update_blend(self):
         """Called every ~20 ms by the window: measurements, the AGC's ceiling, sync AM's carrier."""
         now = time.monotonic()
@@ -505,8 +453,6 @@ class HFReceiver(TunerGain, Receiver):
                 n = self._n0_hz * self.width
                 q = 10 * math.log10(max(p - n, n * 1e-3) / n)
                 q = min(max(q, -10.0), 80.0)
-                self._tune_cnr.append(q)
-                if len(self._tune_cnr) > 200:
-                    del self._tune_cnr[:100]
+                self._note_cnr(q)
                 self._q_slow = q if self._q_slow is None else self._q_slow + 0.15 * (q - self._q_slow)
                 self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._q_slow

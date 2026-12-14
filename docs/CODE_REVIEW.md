@@ -125,9 +125,23 @@ a commit of its own.
    module imports what its methods use (checked with Python's symtable: no name undefined, no
    import unused). Screenshots of the window and the Settings window, AM and FM, pixel-identical;
    the receivers' traces identical; all the tests.
-2. [ ] **The receivers' shared code into the base `Receiver`**, and the attributes the window reads
+2. [x] **The receivers' shared code into the base `Receiver`**, and the attributes the window reads
    given their empty values there, so the 35 probes become plain reads. Proof: traces identical
    (the stand-in records every call), the PMDS add-on test.
+   Done (December 2026). `cnr_since_tune` and `monitor` (the same in all four) are the base
+   `Receiver`'s. AM, HF and narrow FM, which take 960 ksps and work on a 48 kHz channel, share a
+   class between them and the base, `ChannelReceiver`: the volume and mute, `_dongle_block`,
+   `audio_lag` and `snapshot` (each naming its own blocks in `LAG_TAP` and `SNAP_DETAIL`), and the
+   C/N kept for seek (`_note_cnr`). HF and narrow FM's identical `signal_level` is `TunerGain`'s,
+   and their `addon_tap` copies of the base's are gone. The window reads every receiver
+   attribute plainly: the few not every receiver has (`locked`, `stereo_system`, `pilot_on`,
+   `ch_rate`, the meters) are the base's at "none" as class attributes, FM's helpers are read
+   behind `tb.has('fm_helpers')`, and FM states its own `SEEK_MIN_DB` (the window's
+   `SEEK_MIN_CNR_DB` is gone). The trace caught one slip on the way: the base already had a
+   do-nothing `monitor`, later in the class, which silently replaced the shared one, and the HF
+   receiver's meter readings came back empty. `tests/test_code.py` (no GNU Radio) now checks
+   every module for a method defined twice, a name defined nowhere and an import unused.
+   Traces identical, screenshots pixel-identical (AM and FM), all the tests.
 3. [ ] **The settings in one table.** Proof: a settings file read and written back identical, old
    files (the head unit's included) read as before.
 4. [ ] **The long functions broken into named steps** (the Settings window by tab, the FM update by

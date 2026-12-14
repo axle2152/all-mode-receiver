@@ -49,6 +49,10 @@ class TunerGain:
     AGC_MAX_DB       = 40.2
     AGC_SETTLE_S     = 0.25
 
+    def signal_level(self):
+        """(passband dBFS, tuner gain dB): no tuner with direct sampling."""
+        return self.channel_dbfs, (0.0 if self.direct else self.gain_db)
+
     def _gain_setup(self, rf_gain, agc, direct):
         self.direct = bool(direct)
         self.agc_enabled = bool(agc) and not self.direct
@@ -155,16 +159,33 @@ class Receiver(gr.top_block):
         self._blank_until = 0.0               # a receiver's tuning blank ends (its own set_freq)
         self._iq_rec = self._audio_feed = None  # recordings in progress (radio/recorder.py)
 
+    # What the window reads from any receiver. One without the thing keeps it at this, its "none"
+    # (no carrier lock, no AM stereo system, no AM stereo pilot, no meters); one that has it sets
+    # its own.
+    # ch_rate: the 48 kHz channel the AM family works in (FM's composite is at mpx_rate).
+    locked = False
+    stereo_system = ''
+    pilot_on = False
+    ch_rate = 48000
+    audio_meter = mod_meter = None      # the meters' taps (radio/meters.py), for monitor()
+
     def has(self, feature):
         return feature in self.FEATURES
+
+    def cnr_since_tune(self):
+        """The carrier-to-noise readings since the last retune (seek judges a station on them)."""
+        with self._lock:
+            return list(self._tune_cnr)
+
+    def monitor(self):
+        """Meter readings since the last call (mod in percent), or None."""
+        if self.audio_meter is None:
+            return None
+        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
 
     # ------------------------------------------------- the rest of the interface
     def audio_lag(self):
         """(meters, front end) seconds the sound card trails the measurements, or None."""
-        return None
-
-    def monitor(self):
-        """Meter readings since the last call (see radio/meters.py), or None."""
         return None
 
     @property
@@ -427,3 +448,56 @@ class Receiver(gr.top_block):
 
     def _addons_readout(self):
         return ''.join('\n' + a.readout() for a in self.addons if a.readout())
+
+
+class ChannelReceiver(Receiver):
+    """The receivers that take 960 ksps from the dongle and work on a 48 kHz channel cut out of it by a
+    frequency-translating filter (self.xlate): AM, HF (SSB, CW, sync AM) and narrow FM. They share
+    the volume and mute (through their own _apply_gain), how far the sound card trails their
+    measurements, their snapshots and the C/N kept for seek. Each names the block its meters tap
+    (LAG_TAP: audio-rate samples) and the one its 'pre' and 'post' snapshot shows (SNAP_DETAIL)."""
+    LAG_TAP = SNAP_DETAIL = None
+
+    def set_mute(self, muted):
+        with self._lock:
+            self._muted = bool(muted)
+            self._apply_gain()
+
+    def set_output_gain(self, left, right):
+        with self._lock:
+            self._out_gain = (max(0.0, float(left)), max(0.0, float(right)))
+            self._apply_gain()
+
+    def _dongle_block(self):
+        return self.xlate
+
+    def audio_lag(self):
+        """How far the sound card trails what this receiver measures, in seconds: (meters, front
+        end), from the samples queued between the meters' tap (LAG_TAP) or the channel translator
+        and the audio sink."""
+        with self._lock:                   # not mid-rewire (_reconnect)
+            if not self._counting():
+                return None
+            try:
+                played = self.audio_sink.nitems_read(0)
+                tap = getattr(self, self.LAG_TAP).nitems_written(0) * self.audio_rate / self.ch_rate
+                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
+            except Exception:
+                return None
+        r = float(self.audio_rate)
+        return max(0.0, tap - played) / r, max(0.0, front - played) / r
+
+    def snapshot(self, kind):
+        if kind == 'iq':
+            return np.asarray(self.snap_ch.level(), dtype=np.complex64)
+        if kind in ('pre', 'post'):
+            return np.asarray(getattr(self, self.SNAP_DETAIL).level(), dtype=np.complex64)
+        if kind == 'mpx':
+            return np.asarray(self.snap_aud.level(), dtype=np.float32)
+        return np.zeros(0, np.complex64)
+
+    def _note_cnr(self, q):
+        """A C/N reading for seek (cnr_since_tune): the last 100 to 200 kept."""
+        self._tune_cnr.append(q)
+        if len(self._tune_cnr) > 200:
+            del self._tune_cnr[:100]

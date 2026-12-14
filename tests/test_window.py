@@ -212,7 +212,8 @@ def child(appdir, band, fonts, secs):
         # out of sync: the station's data held through a dropout, then the band; back with sync
         from types import SimpleNamespace
         lost = SimpleNamespace(rds_synced=False, rds_pi=0x54A8, rds_ps='TESTING', rds_rt='', rds_call='WAAA',
-                               addons=[object()], station={}, addon_stereo=None, stereo_indicator=False)
+                               rds_pty=None, addons=[object()], station={}, addon_stereo=None,
+                               stereo_indicator=False, stereo_system='')
         app._sync_seen_t = now
         held, gone = app._rds_fields(lost, now + 25)[0][2].strip(), app._rds_fields(lost, now + 31)
         lost.rds_synced = True

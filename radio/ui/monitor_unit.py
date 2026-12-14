@@ -133,16 +133,16 @@ class MonitorUnit:
         if m is not None and not settling:
             fm = self.band == 'FM'
             if fm:                                 # judged before the equalizer, like the path itself
-                item['valid'] = getattr(tb, 'pre_cnr_db', getattr(tb, 'cnr_db', 0.0)) >= MOD_MIN_CNR_DB
+                item['valid'] = tb.pre_cnr_db >= MOD_MIN_CNR_DB
             elif tb.has('squelch'):                # narrow FM: a station heard, clean enough
                 item['valid'] = tb.squelch_open and tb.cnr_db >= MOD_MIN_CNR_DB
                 item['full'] = tb.dev_khz          # 100% = 5 or 2.5 kHz
             else:                                  # AM, sync AM: locked, and clean enough to mean
                 item['valid'] = self._am_mod_gate(tb) is None
             pilot = None
-            if fm and getattr(tb, 'pilot_level', 0.0) / 1.8 * 100 >= 1.0:
+            if fm and tb.pilot_level / 1.8 * 100 >= 1.0:
                 pilot = tb.pilot_level / 1.8 * 100 * PILOT_COMP
-            elif not fm and getattr(tb, 'pilot_on', False):
+            elif not fm and tb.pilot_on:
                 pilot = tb.pilot_level * 100
             item['pilot'] = pilot
             if self.monitor_on and not self.freeze:
@@ -189,9 +189,9 @@ class MonitorUnit:
         """AM and sync AM: why the modulation can't be measured now, or None if it can."""
         if self.mode in NO_MOD:
             return 'no carrier'
-        if not getattr(tb, 'locked', False):
+        if not tb.locked:
             return 'no carrier lock'
-        if getattr(tb, 'cnr_db', 0.0) < AM_MOD_MIN_CNR_DB:
+        if tb.cnr_db < AM_MOD_MIN_CNR_DB:
             return f'C/N under {AM_MOD_MIN_CNR_DB:g} dB'
         if self.band == 'AM' and tb.adj_db >= AM_MOD_MAX_ADJ_DB:
             return f'a carrier {self._am_spacing() / 1000:g} kHz away at {tb.adj_db:+.0f} dB'
@@ -283,7 +283,7 @@ class MonitorUnit:
             self._am_if_avg = p if self._am_if_avg is None or len(self._am_if_avg) != n else \
                 self._am_if_avg + SPEC_AVG * (p - self._am_if_avg)
             db = 10 * np.log10(self._am_if_avg + 1e-20)
-            f = np.fft.fftshift(np.fft.fftfreq(n, 1 / getattr(tb, 'ch_rate', 48000))) / 1e3
+            f = np.fft.fftshift(np.fft.fftfreq(n, 1 / tb.ch_rate)) / 1e3
             top = math.ceil(db.max() / 10) * 10
             sel = np.abs(f) <= 24
             xb, yb = self._bins((f[sel] + 24) / 48, (db[sel] - (top - 60)) / 60)
@@ -294,12 +294,12 @@ class MonitorUnit:
                 return (), None
             n = len(x)
             w = np.hanning(n)
-            full = getattr(tb, 'MPX_FULL', 1.8)
+            full = tb.MPX_FULL
             p = (2 * np.abs(np.fft.rfft((x - x.mean()) * w)) / np.sum(w) / full) ** 2
             self._mpx_avg = p if self._mpx_avg is None or len(self._mpx_avg) != len(p) else \
                 self._mpx_avg + SPEC_AVG * (p - self._mpx_avg)
             db = 10 * np.log10(self._mpx_avg + 1e-20)
-            f = np.fft.rfftfreq(n, 1 / getattr(tb, 'mpx_rate', 240000)) / 1e3
+            f = np.fft.rfftfreq(n, 1 / tb.mpx_rate) / 1e3
             fmax = 100.0 if fm else 12.0
             sel = f <= fmax
             xb, yb = self._bins(f[sel] / fmax, (db[sel] + 60) / 60)
@@ -331,7 +331,7 @@ class MonitorUnit:
             b = old['pb'] + SPEC_AVG * (b - old['pb'])
         pre_db, post_db = 10 * np.log10(a + 1e-20), 10 * np.log10(b + 1e-20)
         top = math.ceil(max(pre_db.max(), post_db.max()) / 10) * 10
-        self._ifs = dict(t=now, f=np.fft.fftshift(np.fft.fftfreq(n, 1 / getattr(tb, 'mpx_rate', 240000))) / 1e3,
+        self._ifs = dict(t=now, f=np.fft.fftshift(np.fft.fftfreq(n, 1 / tb.mpx_rate)) / 1e3,
                          pa=a, pb=b, pre=pre_db, post=post_db, top=top, n=n)
         return self._ifs
 
@@ -353,7 +353,7 @@ class MonitorUnit:
         p = np.abs(H) ** 2
         mag = np.abs(np.fft.ifft(np.conj(H) / (p + 0.02 * p.max())))
         k0 = int(np.argmax(mag))
-        fs = float(getattr(tb, 'mpx_rate', 240000))
+        fs = float(tb.mpx_rate)
         idx = np.arange(-int(20e-6 * fs), int(250e-6 * fs) + 1)
         db = 20 * np.log10(np.maximum(mag[(k0 + idx) % n] / mag[k0], 1e-6))
         delays = idx / fs * 1e6
@@ -361,7 +361,7 @@ class MonitorUnit:
                   if idx[i] >= 2 and db[i] > -30 and db[i] >= db[i - 1] and db[i] >= db[i + 1]]
         echoes.sort(key=lambda e: -e[2])
         self._echo = dict(delays=delays, db=db, echoes=echoes[:3], weight=wgt,
-                          active=bool(getattr(tb, 'eq_active', False)))
+                          active=bool(tb.eq_active))
         self._echo_t = now
         return self._echo
 
@@ -377,7 +377,7 @@ class MonitorUnit:
             return
         w = np.hanning(n)
         P = np.abs(np.fft.rfft((x - x.mean()) * w)) ** 2
-        f = np.fft.rfftfreq(n, 1 / getattr(tb, 'mpx_rate', 240000))
+        f = np.fft.rfftfreq(n, 1 / tb.mpx_rate)
         norm = 2.0 / (n * np.sum(w ** 2))                     # band sum -> mean power
         band = lambda a, b: P[(f >= a) & (f < b)]
         dens = lambda a, b: float(np.mean(band(a, b))) if np.any((f >= a) & (f < b)) else 0.0

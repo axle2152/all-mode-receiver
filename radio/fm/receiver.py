@@ -86,6 +86,7 @@ def smoothstep(x, lo, hi):
 class FMStereoReceiver(Receiver):
     BAND = 'FM'
     FEATURES = frozenset({'mono', 'fm_helpers', 'echo', 'fm_bandwidth', 'rds', 'fm_deemphasis'})
+    SEEK_MIN_DB = 6.0                # seek stops, and TUNED lights, this far over the noise (dB)
 
     # ------------------------------------------------------------------
     # Tuning constants. Circle CNR is in dB; see module docstring.
@@ -1037,11 +1038,6 @@ class FMStereoReceiver(Receiver):
         r = self.rds
         return 100.0 * (1 - r.blocks_ok / r.blocks_all) if r.blocks_all else 0.0
 
-    def cnr_since_tune(self):
-        """Raw CNR windows measured since the last set_freq() (settle time excluded)."""
-        with self._lock:
-            return list(self._tune_cnr)
-
     def set_output_gain(self, left, right):
         """User volume and balance as linear gains (applied after the soft mute)."""
         with self._lock:
@@ -1333,13 +1329,6 @@ class FMStereoReceiver(Receiver):
     def set_phase_trim(self, degrees):
         self.phase_trim = degrees
         self.ref_rotate.set_k(self._ref_phasor())
-
-    def monitor(self):
-        """Meter readings since the last call: dict(audio=..., mod=...) with
-        mod in kHz of deviation, or None if rx_meters.py isn't installed."""
-        if self.audio_meter is None:
-            return None
-        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
 
     def audio_lag(self):
         """How far the sound card trails what this receiver measures, in seconds:

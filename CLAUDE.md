@@ -12,7 +12,9 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   (the options, the bench tools and the tests) without loading GNU Radio.
 - `radio/`: the package. `receiver.py` is the base every receiver derives from (dongle and
   sound-card openers, lost-dongle watchdog, tone controls, add-on hook, the tuner AGC narrow FM
-  and HF share); `am.py`, `fm/`, `nfm.py` (narrowband FM: squelch, CTCSS, tone squelch) and
+  and HF share, and `ChannelReceiver`, what AM, HF and narrow FM share: 960 ksps in, a 48 kHz
+  channel, volume and mute, snapshots, the sound card's lag; the attributes the window reads
+  from any receiver, at "none" for one without them); `am.py`, `fm/`, `nfm.py` (narrowband FM: squelch, CTCSS, tone squelch) and
   `hf.py` (SSB, CW, synchronous AM, switched without a restart; its AGC in `agc.py`) are the
   receivers (GNU Radio top blocks); `sync.py` the AM receiver's synchronous detection (its level,
   numpy, tested without GNU Radio, in a Python block); `blanker.py` the impulse and noise blankers AM and HF share
@@ -116,6 +118,7 @@ Run before every commit:
     python3 tests/test_blanker.py
     python3 tests/test_nr.py
     python3 tests/test_hum.py
+    python3 tests/test_code.py            # the source itself: no undefined name, unused import, method twice
     python3 tests/test_window.py          # needs a screen; headless Linux: xvfb-run -a ...
     python3 tests/test_gnuradio.py        # needs GNU Radio (apt install gnuradio gr-osmosdr)
     python3 tests/test_nfm.py             # needs GNU Radio; narrow FM on a pretend repeater
