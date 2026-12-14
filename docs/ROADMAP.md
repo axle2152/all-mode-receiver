@@ -13,7 +13,8 @@ rides out the mush zone, the IF width the station actually sends, and cancelling
 neighbours either side (10 kHz away, or 9 where stations are 9 kHz apart). Then the rest of
 Phase 6: noise reduction for SSB and CW; a passband shift, a notch and an AGC speed setting for
 SSB and CW, DSB, and DCS for narrowband FM. FM at a lower sample rate can go in any time. Then
-Phase 6C, together: a code review, less CPU, and other SDRs (the Airspy HF+ Discovery first). Phases
+Phase 6C, together: a code review, less CPU, and other SDRs (the Airspy HF+ Discovery and the
+HackRF). Phases
 0 to 5 are done (regions and tuning steps in December 2026; the split layout for small screens
 is the one left), and Phase 6's HF and narrowband FM receivers and blankers.
 
@@ -943,8 +944,23 @@ what rates, which is most of what another SDR needs.
   - no direct-sampling crossover or upconverter for a receiver that tunes HF itself
   - a stand-in device in the tests at the HF+'s rates, and `rx_check.py` naming the device; the
     bench check is the owner's, once there's one on the bench
-  Others after it as asked: Airspy R2 and Mini, SDRplay (through SoapySDR), HackRF as a
-  receiver.
+  Others after it as asked: Airspy R2 and Mini, SDRplay (through SoapySDR).
+- [ ] The HackRF One as a receiver too (the owner's, December 2026), on the same device setting.
+  It's already on the bench as the test transmitter, so it can be tried there as soon as the
+  setting exists. 1 MHz to 6 GHz, 8 bits like the RTL-SDR and no preselector, so strong stations
+  overload it as they do the RTL, and it's weak below about 10 MHz. What it needs:
+  - its own rates: its makers advise against sampling under 8 Msps (the narrowest baseband
+    filter is 1.75 MHz wide, and lower rates alias) and suggest decimating in software instead.
+    9.6 Msps would decimate by whole numbers (4 to FM's 2.4 Msps, 10 to the others' 960 ksps),
+    if it takes that rate on the bench (the Soapy sink there runs whole-MHz rates only);
+    otherwise 8 Msps and a rational resampler (3/10 and 3/25)
+  - its three gain stages in place of the RTL's one: the RF amp (off, or about 11 dB), the IF
+    gain (0 to 40 dB in 8 dB steps) and the baseband gain (0 to 62 dB in 2 dB steps); the
+    receivers' tuner AGC sets IF and baseband together, the amp on only for weak signals; the
+    S-meter calibrated for it
+  - more CPU: 8 to 10 Msps through the first decimator is ten times the RTL's 960 ksps (the
+    less-CPU item above)
+  - it's half-duplex: while it receives, the bench's test signals come from another device
 
 ## Phase 7: Amateur digital modes
 
