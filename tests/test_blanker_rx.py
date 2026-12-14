@@ -167,7 +167,9 @@ def play(band, x, n0, pulses=None, impulse=False, noise='off', freq=None, setup=
     rx.stop()
     rx.wait()
     rx.errors, rx.steady_ms = errors, steadiness_ms(flow)
-    return rx, np.asarray(rx.audio_sink.left.data()), np.asarray(rx.audio_sink.right.data()), stats
+    left, right = np.asarray(rx.audio_sink.left.data()), np.asarray(rx.audio_sink.right.data())
+    n = min(len(left), len(right))          # stopped, one channel's path can be a lump ahead
+    return rx, left[:n], right[:n], stats
 
 
 def steadiness_ms(flow, rate=48000, after=1.5):
