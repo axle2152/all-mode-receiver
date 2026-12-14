@@ -488,9 +488,9 @@ def noise_runs():
     """Noise reduction (radio/nr.py) at 30 dB C/N, 8 kHz fixed, on against off: a 30% tone at 1 kHz
     kept to 0.3 dB with the hiss between its harmonics down 6 dB or more, and the meter reading
     it; a program (noise to 5 kHz, 20% rms) kept to 0.5 dB with the hiss above it down 6 dB;
-    the audio flowing."""
-    def run(on, **station):
-        tb = receiver('AM', 1080e3, cnr_db=30.0, **station)(freq=1080e3, agc=False)
+    the audio flowing. On a cleaner signal it takes less (NR_EASE_CNR_DB), none on a clean local."""
+    def run(on, cnr=30.0, **station):
+        tb = receiver('AM', 1080e3, cnr_db=cnr, **station)(freq=1080e3, agc=False)
         tb.set_output_gain(0.5, 0.5)
         tb.set_tone(0, 0)
         tb.set_mute(False)
@@ -504,7 +504,7 @@ def noise_runs():
             time.sleep(0.02)
         took = time.monotonic() - t0
         a = np.asarray(tb.audio_sink.left.data())
-        red = tb.nr_reduction_db
+        red, cnr = tb.nr_reduction_db, tb.cnr_db
         tb.stop()
         tb.wait()
         x = a[-3 * 48000:]
@@ -514,7 +514,7 @@ def noise_runs():
         clear = np.abs(f - 1000 * np.round(f / 1000)) > 50             # between the tone's harmonics
         return dict(tone=db(np.abs(f - 1000) < 5), hiss=db(clear & (f > 1500) & (f < 7500)),
                     prog=db((f > 1000) & (f < 4000)), above=db((f > 5600) & (f < 7500)),
-                    red=red, rate=len(a) / took)
+                    red=red, cnr=cnr, rate=len(a) / took)
     on, off = run(True, am_tones=((1000.0, 0.3),)), run(False, am_tones=((1000.0, 0.3),))
     check('noise reduction on a tone: the tone kept', abs(on['tone'] - off['tone']) < 0.3,
           f"{on['tone'] - off['tone']:+.2f} dB")
@@ -525,6 +525,11 @@ def noise_runs():
     on, off = run(True, am_noise=5000), run(False, am_noise=5000)
     check('on a program: the program kept', abs(on['prog'] - off['prog']) < 0.5, f"{on['prog'] - off['prog']:+.2f} dB")
     check('  the hiss above it down', on['above'] - off['above'] < -6, f"{on['above'] - off['above']:+.1f} dB")
+    eased, clean = (run(True, c, am_tones=((1000.0, 0.3),)) for c in (45.0, 56.0))
+    check('a cleaner signal: it takes less', 0.5 < eased['red'] < 5.0,
+          f"{eased['red']:.1f} dB at {eased['cnr']:.0f} dB C/N")
+    check('  a clean local: nothing at all', clean['red'] < 0.3,
+          f"{clean['red']:.1f} dB at {clean['cnr']:.0f} dB C/N")
 
 
 def hum_runs():

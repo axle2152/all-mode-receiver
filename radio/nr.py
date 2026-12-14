@@ -16,7 +16,8 @@ floor (10 dB: the hiss left over masks any warble); spread back over the bins by
 between the bands' middles, so no lone bin pops open (musical noise), but never under the bin's
 own band (FM's straight lines alone took 0.7 dB off a lone 1 kHz tone, its neighbours' bands
 holding only hiss); starting closed (a program opens it within 10 ms, an empty channel's noise
-never comes through at full). One frame of delay.
+never comes through at full). One frame of delay. The AM receiver eases the depth off on a
+clean signal (NR_EASE_CNR_DB in radio/am.py): the hiss there is out of hearing already.
 
 Chosen by ear on the owner's own C-QUAM station at 33 dB C/N (December 2026). Of the rules
 rendered for him, the plain Wiener rule bin by bin went in first; after living with it a tad
@@ -138,6 +139,8 @@ class NoiseReducerCore:
                         self.reduction_db = 0.98 * self.reduction_db + 0.02 * -20 * math.log10(max(cut, 1e-6))
                 else:                                   # untouched: the same as gains of 1
                     self.ola[ch] += fr[ch] * self.w2
+                    if ch == 0:                         # (and the reading falls back to nothing)
+                        self.reduction_db *= 0.98
                     self._run[ch] = False
             produced.append(self.ola[:, :H] / 2.0)      # Hann at 75% overlap sums to 2
             self.ola = np.concatenate([self.ola[:, H:], np.zeros((self.chans, H))], axis=1)

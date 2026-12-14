@@ -253,6 +253,11 @@ class AMReceiver(Receiver):
     # NR_LOCAL_MAX times the band's floor (more is a neighbour's sidebands, not noise)
     NR_DEPTH_DB      = 10.0         # never more than this off any bin (the hiss left masks warble)
     NR_LOCAL_MAX     = 2.0          # 3 dB
+    # ...and less on a clean signal, where the hiss is already out of hearing and what it would take
+    # is the program's own quiet detail (the owner: "a tad strong on stronger signals", December
+    # 2026): NR_DEPTH_DB at or below the first C/N (it was tuned at 33 dB), easing in dB to none at
+    # the second
+    NR_EASE_CNR_DB   = (35.0, 50.0)
     # Hum filter (radio/hum.py; on unless turned off): a dongle on a charger's supply hums on every
     # station (the owner's: 120 Hz at 2.6% of full modulation, 240 Hz 1.9%). Notches on the lines
     # the finder hears in L+R, the same on L+R and L-R
@@ -1206,7 +1211,17 @@ class AMReceiver(Receiver):
         """Noise reduction (NR_*): on, or an exact pass-through (still one frame late)."""
         with self._lock:
             self.nr_on = bool(on)
-            self.nr.core.depth_db = self.NR_DEPTH_DB if self.nr_on else 0.0
+            self.nr.core.depth_db = self._nr_depth()
+
+    def _nr_depth(self):
+        """How far the noise reduction may go now: NR_DEPTH_DB, eased off on a clean signal
+        (NR_EASE_CNR_DB); none while it's off."""
+        if not self.nr_on:
+            return 0.0
+        if self._cnr_slow is None:
+            return self.NR_DEPTH_DB
+        lo, hi = self.NR_EASE_CNR_DB
+        return self.NR_DEPTH_DB * min(max((hi - self._cnr_slow) / (hi - lo), 0.0), 1.0)
 
     @property
     def nr_reduction_db(self):
@@ -1414,6 +1429,9 @@ class AMReceiver(Receiver):
         the in-phase, L-R the quadrature). Nothing to take off while the C/N is unknown."""
         core = self.nr.core
         core.set_stereo(self.current_blend > 0)
+        depth = self._nr_depth()                        # (eased off as the signal cleans up)
+        if depth != core.depth_db:
+            core.depth_db = depth
         if self._cnr_slow is None:
             if np.any(core.noise):
                 core.set_noise(np.zeros(len(core.f)))

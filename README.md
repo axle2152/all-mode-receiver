@@ -93,7 +93,9 @@ It also shows how many data groups arrive each second and how many are lost.
   hiss down inside the station's own width, where no filter can reach it. The radio knows how
   much hiss to expect from the signal quality, and turns down each band of the sound (narrow in
   the bass, wider in the treble, the way the ear hears) only while the hiss there is louder than
-  the program, never by more than 10 dB, so the treble and the music stay as they were. It is
+  the program, never by more than 10 dB, so the treble and the music stay as they were. It
+  eases off on stronger stations, where the hiss is already out of hearing, and leaves a clean
+  local alone. It is
   the same rule FM's noise reduction uses. Pauses and quiet passages gain the most; loud, busy
   music already covers most of the hiss.
 - **Hum filter** (on unless you turn it off, in Settings > AM clean-up). A dongle powered from a

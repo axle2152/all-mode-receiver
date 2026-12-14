@@ -690,6 +690,10 @@ the monitor, and modes on the tuner.
   the Advanced window's "Hiss taken off" meter. Tests: tests/test_nr.py (no GNU Radio) and
   test_gnuradio.py (a tone kept to 0.1 dB, the hiss between its harmonics -10 dB; a program kept
   to 0.2 dB, the hiss above it -10 dB). On the bench: the bin rule heard, FM's rule to be.
+  Eased off on stronger signals (December 2026: the owner found it "a tad strong" there): the
+  full 10 dB at or below 35 dB C/N (it was tuned at 33), less in dB as the C/N rises, none at
+  50 dB and up (NR_EASE_CNR_DB). In GNU Radio: 9.4 dB taken at 30 dB C/N as before, 3.0 at 45,
+  nothing at 56; the meter falls back to nothing once it stops.
 - [ ] Noise reduction for SSB and CW: radio/nr.py told the band's floor, as AM's is (no carrier
   to measure against: the AGC's gain and the floor in the filter's width instead).
 - [x] Narrowband FM as a mode of its own (not broadcast FM narrowed). Two channel plans cover
