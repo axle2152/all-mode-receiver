@@ -200,19 +200,22 @@ def child(appdir, band, fonts, secs):
     def addon_checks():
         """The pretend add-on's station data on the dot matrix and in Advanced; alert; key I."""
         now = time.monotonic()
-        call, ps, rt = app._rds_fields(app.tb, now)
-        loop = 'Testing one two three' + ' ' * 4          # longer than its field: it scrolls
-        if (call.strip(), ps.strip()) != ('WAAA', 'TESTING') or not rt.strip() or rt not in loop + loop:
-            problems.append(f'add-on: dot matrix shows {(call, ps, rt)!r}')
+        fields, centre, rt = app._rds_fields(app.tb, now)   # call, programme type, name; RadioText below
+        if fields is None or (fields[0].strip(), fields[2].strip()) != ('WAAA', 'TESTING') or centre \
+                or rt != 'Testing one two three':
+            problems.append(f'add-on: dot matrix shows {(fields, centre, rt)!r}')
+        st = app._vfd_state()                            # RadioText on the second row, whole
+        if st['line2'] != 'Testing one two three' or st['top']:
+            problems.append(f"add-on: rows {st['rds']!r} {st['top']!r} / {st['line2']!r}")
         # out of sync: the station's data held through a dropout, then the band; back with sync
         from types import SimpleNamespace
         lost = SimpleNamespace(rds_synced=False, rds_pi=0x54A8, rds_ps='TESTING', rds_rt='', rds_call='WAAA',
                                addons=[object()], station={}, addon_stereo=None, stereo_indicator=False)
         app._sync_seen_t = now
-        held, gone = app._rds_fields(lost, now + 25)[1].strip(), app._rds_fields(lost, now + 31)
+        held, gone = app._rds_fields(lost, now + 25)[0][2].strip(), app._rds_fields(lost, now + 31)
         lost.rds_synced = True
-        back = app._rds_fields(lost, now + 32)[1].strip()
-        if (held, gone, back) != ('TESTING', ('', '', ''), 'TESTING'):
+        back = app._rds_fields(lost, now + 32)[0][2].strip()
+        if (held, gone, back) != ('TESTING', (None, '', ''), 'TESTING'):
             problems.append(f'add-on out of sync: held {held!r}, after 31 s {gone!r}, back {back!r}')
         app._toggle_advanced()
         root.update()
@@ -223,7 +226,7 @@ def child(appdir, band, fonts, secs):
             problems.append(f'add-on: Advanced shows {app._ps_var.get()!r} / {app._rdsd_var.get()!r}')
         app.tb.station['alert'] = 2
         t0 = float(int(time.monotonic()) + 1)          # a whole second: the first half shows ALERT
-        shown = {app._rds_fields(app.tb, t)[1].strip() for t in (t0, t0 + 0.5)}
+        shown = {app._rds_fields(app.tb, t)[0][2].strip() for t in (t0, t0 + 0.5)}
         if shown != {'ALERT', ''}:
             problems.append(f'add-on: alert blinks {shown!r}')
         app.tb.station['alert'] = 0
@@ -572,11 +575,11 @@ def child(appdir, band, fonts, secs):
             press(kb['MW'])
             app._dm_msg = None                          # the DIRECT SAMPLING message takes the row a while
             st, rows = app._vfd_state(), app._menu_state()['rows']
-            if st['rds'][2] != 'MEDIUM WAVE' or st['line2'] or 'AM' not in st['legends'] \
+            if st['top'] != 'MEDIUM WAVE' or st['line2'] or 'AM' not in st['legends'] \
                     or not rows[0].startswith('MEDIUM WAVE') or 'FILTER' not in rows[0] \
                     or not rows[2].startswith('FILTER') or not rows[1].startswith('BROADCAST') \
                     or '530-1710 kHz' not in rows[1]:
-                mine.append(f"MW text {st['rds']!r} / {st['line2']!r}, unit {rows[:3]!r}")
+                mine.append(f"MW text {st['top']!r} / {st['line2']!r}, unit {rows[:3]!r}")
             app._toggle_bands()
             if not app._vfd_state()['line2'].startswith('AM  FILTER'):
                 mine.append(f"unit hidden: tuner's second row {app._vfd_state()['line2']!r}")
@@ -969,8 +972,8 @@ def child(appdir, band, fonts, secs):
                 rc.append(f'preset name: read {c}, written {c and app._channel_text(c)!r}')
             lst = app._band_presets()
             lst[0] = {'band': app.band, 'freq': app._out_freq(), 'mode': app.mode, 'name': 'Club net'}
-            if app._text_lines(app.tb, ('', '', ''))[0] != ('', '', 'CLUB NET'):
-                rc.append(f'preset name: tuner shows {app._text_lines(app.tb, ("", "", ""))[0]}')
+            if app._text_lines(app.tb, (None, '', ''))[1] != 'CLUB NET':     # centred on the top row
+                rc.append(f'preset name: tuner shows {app._text_lines(app.tb, (None, "", ""))}')
             app._toggle_settings()
             app._tab_var.set('presets')
             app._presets_refresh()
@@ -1039,7 +1042,7 @@ def child(appdir, band, fonts, secs):
         tb, now = app.tb, time.monotonic()
         if tb.addon_stereo != 'TEST' or not tb.stereo_indicator:
             problems.append(f'stereo add-on: in use {tb.addon_stereo!r}, STEREO {tb.stereo_indicator}')
-        if app._rds_fields(tb, now)[2].strip() != 'TEST STEREO':
+        if app._rds_fields(tb, now)[1] != 'TEST STEREO':
             problems.append(f'stereo add-on: dot matrix shows {app._rds_fields(tb, now)!r}')
         app._toggle_advanced()
         root.update()

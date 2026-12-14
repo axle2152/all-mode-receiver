@@ -281,8 +281,8 @@ class VfdBase:
 
 def _cell_owner():
     """Which field each cell of the station row belongs to (its colour when unlit, and in the lamp
-    test). The cells between fields go to RadioText: only a long message, which has the whole row
-    while there is no station name, lights them."""
+    test). The cells between fields go to RadioText's colour, which the band's name and messages,
+    centred on the row, are lit in."""
     own = ['rt'] * DOT_COLS
     for name, c0, n in DOT_FIELDS:
         own[c0:c0 + n] = [name] * n
@@ -383,18 +383,21 @@ class TunerVfd(VfdBase):
                         keys.append(('dot', field, start + c, r, k))
         return keys
 
-    def _station_keys(self, call, ps, rt):
-        """The station row: call letters, station name and RadioText in their fields. A message or
-        band name too long for RadioText's field has the whole row when there's no call or name,
-        ending where the field ends."""
+    def _station_keys(self, call, pty, ps):
+        """The station row: call letters, programme type (centred in its field) and station name
+        in their fields."""
         f = {name: (c0, n) for name, c0, n in DOT_FIELDS}
         keys = self._dot_keys('call', call[:f['call'][1]], f['call'][0])
-        keys += self._dot_keys('ps', ps[:f['ps'][1]], f['ps'][0])
-        c0, n = f['rt']
-        if len(rt) > n and not (call.strip() or ps.strip()):
-            rt = rt[:c0 + n]
-            return keys + self._dot_keys('rt', rt, c0 + n - len(rt))
-        return keys + self._dot_keys('rt', rt[:n], c0)
+        c0, n = f['pty']
+        pty = pty.strip()[:n]
+        keys += self._dot_keys('pty', pty, c0 + (n - len(pty)) // 2)
+        return keys + self._dot_keys('ps', ps[:f['ps'][1]], f['ps'][0])
+
+    def _centred_keys(self, text):
+        """Text centred on the station row (the band, a stereo system, a message), in RadioText's
+        colour."""
+        text = text.strip()[:DOT_COLS]
+        return self._dot_keys('rt', text, (DOT_COLS - len(text)) // 2)
 
     def _lit_keys(self, st):
         if st.get('all'):
@@ -421,6 +424,7 @@ class TunerVfd(VfdBase):
         for i, c in enumerate(st['ch']):
             keys += self._digit_keys(('ch', i), c)
         keys += self._station_keys(*st.get('rds', ('', '', '')))
+        keys += self._centred_keys(st.get('top', ''))
         keys += self._dot_keys('l2', st.get('line2', '')[:LINE2_N], 0)
         return keys
 

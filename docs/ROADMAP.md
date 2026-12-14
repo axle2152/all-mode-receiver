@@ -57,7 +57,8 @@ are so the split in Phase 2 can be shown to leave it that way.
 - [ ] Reference results from recordings, once the bench has some (C/N, filter width, stereo,
   RDS text, loudness, peaks): now that the radio records IQ itself, any listening session can
   make one
-- [x] Recording (December 2026): Rec and Stop on the Monitor unit (R on the keyboard), REC and
+- [x] Recording (December 2026): Rec and Stop on the Monitor unit (since moved to the tuner,
+  under Power), R on the keyboard, REC and
   PLAY lit under the tuner's digits. Settings > Recorder: AUDIO (what you hear, MP3 with the
   optional lameenc package or WAV; it carries on across a change of band), IQ (what the dongle
   sends: 1.9 MB a second, 4.8 on FM; tuning is held while it records) or BOTH, and the folder
@@ -100,6 +101,11 @@ the blanker row), and clicking Noise reduction switched static cut on.
 
 ## Smaller items, any time
 
+- [x] The tuner's text rows rearranged (December 2026, the owner's layout): the station's call
+  letters, programme type and name on the top row, RadioText across the whole second row (31
+  characters before it scrolls, 17 before); the band, a preset's name, C-QUAM STEREO and
+  messages centred on the top row. Rec, Play and Stop moved to the tuner under Power, in the
+  place of the nameplate (Settings > Panel > Window title still names the window).
 - [x] Panel finishes (December 2026, the owner's idea): Settings > Panel > Finish. Brushed silver
   as before (the default, pixel for pixel), dark gunmetal, champagne (the warm brushed gold of a
   lot of 70s and 80s hi-fi), and walnut woodgrain like an early-80s video recorder's simulated

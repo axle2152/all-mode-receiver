@@ -185,16 +185,17 @@ so switching between them is instant.
   it is in S units, the way ham and shortwave radios measure it. Press S units (or S) to switch.
   For true S units, calibrate it once in Settings against a signal of known strength; until
   then it says UNCAL.
-- Phone-style signal bars, STEREO / TUNED / RDS indicators, and a dot-matrix line for the
-  station name and RadioText.
+- Phone-style signal bars, STEREO / TUNED / RDS indicators, and two dot-matrix rows: the
+  station's call letters, programme type (Country, News, Top 40...) and name above, its
+  RadioText (song and artist, and the like) across the row below.
 - The look is yours to change: the panels' finish (brushed silver, dark gunmetal, champagne,
   or walnut woodgrain like an early-80s video recorder), the colour of every lit element, the
-  glow of the glass, the nameplate, even hand-drawn digits for the frequency display.
+  glow of the glass, even hand-drawn digits for the frequency display.
 - It remembers your station, presets and settings.
 
 ### Recording and playing back
 
-- **Record what you hear** as MP3 or WAV: press Rec on the monitor unit (or R). The recording
+- **Record what you hear** as MP3 or WAV: press Rec on the tuner, under Power (or R). The recording
   carries on when you change band or station. MP3 needs one small extra package
   (`pip install lameenc`); without it the radio records WAV.
 - **Record the raw radio signal** (IQ): everything the dongle hears, about 0.9 MHz of the band

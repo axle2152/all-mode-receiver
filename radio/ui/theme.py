@@ -75,8 +75,9 @@ COLOR_ITEMS = {
               ('leg_PLAY', 'PLAY (a recording)', _PH), ('leg_REC', 'REC', _HOT),
               ('signal', 'Signal bar', _PH), ('sig_label', 'Meter scale, UNCAL', _PH),
               ('ch_label', 'CH label', _PH), ('ch_digits', 'Channel digits', _PH),
-              ('rds_call', 'RDS call letters', _PH), ('rds_ps', 'RDS station name', _PH),
-              ('rds_rt', 'RDS RadioText', _PH), ('menu', 'Bands & Modes display', _PH)),
+              ('rds_call', 'RDS call letters', _PH), ('rds_pty', 'RDS programme type', _PH),
+              ('rds_ps', 'RDS station name', _PH),
+              ('rds_rt', 'RadioText, band, messages', _PH), ('menu', 'Bands & Modes display', _PH)),
     'monitor': (('lr', 'L / R bars', _PH), ('lr_hot', 'L / R above 0 dBFS', _HOT),
                 ('mod', 'MOD bar', _PH), ('mod_hot', 'MOD above 100%', _HOT),
                 ('lufs', 'LUFS bar', _PH), ('hold', 'Peak-hold marker', None),
@@ -112,9 +113,10 @@ LABEL_PX, SMALL_PX = 13.0, 11.5       # printed labels, and the softer notes
 KEY_PX, PAD_PX = 13.0, 16.0           # key legends, and the preset keys' digits
 
 # Tuner layout (base coordinates): three rows of keys either side of the display
-POWER_KEY  = (30, 107, 86, 133)
-BANDS_KEY  = (96, 107, 148, 133)        # shows or hides the Bands panel
-MONITOR_KEY = (154, 107, 216, 133)      # shows or hides the monitor unit
+POWER_KEY  = (30, 51, 86, 77)
+BANDS_KEY  = (96, 51, 148, 77)          # shows or hides the Bands panel
+MONITOR_KEY = (154, 51, 216, 77)        # shows or hides the monitor unit
+REC_KEY, PLAY_KEY, STOP_KEY = (30, 107, 86, 133), (95, 107, 151, 133), (160, 107, 216, 133)   # Recorder
 ADV_KEY    = (30, 159, 120, 185)        # the Advanced window
 SET_KEY    = (128, 159, 216, 185)       # Settings
 WIN        = (230, 20, 830, 180)
@@ -149,7 +151,6 @@ REV_KEY, TONE_KEY = (30, 107, 100, 133), (108, 107, 178, 133)
 
 # Monitor layout
 RESET_KEY  = (30, 107, 104, 133)
-REC_KEY, PLAY_KEY, STOP_KEY = (30, 159, 86, 185), (95, 159, 151, 185), (160, 159, 216, 185)   # Recorder
 CRT_WIN    = (836, 20, 1156, 180)
 CRT_BOX    = (839, 23, 1153, 177)
 PPM_KEY    = (1192, 51, 1250, 83)
@@ -190,9 +191,13 @@ CH_X        = (548, 567)
 # whole number of pixels that fits). A character takes six dot pitches, 18 px; a row of text is 20 px.
 DOT_PITCH, DOT_SIZE = 3, 2
 DOT_X0, DOT_COLS = 20, 31             # both rows: 31 character cells from x = 20
-DOT_TOP, LINE2_TOP = 100, 125         # the station row and the second row
+DOT_TOP, LINE2_TOP = 100, 125         # the station row and the second row (RadioText)
 LINE2_N     = DOT_COLS
-DOT_FIELDS  = (('call', 0, 4), ('ps', 5, 8), ('rt', 14, 17))   # name, first cell, characters
+# The station row: call letters at the left, the programme type in the middle ('Religious Music',
+# the longest, is 15), the station name at the right. Anything else there (the band, a stereo
+# system, a preset's name, a message) is centred on the whole row.
+DOT_FIELDS  = (('call', 0, 4), ('pty', 5, 17), ('ps', 23, 8))   # name, first cell, characters
+PRESET_NAME_N = 17                    # a preset's name, at most (centred on the station row)
 DOT_BLUR    = 1.3                     # dots glow less than the big segments
 ALWAYS_LIT  = ('CH',)
 LEGENDS2    = (('PLAY', 12), ('REC', 56))  # under the frequency digits: playing a recording, recording

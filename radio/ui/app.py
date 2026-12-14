@@ -44,7 +44,7 @@ from .theme import (
     ADV_KEY, BANDS_KEY, DIRECT_KEY, FINE_DN, FINE_UP, TUNER_BAND_KEYS, BANDS_H, BASE_H, BASE_W,
     COLOR_DEFAULTS, COLOR_PANEL, CRT_BOX, CRT_WIN, FILTER_DN, FILTER_UP, GROUP_KEYS, MENU_BOX, MENU_COLS,
     MENU_WIN, N_SOFT, REV_KEY, SOFT_X0, SOFT_X1, SOFT_Y, SQL_DN, SQL_UP, TONE_KEY,
-    DOT_FIELDS, ECHO_KEY, FINISHES, FREEZE_KEY, HOLD_KEY, IF_KEY, KEY_PX, LABEL_PX, LABEL_Y, LINE2_N,
+    ECHO_KEY, FINISHES, FREEZE_KEY, HOLD_KEY, IF_KEY, KEY_PX, LABEL_PX, LABEL_Y, LINE2_N, PRESET_NAME_N,
     LOWER_LABEL_Y, MEM_KEY, METER_KEY, MONITOR_KEY, MONO_KEY, MPX_KEY, PAD_GAP, PAD_PX, PAD_ROWS,
     PAD_W, PAD_X, PLAY_KEY, POWER_KEY, PPM_KEY, RACK_GAP, REC_KEY, RESET_KEY,
     ROW3_LABEL_Y, STOP_KEY,
@@ -59,7 +59,6 @@ FREQ_ATTR = {'AM': 'am_freq', 'FM': 'fm_freq', 'NFM': 'nfm_freq', 'HF': 'hf_freq
 FAMILY_MODE = {'AM': 'AM', 'FM': 'FM', 'NFM': 'NFM', 'HF': 'USB'}
 RX_CLASS = {'AM': AMReceiver, 'FM': FMStereoReceiver, 'NFM': NFMReceiver, 'HF': HFReceiver}
 NO_MOD = ('USB', 'LSB', 'CW')                   # modes with no modulation to measure
-PRESET_NAME_N = DOT_FIELDS[2][2]                # a preset's name: as long as the dot matrix's wide field
 
 # The Bands & Modes unit: its group keys, and the soft keys' labels where a band's own won't do
 MENU_GROUPS = (('broadcast', 'Broadcast'), ('shortwave', 'Shortwave'), ('amateur', 'Amateur'),
@@ -921,11 +920,11 @@ class TunerApp(SettingsWindow, AdvancedWindow):
               latched=lambda m=mode: self.scope_mode == m)
         K(mc, FREEZE_KEY, legend='Freeze', size=KEY_PX, on_press=self._toggle_freeze,
           latched=lambda: self.freeze)
-        K(mc, REC_KEY, legend='Rec', icon='rec', size=KEY_PX, on_press=self._rec_key,
+        K(c, REC_KEY, legend='Rec', icon='rec', size=KEY_PX, on_press=self._rec_key,
           latched=lambda: self._rec is not None)
-        K(mc, PLAY_KEY, legend='Play', icon='play', size=KEY_PX, on_release=self._play_key,
+        K(c, PLAY_KEY, legend='Play', icon='play', size=KEY_PX, on_release=self._play_key,
           latched=lambda: self._playback is not None)     # (its file dialog opens as the key comes up)
-        K(mc, STOP_KEY, legend='Stop', icon='stop', size=KEY_PX, on_press=self._stop_key)
+        K(c, STOP_KEY, legend='Stop', icon='stop', size=KEY_PX, on_press=self._stop_key)
 
         r = self.root
         r.bind('<Return>', lambda e: self._direct_toggle())
@@ -999,9 +998,9 @@ class TunerApp(SettingsWindow, AdvancedWindow):
     def _draw_tuner_panel(self, d):
         k = self.s * SS
         lab, small = font('label', LABEL_PX * k), font('label', SMALL_PX * k)
-        self._nameplate(d, self.badge)
         self._draw_bezel(d, WIN)
-        boxes = [POWER_KEY, BANDS_KEY, MONITOR_KEY, ADV_KEY, SET_KEY, MEM_KEY, MONO_KEY, METER_KEY,
+        boxes = [POWER_KEY, BANDS_KEY, MONITOR_KEY, REC_KEY, PLAY_KEY, STOP_KEY, ADV_KEY, SET_KEY,
+                 MEM_KEY, MONO_KEY, METER_KEY,
                  TUNE_DOWN, TUNE_UP, FINE_DN, FINE_UP, DIRECT_KEY] + list(TUNER_BAND_KEYS)
         for i in range(10):
             row, col = divmod(i, 5)
@@ -1009,8 +1008,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
             boxes.append((xa, PAD_ROWS[row][0], xa + PAD_W, PAD_ROWS[row][1]))
         self._draw_wells(d, boxes)
         pad_r = PAD_X + 5 * PAD_W + 4 * PAD_GAP
-        for x, y, text in ((POWER_KEY[0], LOWER_LABEL_Y, 'Power'), (BANDS_KEY[0], LOWER_LABEL_Y, 'Show'),
-                           (ADV_KEY[0], ROW3_LABEL_Y, 'Open'),
+        for x, y, text in ((POWER_KEY[0], LABEL_Y, 'Power'), (BANDS_KEY[0], LABEL_Y, 'Show'),
+                           (REC_KEY[0], LOWER_LABEL_Y, 'Recorder'), (ADV_KEY[0], ROW3_LABEL_Y, 'Open'),
                            (PAD_X, LABEL_Y, 'Presets 1-24'),
                            (MONO_KEY[0], ROW3_LABEL_Y, 'Stereo'), (METER_KEY[0], ROW3_LABEL_Y, 'Display'),
                            (TUNE_DOWN[0], LABEL_Y, 'Tuning'), (FINE_DN[0], LOWER_LABEL_Y, 'Fine tune'),
@@ -1049,10 +1048,8 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._nameplate(d, 'Monitor')
         self._draw_bezel(d, WIN)
         self._draw_bezel(d, CRT_WIN)
-        self._draw_wells(d, [RESET_KEY, PPM_KEY, VU_KEY, HOLD_KEY, IF_KEY, MPX_KEY, ECHO_KEY, FREEZE_KEY,
-                             REC_KEY, PLAY_KEY, STOP_KEY])
+        self._draw_wells(d, [RESET_KEY, PPM_KEY, VU_KEY, HOLD_KEY, IF_KEY, MPX_KEY, ECHO_KEY, FREEZE_KEY])
         draw_text(d, RESET_KEY[0] * k, LOWER_LABEL_Y * k, 'Loudness', lab, self._ink['print'])
-        draw_text(d, REC_KEY[0] * k, ROW3_LABEL_Y * k, 'Recorder', lab, self._ink['print'])
         draw_text(d, PPM_KEY[0] * k, LABEL_Y * k, 'Meter', lab, self._ink['print'])
         draw_text(d, HOLD_KEY[0] * k, LABEL_Y * k, 'Peak', lab, self._ink['print'])
         draw_text(d, IF_KEY[0] * k, LOWER_LABEL_Y * k, 'Screen', lab, self._ink['print'])
@@ -1874,10 +1871,13 @@ class TunerApp(SettingsWindow, AdvancedWindow):
 
         view = self.meter_view.get(self.band, 'Q')
         sig, uncal = shown['smeter'] if view == 'S' else (shown['sig'], False)
-        line1, line2 = self._text_lines(tb, shown['text'])
+        fields, top, line2 = self._text_lines(tb, shown['text'])
+        live = self._live_text(now, blink)              # an entry or a message: on the top row
+        if live is not None:
+            fields, top = None, live
         state = dict(legends=frozenset(legends), fixed=True, unit=unit, freq=(big, dots, fine),
                      sig=sig, meter=view, uncal=uncal, ch=ch,
-                     rds=self._live_text(now, blink) or line1, line2=line2)
+                     rds=fields or ('', '', ''), top=top, line2=line2)
         if now < self._lamp_until:
             state['all'] = True
         return state
@@ -1887,15 +1887,15 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._dm_msg = (text, time.monotonic() + secs)
 
     def _live_text(self, now, blink):
-        """What the dot matrix shows right now, ahead of RDS: an entry in progress or a
-        message. Live, never held back for audio sync. (The exact frequency, off the band
-        or off its raster, is on the frequency digits.)"""
+        """What the dot matrix's top row shows right now, ahead of the station: an entry in
+        progress or a message, centred. Live, never held back for audio sync. (The exact
+        frequency, off the band or off its raster, is on the frequency digits.)"""
         if self._direct is not None:
             unit = 'MHz' if self.band == 'FM' or '.' in self._direct else 'kHz'
-            return ('', '  FREQ', f"{self._direct}{'_' if blink else ' '} {unit}")
+            return f"FREQ  {self._direct}{'_' if blink else ' '} {unit}"
         if self._dm_msg is not None:
             if now < self._dm_msg[1]:
-                return ('', '', self._dm_msg[0])
+                return self._dm_msg[0]
             self._dm_msg = None
         return None
 
@@ -1965,18 +1965,20 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         return None, 'OUT OF RANGE'
 
     def _text_lines(self, tb, station):
-        """The tuner's two text rows: the station's own data (RDS, RBDS, PMDS) and its programme
-        type when it sends some; otherwise the band. The mode and filter are on the Bands & Modes
-        display; with that unit hidden, the second row shows them instead."""
+        """The tuner's two text rows: (the station's call letters, programme type and name, or
+        None; what to centre on the top row in their place; the second row). The station's own
+        data (RDS, RBDS, PMDS) when it sends some, its RadioText below; else a stereo system
+        (C-QUAM STEREO), a preset's name or the band, centred. The mode and filter are on the
+        Bands & Modes display; with that unit hidden, the second row shows them when there's
+        no RadioText."""
         detail = '' if self.bands_on else self._mode_detail()
-        if any(f.strip() for f in station) and self.mode in BP.DATA_MODES:
-            pty = getattr(tb, 'rds_pty', None)
-            return station, (_pty_name(pty).upper() if pty else detail)
-        name = self._preset_name()                     # a name given the preset (a repeater's call)
-        if name:
-            return ('', '', name), detail
-        b = self._plan()
-        return ('', '', BP.display_name(b, self.freq) if BP.in_band(b, self.freq) else ''), detail
+        fields, centre, rt = station if self.mode in BP.DATA_MODES else (None, '', '')
+        if fields is not None and not any(f.strip() for f in fields):
+            fields = None                              # (no name or call letters yet)
+        if fields is None and not centre:
+            b = self._plan()
+            centre = self._preset_name() or (BP.display_name(b, self.freq) if BP.in_band(b, self.freq) else '')
+        return fields, centre, rt or detail
 
     def _mode_detail(self):
         """The mode, and what goes with it: AM's filter, a channelized band's channel."""
@@ -2358,23 +2360,27 @@ class TunerApp(SettingsWindow, AdvancedWindow):
         self._refresh_keys()
 
     def _rds_fields(self, tb, now):
-        """Call letters, PS and a window of RadioText for the dot-matrix row.
-        RadioText longer than its field scrolls one character per RDS_SCROLL_S
-        (the head unit's marquee pace), pausing on the start of the text."""
-        n_rt = DOT_FIELDS[2][2]
+        """What the station sends, for the dot matrix: ((call letters, programme type, station
+        name) or None, a stereo system to name in their place, a window of RadioText). RadioText
+        longer than the row scrolls one character per RDS_SCROLL_S (the head unit's marquee
+        pace), pausing on the start of the text."""
+        n_rt = LINE2_N
+        nothing = (None, '', '')
         if tb is None or self._moving() or now - self._tuned_t < TUNED_SETTLE_S:
-            return ('', '', '')
+            return nothing
         if getattr(tb, 'rds_synced', False) or self._sync_seen_t < self._tuned_t:
             self._sync_seen_t = now
         data = getattr(tb, 'rds_pi', None) is not None and now - self._sync_seen_t <= STATION_HOLD_S
         if self.band == 'AM' and not (tb.addons and data):  # (held through a dropout, then gone)
             if not getattr(tb, 'stereo_indicator', False):
-                return ('', '', '')
-            return ('', '', 'KAHN ISB STEREO' if getattr(tb, 'stereo_system', '') == 'kahn' else 'C-QUAM STEREO')
+                return nothing
+            return None, 'KAHN ISB STEREO' if getattr(tb, 'stereo_system', '') == 'kahn' else 'C-QUAM STEREO', ''
         if not data:                                    # a stereo add-on's system is named,
             st = tb.addon_stereo                          # as AM stereo is
-            return ('', '', f'{st} STEREO' if st and getattr(tb, 'stereo_indicator', False) else '')
+            return None, f'{st} STEREO' if st and getattr(tb, 'stereo_indicator', False) else '', ''
         call = (self._call_for(tb) or '')[:4]
+        pty = getattr(tb, 'rds_pty', None)
+        pty = _pty_name(pty).upper() if pty else ''
         ps = (tb.rds_ps or '').strip()[:8]
         alert = tb.station.get('alert', 0)              # an add-on's alert: blink ALERT or TEST
         if alert:                                       # over the station name
@@ -2390,7 +2396,7 @@ class TunerApp(SettingsWindow, AdvancedWindow):
                 self._rt_t = now
                 self._rt_pos = (self._rt_pos + 1) % len(loop)
             window = (loop + loop)[self._rt_pos:self._rt_pos + n_rt]
-        return (call.ljust(4), ps.center(8), window)
+        return (call.ljust(4), pty, ps.center(8)), '', window
 
     @staticmethod
     def _state_key(st):

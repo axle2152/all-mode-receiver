@@ -14,7 +14,7 @@ from . import fonts
 from .. import recorder as REC
 from .backend import RECEIVERS, band_has
 from .constants import AM_WIDTHS, N_CHANNELS, OUTPUT_DB_CHOICES, SSB_FINES, SSB_STEPS, UI_SIZES
-from .theme import (BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, DOT_FIELDS, FACE_FG,
+from .theme import (BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, FACE_FG, PRESET_NAME_N,
                     FINISH_NAMES)
 from .tips import TIPS
 from .widgets import SilverButton
@@ -238,7 +238,7 @@ class SettingsWindow:
 
         # ---- panel
         t = tabs['panel']
-        r = row(t, 'NAMEPLATE')
+        r = row(t, 'WINDOW TITLE')
         self._badge_var = tk.StringVar(value=self.badge)
         be = tk.Entry(r, textvariable=self._badge_var, width=24, bg='#2a2a2a', fg='#cfcfcf',
                       insertbackground='#cfcfcf', relief=tk.FLAT)
@@ -317,7 +317,7 @@ class SettingsWindow:
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['rdsscale'])
 
-        # ---- recorder (the keys are on the Monitor unit)
+        # ---- recorder (the keys are on the tuner, under Power)
         t = tabs['recorder']
         note = dict(font=('Courier', 8), fg='#6f8f8a', bg=P, anchor='w')
         r = row(t, 'REC RECORDS')
@@ -352,7 +352,7 @@ class SettingsWindow:
         r = row(t, '')
         self._recinfo_label = tk.Label(r, text='', **note)
         self._recinfo_label.pack(side=tk.LEFT)
-        for i, line in enumerate(('Rec, Play and Stop are on the Monitor unit; R on the keyboard is Rec.',
+        for i, line in enumerate(('Rec, Play and Stop are on the tuner, under Power; R on the keyboard is Rec.',
                                   'A recording stops by itself before the disk fills.',
                                   'IQ is everything the dongle hears, for Play later; tuning is held while '
                                   'it records.',
@@ -367,7 +367,7 @@ class SettingsWindow:
         self._pre_title.pack(anchor='w', pady=(6, 4))
         grid = tk.Frame(t, bg=P)
         grid.pack(anchor='w')
-        name_n = DOT_FIELDS[2][2]
+        name_n = PRESET_NAME_N
         self._pre_rows, self._pre_shown = [], None
         for i in range(N_CHANNELS):
             col, rw = divmod(i, (N_CHANNELS + 1) // 2)
@@ -753,10 +753,10 @@ class SettingsWindow:
             self._save_settings()
 
     def _badge_changed(self):
+        """Settings > Panel > Window title (the tuner's nameplate once; the panel has none now)."""
         t = self._badge_var.get().strip()[:24]
         if t != self.badge:
             self.badge = t
-            self._render_plates()
             self._update_title()
             self._save_settings()
 
