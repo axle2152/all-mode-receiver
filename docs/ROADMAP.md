@@ -284,7 +284,8 @@ the blanker row), and clicking Noise reduction switched static cut on.
   strongest energy anywhere from 23 to 27.5 Hz counted. `tests/test_gnuradio.py` checks real
   pilots (found as before, down to 12 dB C/N), one with an add-on saying mono, a strong tone
   1.5 Hz off, and broad energy around 25 Hz; the old test failed the last three.
-- [ ] FM at a lower sample rate too, like AM (the RTL-SDR can drop samples at 2.4 Msps; the owner
+- [ ] FM at 960 ksps, like AM (decided December 2026, the first of the code review's CPU steps:
+  docs/CODE_REVIEW.md). The RTL-SDR can drop samples at 2.4 Msps; the owner
   suspects it costs RDS more than is noticed: the RDS error rate in the Advanced window is the
   measure, before and after). Its gain
   control and quality thresholds were tuned at 2.4 Msps, so check them on the bench, or with

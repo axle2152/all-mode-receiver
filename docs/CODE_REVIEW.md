@@ -136,7 +136,10 @@ a commit of its own.
 6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`:
    - FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
      rate; stop the echo canceller while it's OFF
-   - FM at a lower sample rate (its own roadmap item: the biggest single saving)
+   - FM at 960 ksps, like AM (its own roadmap item, and the biggest single saving; the owner's
+     call, December 2026: the RTL, and likely the HackRF, drops samples at 2.4 Msps without a
+     word in the console). 960 ksps holds the station whole: about +/-100 kHz with stereo, RDS
+     and the subcarriers, of +/-480 kHz
    - the Python blocks called less often where their latency allows (the meters can take bigger
      pieces than the audio path)
    - the scope screen: fewer frames a second and a cheaper glow, nothing drawn while hidden
