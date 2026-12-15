@@ -197,13 +197,15 @@ a commit of its own.
    source's `get_center_freq`, which stands in for the dongle's own and stays. Each new error
    path was run once on the stand-in: it says so and the radio carries on. Traces identical; all
    the tests.
-6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`:
+6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`. Before (December
+   2026, this machine): AM 72%, SSB/CW 50%, narrow FM 9%, FM 129 to 134% of a core.
    - FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
      rate; stop the echo canceller while it's OFF
-   - FM at 960 ksps, like AM (its own roadmap item, and the biggest single saving; the owner's
+   - [x] FM at 960 ksps, like AM (its own roadmap item, and the biggest single saving; the owner's
      call, December 2026: the RTL, and likely the HackRF, drops samples at 2.4 Msps without a
      word in the console). 960 ksps holds the station whole: about +/-100 kHz with stereo, RDS
-     and the subcarriers, of +/-480 kHz
+     and the subcarriers, of +/-480 kHz. Done: FM 129 to 134% of a core down to 80 to 84%
+     (details in the roadmap's item)
    - the Python blocks called less often where their latency allows (the meters can take bigger
      pieces than the audio path)
    - the scope screen: fewer frames a second and a cheaper glow, nothing drawn while hidden

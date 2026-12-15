@@ -4,8 +4,9 @@ radio/recorder.py - recordings: the dongle's IQ, and the audio you hear
 IQ          what the dongle sends, as interleaved signed 8-bit samples (.cs8: lossless for an
             RTL-SDR, whose converter has 8 bits), beside a .json saying where and how it was
             made (sample rate, the frequency the dongle was tuned to, receiver, mode...). Two
-            bytes a sample: 1.9 MB a second at 960 ksps (AM, narrow FM, HF), 4.8 MB at 2.4 Msps
-            (FM). Receiver.start_iq_recording connects the writer only while recording.
+            bytes a sample: 1.9 MB a second at 960 ksps, what every receiver takes (FM took 2.4
+            Msps, 4.8 MB a second, until December 2026: its recordings play, resampled).
+            Receiver.start_iq_recording connects the writer only while recording.
 playback    PlaybackSource stands in for the dongle: the file, in real time, over and over,
             shifted so a station sits where tuning to it would put it; tuning anywhere inside
             the recording's span works as on the air. A recording at another rate (rtl_sdr's
@@ -119,19 +120,22 @@ class PlaybackSource(gr.hier_block2):
         # call, and a trickle had them called many times as often (a third more CPU, measured).
         self.thr.set_output_multiple(max(1, int(round(RTL_LUMP * self.file_rate / self.rate))))
         self.connect(last, self.thr)
-        last = self.thr
+        # the station where tuning to it puts it: shifted at the file's own rate, ahead of any
+        # resampling, so a recording wider than the receiver's rate can be tuned to its edges
+        self.rot = blocks.rotator_cc(0.0)
+        self.connect(self.thr, self.rot)
+        last = self.rot
         if abs(self.file_rate - self.rate) > 1:     # another rate: resampled to the receiver's
             from gnuradio.filter import pfb
             self.resamp = pfb.arb_resampler_ccf(self.rate / self.file_rate, flt_size=32)
             self.connect(last, self.resamp)
             last = self.resamp
-        self.rot = blocks.rotator_cc(0.0)           # the station where tuning to it puts it
-        self.connect(last, self.rot, self)
+        self.connect(last, self)
 
     def set_center_freq(self, f, *a):
         """The receiver tunes: the recording moves so what was at f is at the centre."""
         self.centre = float(f)
-        self.rot.set_phase_inc(2 * np.pi * (self.rf_center - self.centre) / self.rate)
+        self.rot.set_phase_inc(2 * np.pi * (self.rf_center - self.centre) / self.file_rate)
         return f
 
     def get_center_freq(self, *a):

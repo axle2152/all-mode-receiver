@@ -174,7 +174,7 @@ whether the add-on is installed in that Python, prints every second what the rec
 add-on measure (signal quality, any 19 kHz pilot, peak deviation, the subcarrier's injection,
 centre and steadiness, and whether it's playing Crosby), and then says what it found and what
 to check. Add `--record 3` to also save 3 seconds of the radio signal exactly as the dongle
-sent it (`crosby_check.cs8`, about 14 MB), which `--replay crosby_check.cs8` plays back
+sent it (`crosby_check.cs8`, about 6 MB), which `--replay crosby_check.cs8` plays back
 through the receiver without a dongle, here or on another machine.
 
 ## Checking it

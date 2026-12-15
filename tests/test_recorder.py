@@ -18,7 +18,9 @@ The narrow FM receiver hears test_nfm.py's pretend repeater (1100 Hz at 3 kHz de
     on FM took twice the CPU), and the sound card still fed steadily
   - tuned 200 kHz away in the recording, nothing; tuned back, the station
   - a recording made elsewhere: rtl_sdr's 2.048 Msps, as signed (.cs8) and unsigned (.cu8)
-    bytes, a station 300 kHz off its centre, resampled to the receiver's 960 ksps and heard
+    bytes, a station 300 kHz off its centre, resampled to the receiver's 960 ksps and heard;
+    and one 800 kHz off, farther than 960 ksps holds, heard too (shifted before resampling: FM's
+    recordings from before December 2026 are 2.4 Msps)
   - a long WAV carries on in a new file (name_2.wav) before 4 GB, every part readable
   - MP3 (with the lameenc package): a file at the bit rate's size
 
@@ -223,6 +225,19 @@ def main():
               f'open {rx.squelch_open}, CTCSS {rx.ctcss_hz}')
         got, want = N.tone_db(heard(rx), 1100.0), N.expected_db(rx, 3.0, 1100.0)
         check('the tone at the right level', abs(got - want) < 1.0, f'{got:.1f} dB (expected {want:.1f})')
+
+    print('A wide recording (.cs8, 2.048 Msps) with the station 800 kHz above its centre: farther out '
+          'than the 960 ksps the receiver takes holds')
+    path = os.path.join(TMP, 'rtl_edge.cs8')
+    make_rtl_file(path, False, off_hz=800e3)
+    meta = {'rate': 2.048e6, 'rf_center_hz': N.F0 - 800e3}
+    rx = REC.played(receiver(NFMReceiver), path, meta)(freq=N.F0, agc=False)
+    errors, flow = run(rx, 4.0)
+    check('the receiver ran without errors', not errors, errors[0] if errors else 'none')
+    check('the station heard, CTCSS named (shifted before resampling, not after)',
+          rx.squelch_open and rx.ctcss_hz == 100.0, f'open {rx.squelch_open}, CTCSS {rx.ctcss_hz}')
+    got, want = N.tone_db(heard(rx), 1100.0), N.expected_db(rx, 3.0, 1100.0)
+    check('the tone at the right level', abs(got - want) < 1.0, f'{got:.1f} dB (expected {want:.1f})')
 
     print('Audio files')
     tone = 0.5 * np.sin(2 * np.pi * 1100 * np.arange(48000) / 48000).astype(np.float32)

@@ -134,13 +134,17 @@ def composite(kind, left, right):
 
 
 def station_file(kind, left, right, scale=1.0, cnr_db=40.0):
-    """The station as the dongle would send it (2.4 Msps IQ, the carrier at 0 Hz), in a file."""
+    """The station as the dongle would send it (IQ at the FM receiver's rate, the carrier at
+    0 Hz), in a file."""
+    from radio.fm.receiver import FMStereoReceiver
+    rate = FMStereoReceiver.SAMP_RATE
     dev = composite(kind, left, right) * scale
-    up = signal.resample_poly(dev, 5, 1)                 # 480k -> 2.4M
-    ph = np.cumsum(up) * (2 * np.pi / 2.4e6)
+    g = math.gcd(rate, int(FS_C))
+    up = signal.resample_poly(dev, rate // g, int(FS_C) // g)   # 480k -> the dongle's rate
+    ph = np.cumsum(up) * (2 * np.pi / rate)
     rng = np.random.default_rng(7)
     amp = 0.3
-    n_std = amp * math.sqrt(10 ** (-cnr_db / 10) * 2.4e6 / 200e3 / 2)
+    n_std = amp * math.sqrt(10 ** (-cnr_db / 10) * rate / 200e3 / 2)
     iq = (amp * np.exp(1j * ph) + n_std * (rng.standard_normal(len(ph)) + 1j * rng.standard_normal(len(ph))))
     fd, path = tempfile.mkstemp(suffix='.c64')
     os.close(fd)

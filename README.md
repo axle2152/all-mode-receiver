@@ -297,7 +297,7 @@ tests:
 | `--audio-device pulse` | Which sound output to use. On Linux, `pulse` or an ALSA name such as `plughw:0,0`. Leave it off for the system default. |
 | `--am-source native` | How the dongle reaches AM: `direct_q` (default), `native` (V4) or `upconverter` (with `--upconverter-hz`) |
 | `--log drive.csv` | FM: write the receiver's measurements to a spreadsheet file |
-| `--record-iq drive.cs8` | FM: record the raw radio signal from the start (about 4.8 MB a second). The Rec key records on any band. |
+| `--record-iq drive.cs8` | FM: record the raw radio signal from the start (about 1.9 MB a second). The Rec key records on any band. |
 
 Keyboard: Left and Right tune, Shift+Left and Shift+Right seek, 0 to 9 recall presets, M stores
 one, F and A pick FM and medium wave, O is mono, W steps to the next filter, P is power, R starts

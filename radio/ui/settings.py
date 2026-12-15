@@ -506,8 +506,8 @@ class SettingsWindow:
             return
         hours = lambda rate: max(0, free - REC.reserve_bytes(rate)) / rate / 3600
         self._recinfo_label.config(
-            text=f'{free / 1e9:.1f} GB free: about {hours(2 * 960e3):.1f} h of IQ ({hours(2 * 2.4e6):.1f} h on '
-                 f'FM), {hours(REC.audio_bytes_per_s("mp3", 48000)):,.0f} h of MP3')
+            text=f'{free / 1e9:.1f} GB free: about {hours(2 * 960e3):.1f} h of IQ, '
+                 f'{hours(REC.audio_bytes_per_s("mp3", 48000)):,.0f} h of MP3')
 
     def _rec_folder_pick(self):
         from tkinter import filedialog

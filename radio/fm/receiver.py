@@ -52,7 +52,7 @@ Usage (from the folder that holds quartz_tuner_ui.py):
     python3 -m radio.fm --freq 90.5e6
     python3 -m radio.fm --freq 90.5e6 --no-agc --gain 7.7
     python3 -m radio.fm --freq 90.5e6 --log drive.csv
-    python3 -m radio.fm --freq 90.5e6 --record-iq drive.cs8   (4.8 MB/s!)
+    python3 -m radio.fm --freq 90.5e6 --record-iq drive.cs8   (1.9 MB/s)
 """
 import argparse
 import math
@@ -231,6 +231,10 @@ class FMStereoReceiver(Receiver):
 
     LO_NUDGE          = 2000.0 # tune the RTL 2 kHz above the station so the DC canceller
                                # can never mistake the station's own carrier for DC
+    SAMP_RATE         = 960_000  # from the dongle: the MPX rate x 4, as AM, narrow FM and HF
+                               # take. At 2.4 Msps the RTL can drop samples without a word,
+                               # and 960 ksps holds the station whole: +/-100 kHz with
+                               # stereo, RDS and the subcarriers, of +/-480 kHz
 
     # Channels received on a different RF frequency (kHz -> kHz).
     # 87.7 is channel 6 TV audio, which sits on 87.75 MHz.
@@ -245,7 +249,7 @@ class FMStereoReceiver(Receiver):
         Receiver.__init__(self, "FM Stereo Receiver")
 
         self.freq        = freq
-        self.samp_rate   = 2_400_000
+        self.samp_rate   = self.SAMP_RATE
         self.mpx_rate    = 240_000
         self.audio_rate  = audio_rate
         self.lmr_only    = lmr_only
@@ -255,7 +259,7 @@ class FMStereoReceiver(Receiver):
         self._lock       = threading.RLock()
 
         # Integration windows (samples) for the probes
-        self._wb_n    = self.samp_rate // 50     # 20 ms at 2.4 Msps
+        self._wb_n    = self.samp_rate // 50     # 20 ms
         self._dc_n    = self.samp_rate // 100    # 10 ms
         self._circ_n  = self.mpx_rate // 50      # 20 ms at 240 k
         self._pilot_n = self.mpx_rate // 100     # 10 ms = 380 whole cycles of 38 kHz
@@ -320,10 +324,11 @@ class FMStereoReceiver(Receiver):
         self.wb_probe = blocks.probe_signal_c()
 
     def _build_channel(self):
-        """The channel filter 2.4 MHz -> 240 kHz (the station sits LO_NUDGE below the LO), the
+        """The channel filter 960 kHz -> 240 kHz (the station sits LO_NUDGE below the LO), the
         equalizer, and the circle C/N of each."""
         ch_taps = firdes.low_pass(1.0, self.samp_rate, 100e3, 20e3, filter.window.WIN_HAMMING)
-        self.rf_filter = filter.freq_xlating_fir_filter_ccf(10, ch_taps, -self.LO_NUDGE, self.samp_rate)
+        self.rf_filter = filter.freq_xlating_fir_filter_ccf(self.samp_rate // self.mpx_rate, ch_taps,
+                                                             -self.LO_NUDGE, self.samp_rate)
         # (time-domain FIR: its taps can change without dropping samples;
         # GNU Radio's FFT filter loses its overlap buffer on every set_taps)
         self.if_filter = filter.fir_filter_ccf(1, self._if_taps(None))
@@ -478,8 +483,8 @@ class FMStereoReceiver(Receiver):
         self.snap_iq_vec   = blocks.stream_to_vector(gr.sizeof_gr_complex, self.FFT_N)
         self.snap_iq_keep  = blocks.keep_one_in_n(gr.sizeof_gr_complex * self.FFT_N, keep)
         self.snap_iq       = blocks.probe_signal_vc(self.FFT_N)
-        # the whole 2.4 MHz, a few times a second: mostly empty spectrum between
-        # stations, so a low percentile of it is the true noise floor
+        # all the dongle hands over (960 kHz), a few times a second: the spectrum around the
+        # station, much of it empty, so a low percentile of it is the noise floor
         self.WB_N = 4096
         self.snap_wb_vec   = blocks.stream_to_vector(gr.sizeof_gr_complex, self.WB_N)
         self.snap_wb_keep  = blocks.keep_one_in_n(gr.sizeof_gr_complex * self.WB_N,
@@ -561,9 +566,10 @@ class FMStereoReceiver(Receiver):
             # the beats and noise from outside the channel mostly fall above 60 kHz.
             # Tested on a clipped 100% station: 74.7 clean, 75.2 with a -6 dB first
             # adjacent, 74.0 on lightly processed program (true peak 75.0 in each).
-            mod_rate = self.samp_rate / 5
+            mod_dec = self.samp_rate // 480_000
+            mod_rate = self.samp_rate / mod_dec
             self.mod_xlate = filter.freq_xlating_fir_filter_ccf(
-                5, firdes.low_pass(1.0, self.samp_rate, 200e3, 160e3, W), -self.LO_NUDGE, self.samp_rate)
+                mod_dec, firdes.low_pass(1.0, self.samp_rate, 200e3, 160e3, W), -self.LO_NUDGE, self.samp_rate)
             self.mod_chan = filter.fir_filter_ccf(1, firdes.low_pass(1.0, mod_rate, 110e3, 20e3, W))
             self.mod_demod = analog.quadrature_demod_cf(mod_rate / (2 * math.pi * 1000.0))   # kHz
             self.mod_lp = filter.fir_filter_fff(2, firdes.low_pass(1.0, mod_rate, 61e3, 8e3, W))
@@ -1930,7 +1936,7 @@ def main():
                    help='38 kHz reference trim in degrees (should not be needed)')
     p.add_argument('--log', default=None, help='write a CSV of metrics every control step')
     p.add_argument('--record-iq', default=None,
-                   help='record raw IQ as interleaved int8 at 2.4 Msps (about 4.8 MB/s)')
+                   help='record raw IQ as interleaved int8 at 960 ksps (about 1.9 MB/s)')
     p.add_argument('--quiet', action='store_true')
     a = p.parse_args()
 

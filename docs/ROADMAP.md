@@ -284,12 +284,22 @@ the blanker row), and clicking Noise reduction switched static cut on.
   strongest energy anywhere from 23 to 27.5 Hz counted. `tests/test_gnuradio.py` checks real
   pilots (found as before, down to 12 dB C/N), one with an add-on saying mono, a strong tone
   1.5 Hz off, and broad energy around 25 Hz; the old test failed the last three.
-- [ ] FM at 960 ksps, like AM (decided December 2026, the first of the code review's CPU steps:
+- [x] FM at 960 ksps, like AM (decided December 2026, the first of the code review's CPU steps:
   docs/CODE_REVIEW.md). The RTL-SDR can drop samples at 2.4 Msps; the owner
   suspects it costs RDS more than is noticed: the RDS error rate in the Advanced window is the
   measure, before and after). Its gain
   control and quality thresholds were tuned at 2.4 Msps, so check them on the bench, or with
   `tests/test_gnuradio.py` and the trace tool, before and after.
+  Done (December 2026): the channel filter decimates by 4 instead of 10 (the same 100 kHz
+  passband), the modulation meter's wide path by 2 to the same 480 ksps; everything from the
+  240 kHz MPX on is as it was. 129 to 134% of a core down to 80 to 84% (`tests/cpu_receivers.py`,
+  the same machine). The trace: every block and connection the same, only the rate-dependent
+  arguments changed. In `tests/test_gnuradio.py` the level and quality readings agree within
+  0.1 dB; Crosby's and BTSC's stereo separation as good or better. For the bench: the RDS error
+  rate, the Signal strength reading (its noise floor now comes from the 960 kHz around the
+  station rather than 2.4 MHz) and the AGC. FM recordings from before play, resampled, and
+  playback now shifts a recording before resampling it, so a recording wider than the
+  receiver's rate (FM's old 2.4 Msps ones, rtl_sdr's 2.048) can be tuned to its edges.
 
 ## Phase 3: PMDS as an optional add-on
 
@@ -923,7 +933,8 @@ what rates, which is most of what another SDR needs.
   - the Python blocks (blankers, sync AM, hiss reduction, hum, the meters) are numpy, but a call
     costs per call and per copy: bigger pieces, fewer copies, float32 throughout
   - decimate earlier and run filters at the lowest rate that holds the signal (FM at a lower
-    sample rate, already on the list, is the big one: 2.4 Msps is 2.5 times the others)
+    sample rate was the big one: 2.4 Msps was 2.5 times the others; done December 2026, as the
+    code review's step 6)
   - the window: the displays already redraw only when what they show changes; measure the
     meters, the scope and the Advanced window's readings, and take no readings for a unit
     that's hidden
@@ -937,10 +948,10 @@ what rates, which is most of what another SDR needs.
   (driver=airspyhf) both reach it. What the radio needs:
   - a device setting (Settings, and `--device` on the command line) that the receivers' source
     opener (`_make_source`, one place) uses, osmosdr or SoapySDR arguments by device
-  - the receivers at the device's own rates: AM, narrow FM and HF assume 960 ksps from the
-    dongle and FM 2.4 Msps. The playback source already resamples a recording to the
-    receiver's rate, which shows the way; better, decimate from what the device sends, and FM at
-    under 1 Msps (the lower-rate FM item above) so the HF+ can play FM broadcast
+  - the receivers at the device's own rates: every receiver assumes 960 ksps from the dongle
+    (FM since December 2026). The playback source already resamples a recording to the
+    receiver's rate, which shows the way; better, decimate from what the device sends, so the
+    HF+ (at under 1 Msps) can play FM broadcast
   - gain by device: an attenuator and AGC thresholds in place of the RTL tuner's gain table,
     the Clip reading from the device's own overload flag where it has one; the S-meter
     calibrated per device
@@ -954,9 +965,9 @@ what rates, which is most of what another SDR needs.
   overload it as they do the RTL, and it's weak below about 10 MHz. What it needs:
   - its own rates: its makers advise against sampling under 8 Msps (the narrowest baseband
     filter is 1.75 MHz wide, and lower rates alias) and suggest decimating in software instead.
-    9.6 Msps would decimate by whole numbers (4 to FM's 2.4 Msps, 10 to the others' 960 ksps),
+    9.6 Msps would decimate by a whole number (10 to the receivers' 960 ksps),
     if it takes that rate on the bench (the Soapy sink there runs whole-MHz rates only);
-    otherwise 8 Msps and a rational resampler (3/10 and 3/25)
+    otherwise 8 Msps and a rational resampler (3/25)
   - its three gain stages in place of the RTL's one: the RF amp (off, or about 11 dB), the IF
     gain (0 to 40 dB in 8 dB steps) and the baseband gain (0 to 62 dB in 2 dB steps); the
     receivers' tuner AGC sets IF and baseband together, the amp on only for weak signals; the

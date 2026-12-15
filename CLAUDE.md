@@ -156,8 +156,9 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 - The PMDS repository's `tests/test_addon.py` runs PMDS through this repository's real AM
   receiver in GNU Radio. Run it after changing `radio/am.py`, `radio/receiver.py`,
   `radio/addons.py` or the window's station display; keep the add-on interface stable.
-- Sample rates: AM, narrow FM and HF take 960 ksps from the dongle (the RTL-SDR silently
-  dropped samples at 2.4 Msps on the owner's bench); FM still takes 2.4 Msps.
+- Sample rates: every receiver takes 960 ksps from the dongle (the RTL-SDR silently dropped
+  samples at 2.4 Msps on the owner's bench); FM since December 2026, and its recordings from
+  before (2.4 Msps) play resampled.
 
 ## Careful with
 

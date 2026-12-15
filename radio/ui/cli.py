@@ -56,7 +56,7 @@ def build_parser():
                     help='FM stereo: gain on the L-R (difference) signal, 1.0 = as received')
     ap.add_argument('--log', default=None, metavar='FILE', help='append receiver measurements to a CSV file')
     ap.add_argument('--record-iq', default=None, metavar='FILE',
-                    help='FM: record the raw IQ from the start, int8 at 2.4 Msps (the Rec key records on any band)')
+                    help='FM: record the raw IQ from the start, int8 at 960 ksps (the Rec key records on any band)')
     ap.add_argument('--am-source', default='direct_q', choices=('direct_q', 'native', 'upconverter'),
                     help='how the dongle reaches AM and shortwave: direct_q = Q-branch direct sampling '
                          '(most RTL-SDRs), native = a V4 tuning HF itself, upconverter (default: direct_q)')
