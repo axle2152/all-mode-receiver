@@ -180,7 +180,23 @@ a commit of its own.
    screen), AM and FM; all the tests. Left over 100 lines, for when they're next worked on: FM's
    `_connect_flowgraph` (143, its wiring), the window's `_build_ui` (120), FM's `_init_control`
    (117) and AM's `_measure` (117, the AM side of the FM update).
-5. [ ] **Errors reported, dead code gone.**
+5. [x] **Errors reported, dead code gone.**
+   Done (December 2026). The six `except Exception: pass` now say what went wrong. The window's
+   three (stopping a receiver between runs and when the window closes, the recorder undoing a
+   start that failed) go through `_report`: the traceback, once per kind. The title update from
+   the receiver's thread stays quiet only for what closing the window raises (Tk's error, or the
+   main loop gone) and reports anything else. The font loader says once per font when a
+   variable font hasn't the style asked for (Pillow raises `OSError` for a font with no styles,
+   `ValueError` for a style it lacks: checked on Pillow 9.0.1 and 10.2), and the FM receiver says
+   once when it can't fall back to its wide filter after an IF failure. One more swallowed failure
+   turned up: if Python can't list the installed add-ons, the radio ran without them in silence;
+   now it says why. The handlers that return "nothing yet" on purpose (GNU Radio's sample counters
+   before the flowgraph runs, a dongle that doesn't report its gains) are documented as such and
+   stay. The seven unused names are gone; a scan for any function whose name appears nowhere but
+   its own definition (this repository, the add-ons, the PMDS repository) found only the playback
+   source's `get_center_freq`, which stands in for the dongle's own and stays. Each new error
+   path was run once on the stand-in: it says so and the radio carries on. Traces identical; all
+   the tests.
 6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`:
    - FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
      rate; stop the echo canceller while it's OFF

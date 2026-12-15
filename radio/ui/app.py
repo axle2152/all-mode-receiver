@@ -214,8 +214,8 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                         tb.stop()
                         tb.wait()
                         tb.close()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        self._report('receiver stop', e)
                 tb = None                        # drop the last reference so the dongle is
                 gc.collect()                     # released before the next attempt opens it
             if not self.running:
@@ -251,8 +251,10 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
             print(msg)
         try:
             self.root.after(0, self._update_title)
-        except Exception:
+        except (tk.TclError, RuntimeError):            # the window is closing: no title to update
             pass
+        except Exception as e:
+            self._report('status', e)
 
     def _update_title(self):
         t = self.badge or 'Stereo Tuner'
@@ -687,8 +689,8 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                 tb.stop()
                 tb.wait()
                 tb.close()
-            except Exception:
-                pass
+            except Exception as e:
+                self._report('receiver stop', e)
         self.root.destroy()
 
 

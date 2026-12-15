@@ -121,8 +121,8 @@ class Recording:
                 for stop in (tb.stop_audio_recording, tb.stop_iq_recording):
                     try:
                         stop()
-                    except Exception:
-                        pass
+                    except Exception as e2:
+                        self._report('recorder stop', e2)
                 if rec['writer'] is not None:
                     rec['writer'].close()
                 self._message('REC: COULD NOT START')

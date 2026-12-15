@@ -99,10 +99,6 @@ def rgb_of(hexcol):
     return np.array([int(hexcol[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
 
 
-def hex_of(rgb):
-    return '#%02x%02x%02x' % tuple(int(round(min(255, max(0, v)))) for v in rgb)
-
-
 def ghost_of(rgb):
     """An unlit segment under a filter of this colour, in room light."""
     return rgb * 0.11 + np.array((5, 4, 4), np.float32)

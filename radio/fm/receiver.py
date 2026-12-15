@@ -933,10 +933,6 @@ class FMStereoReceiver(Receiver):
     # Public controls (safe to call from a GUI thread)
     # ------------------------------------------------------------------
     @property
-    def is_stereo(self):
-        return self.stereo_indicator
-
-    @property
     def addon_stereo(self):
         """The label of the stereo add-on whose system this station uses, or None."""
         st, src = self._stereo, self._stereo_source()
@@ -944,18 +940,6 @@ class FMStereoReceiver(Receiver):
                 or st['entries'][st['route']] is not src:
             return None
         return src['addon'].label
-
-    @property
-    def pilot_snr(self):          # legacy read-out names
-        return self.cnr_db
-
-    @property
-    def raw_snr(self):
-        return self.raw_cnr_db
-
-    @property
-    def sig_quality_db(self):
-        return self.channel_dbfs
 
     def source_freq(self):
         return self.rf_freq(self.freq) + self.LO_NUDGE
@@ -1157,8 +1141,10 @@ class FMStereoReceiver(Receiver):
         try:
             if self.if_khz < self.IF_WIDE_KHZ and self.if_mode == 'auto':
                 self._if_apply(self.IF_WIDE_KHZ)
-        except Exception:
-            pass
+        except Exception as e2:
+            if not getattr(self, '_if_wide_said', False):
+                self._if_wide_said = True
+                print(f"IF bandwidth: could not go wide: {type(e2).__name__}: {e2}")
         self.eq_gate = False
 
     def set_noise_reduction(self, on):
@@ -1330,10 +1316,6 @@ class FMStereoReceiver(Receiver):
         """Mono: no L-R at all, so the STEREO light stays dark."""
         with self._lock:
             self.target_lmr = 0.0 if on else self._lmr_gain
-
-    def set_phase_trim(self, degrees):
-        self.phase_trim = degrees
-        self.ref_rotate.set_k(self._ref_phasor())
 
     def audio_lag(self):
         """How far the sound card trails what this receiver measures, in seconds:

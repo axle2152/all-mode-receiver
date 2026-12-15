@@ -464,10 +464,6 @@ def set_region(key):
 set_region('americas')
 
 
-def region_name(key=None):
-    return next(r.name for r in REGIONS if r.key == (key or REGION))
-
-
 def group_info(group):
     """What a Bands group holds in this region, for the Bands & Modes display."""
     return _SPEC.info[group]
