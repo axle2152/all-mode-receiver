@@ -929,8 +929,11 @@ what rates, which is most of what another SDR needs.
   keys, repeated code between the AM, HF and narrow FM receivers (their front ends are much
   alike), names and comments that no longer match, dead code. No change in behaviour: proved
   with the trace tool and pixel-for-pixel screenshots, as the Phase 2 split was.
-- [ ] Less CPU. Measure first (per block: GNU Radio's performance counters, or timing the
-  Python blocks), then the cheap wins before any porting:
+- [x] Less CPU. Measure first (per block: GNU Radio's performance counters, or timing the
+  Python blocks), then the cheap wins before any porting. Done December 2026 as the code review's
+  step 6 (docs/CODE_REVIEW.md, with the figures): FM at 960 ksps, its echo canceller resting while
+  OFF, AM's and HF's blocks called in bigger pieces, the scope screen a third cheaper and idle
+  when it can't change; no C++ needed so far. The plan as written:
   - the Python blocks (blankers, sync AM, hiss reduction, hum, the meters) are numpy, but a call
     costs per call and per copy: bigger pieces, fewer copies, float32 throughout
   - decimate earlier and run filters at the lowest rate that holds the signal (FM at a lower

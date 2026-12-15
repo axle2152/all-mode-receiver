@@ -34,6 +34,8 @@ class Crt:
         self.T = down2d(T)[..., None]
         self.A = down2d(A)
         self.buf = np.zeros((self.h, self.w), np.float32)
+        self._layers = {}                 # (on, mode, band): what doesn't change between frames
+        self._last = None                 # ((on, mode, band), the frame) last drawn
         self.set_colors({})
         self.f_lab = font('vfd', CRT_LAB_PX * k)
         self.f_small = font('vfd', CRT_SMALL_PX * k)
@@ -42,6 +44,21 @@ class Crt:
     def set_colors(self, overrides):
         c = lambda g: rgb_of(overrides.get(g) or COLOR_DEFAULTS[g])
         self.trace, self.scale_col, self.text_col = c('crt_trace'), c('crt_scale'), c('crt_text')
+        self._layers.clear()
+        self._last = None
+
+    def _layers_for(self, on, mode, band):
+        """What a frame adds the phosphor to: the tube's face with its scale, behind the glass
+        (base), and the trace's colour through the glass (per unit of phosphor). They change only
+        with the mode, the band or the colours, so a frame is one sum, not five."""
+        key = (on, mode, band)
+        if key not in self._layers:
+            face = np.broadcast_to(CRT_BG, (self.h, self.w, 3))
+            if on:
+                lines, letters = self.graticule(mode, band)
+                face = face + lines[..., None] * self.scale_col + letters[..., None] * self.text_col
+            self._layers[key] = (face * self.T + self.A, self.trace * self.T)
+        return self._layers[key]
 
     # ---- the scale printed on the inside of the tube face
     def graticule(self, mode, band):
@@ -125,7 +142,11 @@ class Crt:
         return (px0 + (px1 - px0) * xf) * self.k, (py1 - (py1 - py0) * yf) * self.k
 
     def frame(self, on, mode, band, gonio=None, corr=None, traces=(), stems=None, frozen=False):
-        """traces: [(x 0..1 array, y 0..1 array, brightness 0..1)]; stems: (x, y) for bars."""
+        """traces: [(x 0..1 array, y 0..1 array, brightness 0..1)]; stems: (x, y) for bars.
+        Frozen, or off and faded out, nothing can change: the last frame again, the same image."""
+        key = (on, mode, band)
+        if (frozen or not (on or self.buf.any())) and self._last is not None and self._last[0] == key:
+            return self._last[1]
         if not frozen:
             self.buf *= SCOPE_DECAY if on else 0.3
             if on:
@@ -162,10 +183,9 @@ class Crt:
                 self.buf += down2d(np.asarray(add, np.float32) / 255.0) * 1.8
         lvl = 1 - np.exp(-self.buf * 1.6)
         glow = Image.fromarray((lvl * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.8 * self.s))
-        glow = np.asarray(glow, np.float32)[..., None] / 255.0
-        rgb = CRT_BG + lvl[..., None] * self.trace + glow * self.trace * 0.55
-        if on:
-            lines, letters = self.graticule(mode, band)
-            rgb = rgb + lines[..., None] * self.scale_col + letters[..., None] * self.text_col
-        rgb = rgb * self.T + self.A
-        return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
+        glow = np.asarray(glow, np.float32) / 255.0
+        base, trace = self._layers_for(on, mode, band)
+        rgb = base + (lvl + glow * 0.55)[..., None] * trace
+        img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
+        self._last = (key, img)
+        return img

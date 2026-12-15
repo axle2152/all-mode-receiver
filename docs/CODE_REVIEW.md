@@ -205,9 +205,18 @@ a commit of its own.
    source's `get_center_freq`, which stands in for the dongle's own and stays. Each new error
    path was run once on the stand-in: it says so and the radio carries on. Traces identical; all
    the tests.
-6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`. Before (December
+6. [x] **CPU**, each measured before and after with `tests/cpu_receivers.py`. Before (December
    2026, this machine, each station on frequency): AM 59 to 63%, SSB/CW 53 to 54%, narrow FM 10
    to 11%, FM 128 to 136% of a core.
+
+   | | Before | After |
+   |---|---|---|
+   | AM | 59 to 63% | 53 to 62% |
+   | SSB/CW | 53 to 57% | 33 to 39% |
+   | Narrow FM | 10 to 11% | 10% |
+   | FM | 128 to 136% | 74 to 86% (mostly 78); 54 to 62% with the echo canceller OFF |
+   | The window (Size: fit, 1080p) | 15 to 17% | 12%; 3.3% with the scope frozen, 3.7% minimised |
+
    - [x] FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
      rate. Measured after FM went to 960 ksps: the overload and level readings and the DC
      estimate (ten blocks on every sample) cost about 2% of a core, inside the measurement's
@@ -225,12 +234,34 @@ a commit of its own.
      pieces than the audio path). Done: in AM and HF the first block after the dongle is a Python
      one (the noise blanker), and the pieces it hands on are the pieces every block after it gets,
      filters and Python blocks alike. It took 10 ms a call, so the impulse blanker, sync
-     detection, the AGC and the meters were called up to 100 times a second each. Now a quarter
-     of the dongle's 131,072-sample lump (34 ms): four calls a lump and nothing left over to wait,
-     so no added delay. The Python blocks' arithmetic carries its state between calls (the
-     blanker's test checks four piece sizes give the same result; the AGC works in 1 ms steps; the
-     meters add up between reads). AM 59 to 63% of a core down to 50 to 53%, HF 53 to 57% down to
-     30% (its blanker 29 calls a second, was 100). The trace: only the front blanker's piece size
-     differs. The meters at 20 to 40 calls a second now cost a point or two each: left as they are
-   - the scope screen: fewer frames a second and a cheaper glow, nothing drawn while hidden
-   - C++ only for what's still hot after that
+     detection, the AGC and the meters were called up to 100 times a second each. Now 20 ms, and
+     the blanker block feeds its core 10 ms at a time as before: the core's prediction is
+     refitted every few calls and its reference eased each call, counts in calls that were tuned
+     at 10 ms. (First tried: a quarter of the dongle's lump, 34 ms, straight to the core. It
+     saved more, but the noise blanker blanked a few samples of a clean HF signal and, under the
+     tests' steady pretend dongle, HF's sound came in 45 ms lumps against 14 before:
+     `tests/test_blanker_rx.py` caught both. Counting the core's timing in samples instead broke
+     its own test of a 1 ms burst, so its arithmetic stays as tuned.) The other Python blocks
+     carry their state between calls and don't mind the piece size (the AGC works in 1 ms steps;
+     sync detection's held peak is sample by sample; the meters add up between reads). HF 53 to
+     57% of a core down to 33 to 39%; AM 59 to 63% to 53 to 62%, inside the spread (its two
+     blankers, most of its Python, still work in 10 ms slices). In `tests/test_blanker_rx.py`
+     the sound's lumps: AM 68 to 80 ms (82 before, under 100), HF 22 ms (14 before, under 45).
+     The trace: only the front blanker's piece size differs. The meters at 20 to 50 calls a
+     second cost a point or two each: left as they are
+   - [x] the scope screen: fewer frames a second and a cheaper glow, nothing drawn while hidden.
+     Done, without touching what it looks like (the frame rate and the glow as they were): a frame
+     was five sums over the whole picture, and the tube's face, its printed scale and the glass in
+     front change only with the mode, the band or the colours, so they're worked out once and a
+     frame is one sum (4.4 ms a frame at 100% down to 3.0; 5.9 to 4.0 at the 117% a 1080p screen
+     fits). Frozen, or off once the phosphor has faded, the frame can't change: the same image is
+     handed back and the screen isn't touched. The Monitor unit was already skipped while hidden;
+     now it's skipped while the window is minimised too (its readings go on, loudness and all).
+     The window: 15 to 17% of a core down to 12%; frozen 13 to 14% down to 3.3%; minimised (as a
+     window manager reports it) 16.6% down to 3.7%. The frames, old and new, over a scripted run
+     (live, frozen, fading): 7 pixel values in 22 million differ, by one level in 255 (the sums
+     rounded in another order); screenshots of the window, AM and FM, pixel-identical
+   - [x] C++ only for what's still hot after that. Not needed now: the dearest Python block left is
+     HF's noise blanker at about 10% of a core, and a compiled module means a build to ship for
+     Windows and Linux. GNU Radio's own blocks (the echo canceller's learner, 14% on FM) are C++
+     already

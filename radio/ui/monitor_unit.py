@@ -128,6 +128,7 @@ class MonitorUnit:
         if tb is not None and m is None and not self._meters_missing:
             self._meters_missing = True
             print('The monitor needs rx_meters.py next to fm_stereo.py (and the patched receivers).')
+        shown = self.monitor_on and self.root.state() != 'iconic'     # not hidden, not minimised
         settling = (tb is None or not self.power_on or self._moving() or now < self._mon_settle_until)
         item = dict(t=now, m=m, band=self.band, settling=settling, keep=self._q_on)
         if m is not None and not settling:
@@ -145,7 +146,7 @@ class MonitorUnit:
             elif not fm and tb.pilot_on:
                 pilot = tb.pilot_level * 100
             item['pilot'] = pilot
-            if self.monitor_on and not self.freeze:
+            if shown and not self.freeze:
                 try:
                     item['scope'] = (self.scope_mode, self._scope_traces(tb))
                 except Exception as e:
@@ -172,8 +173,8 @@ class MonitorUnit:
                 if it['settling']:
                     self.mon.gonio = None
             self._mon_last = it
-        if not self.monitor_on:
-            return
+        if not shown:                          # the readings go on (loudness and the like);
+            return                             # nothing drawn that can't be seen
         last = self._mon_last
         live = bool(last) and last['m'] is not None and not last['settling']
         st = self._monitor_state(now, play, live, last.get('pilot') if last else None)
@@ -248,6 +249,9 @@ class MonitorUnit:
                              gonio=self.mon.gonio if live else None,
                              corr=self.mon.corr if live else None,
                              traces=traces, stems=stems, frozen=self.freeze and on)
+        if img is self._crt_shown:              # frozen, or off and faded: already on the screen
+            return
+        self._crt_shown = img
         self._crt_img = ImageTk.PhotoImage(img)
         self.mcanvas.itemconfig(self.crt_item, image=self._crt_img)
 

@@ -416,6 +416,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         self.vfd.glow = self.mvfd.glow = self.glow
         self.mvfd_item = mc.create_image(round(VFD_BOX[0] * s), round(VFD_BOX[1] * s), anchor='nw')
         self.crt = Crt(s)
+        self._crt_shown = None                          # the scope's frame on the screen now
         self.crt.set_colors(self._colors_for('screen'))
         self.crt_item = mc.create_image(round(CRT_BOX[0] * s), round(CRT_BOX[1] * s), anchor='nw')
         self.menu = MenuVfd(s, self._colors_for('tuner'))
