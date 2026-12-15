@@ -945,40 +945,44 @@ what rates, which is most of what another SDR needs.
   - what's left hot after that can move into C++: an out-of-tree GNU Radio module (gr-modtool)
     for the blocks now in Python. That means a compiled package for Windows and Linux to
     build and ship, so only for what measuring shows is worth it.
-- [ ] Other SDRs, the Airspy HF+ Discovery first. It covers 0.5 kHz to 31 MHz and 64 to 260 MHz
-  (FM broadcast, airband and the 2 m band included) with far more dynamic range than an
-  RTL-SDR (110 dB blocking dynamic range on HF, a preselector, a 6 dB-step attenuator and
-  AGC), at well under 1 Msps; libairspyhf drives it, and gr-osmosdr (airspyhf=0) and SoapySDR
-  (driver=airspyhf) both reach it. What the radio needs:
-  - a device setting (Settings, and `--device` on the command line) that the receivers' source
-    opener (`_make_source`, one place) uses, osmosdr or SoapySDR arguments by device
-  - the receivers at the device's own rates: every receiver assumes 960 ksps from the dongle
-    (FM since December 2026). The playback source already resamples a recording to the
-    receiver's rate, which shows the way; better, decimate from what the device sends, so the
-    HF+ (at under 1 Msps) can play FM broadcast
-  - gain by device: an attenuator and AGC thresholds in place of the RTL tuner's gain table,
-    the Clip reading from the device's own overload flag where it has one; the S-meter
-    calibrated per device
-  - no direct-sampling crossover or upconverter for a receiver that tunes HF itself
-  - a stand-in device in the tests at the HF+'s rates, and `rx_check.py` naming the device; the
-    bench check is the owner's, once there's one on the bench
-  Others after it as asked: Airspy R2 and Mini, SDRplay (through SoapySDR).
-- [ ] The HackRF One as a receiver too (the owner's, December 2026), on the same device setting.
-  It's already on the bench as the test transmitter, so it can be tried there as soon as the
-  setting exists. 1 MHz to 6 GHz, 8 bits like the RTL-SDR and no preselector, so strong stations
-  overload it as they do the RTL, and it's weak below about 10 MHz. What it needs:
-  - its own rates: its makers advise against sampling under 8 Msps (the narrowest baseband
-    filter is 1.75 MHz wide, and lower rates alias) and suggest decimating in software instead.
-    9.6 Msps would decimate by a whole number (10 to the receivers' 960 ksps),
-    if it takes that rate on the bench (the Soapy sink there runs whole-MHz rates only);
-    otherwise 8 Msps and a rational resampler (3/25)
-  - its three gain stages in place of the RTL's one: the RF amp (off, or about 11 dB), the IF
-    gain (0 to 40 dB in 8 dB steps) and the baseband gain (0 to 62 dB in 2 dB steps); the
-    receivers' tuner AGC sets IF and baseband together, the amp on only for weak signals; the
-    S-meter calibrated for it
-  - more CPU: 8 to 10 Msps through the first decimator is ten times the RTL's 960 ksps (the
-    less-CPU item above)
-  - it's half-duplex: while it receives, the bench's test signals come from another device
+- [x] Other SDRs: the HackRF One and the Airspy HF+ Discovery (December 2026; the owner's call to
+  do both at once, the HackRF being on the bench and the HF+ still to come). `radio/devices.py`:
+  a device setting (Settings > Device, `--device` on the command line, `rx_check.py --device`,
+  `tests/cpu_receivers.py --device`) that the receivers' one source opener uses. Another device
+  stands in through a front end that hands the receivers exactly what an RTL-SDR would (960 ksps
+  centred where they tune) and answers the same ten calls, so the receivers are unchanged and an
+  RTL-SDR's path is too (the trace identical). Each device's coverage is checked before tuning
+  ("NOT ON THE AIRSPY HF+"), AM and HF tune HF directly on it (no direct sampling, no
+  upconverter), the S-meter has two calibrations per device, and each starts from a gain of its
+  own. `tests/test_devices.py` runs FM, AM and SSB on a pretend HackRF and a pretend HF+: the
+  stations heard as cleanly as through an RTL path.
+  - HackRF One: 1 MHz to 6 GHz, 8 bits like the RTL-SDR and no preselector, so strong stations
+    overload it as they do the RTL, and it's weak below about 10 MHz. It runs at 2 Msps by
+    default (the owner's rate; its makers advise 8 and up, since its narrowest analog filter is
+    1.75 MHz and lower rates let a strong station 1.5 MHz away fold back: Settings > Device >
+    HackRF rate, 2, 4 or 8). Its centre spike: tuned 640 kHz above where the receiver asks and
+    shifted back, the spike lands outside the band kept, 78 dB down; 4 and 8 Msps come down to
+    2 in one cheap step, then 12/25 to 960 ksps, flat to +/-350 kHz. Its two gain stages from
+    one table of totals (the LNA, 0 to 40 dB in 8s, about two fifths; the VGA, 0 to 62 in 2s).
+    The RF amp (+14 dB) is never switched on unless Settings allows it, and then only at the
+    top of the table: the owner's amps have died, and with the amp off the signal goes around
+    it. (osmosdr's plain set_gain() is the amp, and the receivers used to call it with the
+    R82xx's values: never now.) No hardware AGC: the AM receiver's tuner AGC holds 56 dB. FM
+    through it: about 87% of a core at 2 Msps against 70% on an RTL, 115% at 8 Msps (the front
+    end hands on 34 ms lumps, as a dongle would; left to itself it passed on small pieces and
+    every block after it ran that much more often). It's half-duplex: while it receives, the
+    bench's test signals come from another device.
+  - Airspy HF+ Discovery: 0.5 kHz to 31 MHz and 64 to 260 MHz (some sources give 60; the safer
+    edge), its own AGC always: gr-osmosdr gives it no gain controls at all (no attenuator, no
+    LNA, no AGC switch, in any version), so its gain is never known and the S-meter can't be
+    calibrated on it. 912 ksps (or its highest rate under 960), resampled up to 960 ksps.
+  - For the bench: the HackRF on FM, shortwave and 2 m, its rates and the amp left off; the
+    tuner AGC's ceilings on it (`devices.AGC_MAX`, a first guess: FM 64 dB, the others 80); the
+    Clip reading through the front end (its filters soften the rails). The HF+ once there's one.
+  - [ ] The HF+'s attenuator, LNA and AGC switch: SoapySDR (driver=airspyhf) has them where
+    osmosdr hasn't. Its preselector and dynamic range are why to have one, so worth it once one
+    is on the bench.
+  - [ ] Others as asked: Airspy R2 and Mini, SDRplay (through SoapySDR).
 
 ## Phase 7: Amateur digital modes
 

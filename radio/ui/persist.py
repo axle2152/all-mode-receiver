@@ -15,6 +15,7 @@ import json
 import os
 import re
 
+from .. import devices
 from .. import recorder as REC
 from .constants import (
     AM_MAX, AM_MIN, AM_WIDTHS, BADGE_DEFAULT, BANDS, FM_MAX, FM_MIN, GLOW_DEFAULT, HEAD_UNIT_SETTINGS,
@@ -206,7 +207,7 @@ SETTINGS = (
     _flag('power', 'power_on', True),
     _number('output_db', 'output_db', OUTPUT_DB_DEFAULT, -40, 6),
     _flag('agc', 'agc_on', True, head=True),
-    _number('gain_db', 'rf_gain', 8.7, 0, 50, lambda v: round(float(v), 1), head=True),
+    _number('gain_db', 'rf_gain', 8.7, 0, 120, lambda v: round(float(v), 1), head=True),   # (HackRF: to 116)
     _flag('stereo_blend', 'blend_on', True, head=True),
     _flag('hi_cut', 'hicut_on', True, head=True),
     _choice('eq_mode', 'eq_mode', 'auto', ('off', 'on', 'auto'), head=True),
@@ -252,6 +253,10 @@ SETTINGS = (
     _plain('smeter_cal', 'smeter_cal', lambda w, s: {}, _smeter_cal,         # input path -> {'db', 'mhz'}
            lambda d: {p: dict(c) for p, c in sorted(d.items())}),
     _plain('pi_calls', 'pi_calls', lambda w, s: {}, _pi_calls, _sorted, head=True),
+    _choice('device', 'device', 'rtl', devices.KINDS),                      # Settings > Device
+    _plain('hackrf_rate', 'hackrf_rate', devices.HACKRF_RATES[0],
+           lambda w, v: float(v) if _num(v) and float(v) in devices.HACKRF_RATES else MISSING, float),
+    _flag('hackrf_amp', 'hackrf_amp', False),                               # its RF amp: off unless allowed
 )
 REGION = next(s for s in SETTINGS if s.key == 'region')
 

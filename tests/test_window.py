@@ -127,6 +127,40 @@ def child(appdir, band, fonts, secs):
             A.panel_plate = plate
         app._toggle_settings()
         real_print('INFO Settings clicks:', 'ok' if not problems else '; '.join(problems))
+        if band == 'FM':
+            device_checks()
+
+    def device_checks():
+        """Settings > Device: the Airspy HF+ (its own gain; its gap refused), then the HackRF (the
+        receiver reopened on it), then back to the RTL-SDR."""
+        from radio import devices
+        dc = []
+        app._device_var.set('airspyhf')
+        app._device_changed()
+        msg = lambda: app._dm_msg[0] if app._dm_msg else ''
+        if (app.device, app.rf_gain, app.gain_label.cget('text')) != ('airspyhf', 0.0, 'ITS OWN AGC') \
+                or str(app._gain_scale.cget('state')) != 'disabled':
+            dc.append(f'Airspy: device {app.device}, gain {app.rf_gain}, {app.gain_label.cget("text")!r}')
+        if not app._restart_req or 'airspyhf=0' not in app._pending_mode[2]:
+            dc.append(f'Airspy: the receiver not reopened on it ({app._restart_req}, {app._pending_mode})')
+        f0 = app.freq
+        if app._band_key('HAM6') or app.freq != f0 or msg() != 'NOT ON THE AIRSPY HF+':
+            dc.append(f'Airspy: 6 m (in its gap) not refused ({app.freq}, {msg()!r})')
+        app._device_var.set('hackrf')
+        app._device_changed()
+
+        def on_hackrf(t0):
+            tb = app.tb
+            if (tb is None or app._restart_req or tb.device != 'hackrf') and time.monotonic() - t0 < 8:
+                return root.after(200, lambda: on_hackrf(t0))
+            if tb is None or tb.device != 'hackrf' or 'hackrf=0' not in app._run_mode[2] \
+                    or app.rf_gain != devices.START_GAIN['hackrf']:
+                dc.append(f'HackRF: receiver on {tb and tb.device}, {app._run_mode}, gain {app.rf_gain}')
+            app._device_var.set('rtl')
+            app._device_changed()
+            problems.extend(dc)
+            real_print('INFO Settings > Device:', 'ok' if not dc else '; '.join(dc))
+        root.after(200, lambda: on_hackrf(time.monotonic()))
 
     def meter_checks():
         """The signal meter: S switches it to S units (UNCAL until calibrated), CALIBRATE in

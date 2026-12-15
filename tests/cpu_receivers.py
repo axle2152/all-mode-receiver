@@ -5,6 +5,7 @@ cpu_receivers.py - where each receiver's CPU goes (needs GNU Radio, not a dongle
     python3 tests/cpu_receivers.py              # all four receivers, 10 s each
     python3 tests/cpu_receivers.py FM --secs 20
     python3 tests/cpu_receivers.py FM --eq off      # Settings > Echo canceller OFF
+    python3 tests/cpu_receivers.py --device hackrf  # through the HackRF's front end (radio/devices.py)
 
 Runs a receiver fed the way the RTL-SDR feeds it (131,072 samples at a time, in real time) with a
 station on frequency, and reports, in percent of one core:
@@ -158,8 +159,9 @@ def gr_blocks(obj, seen=None, path=''):
                 yield p, x
 
 
-def measure(which, secs, eq=None):
+def measure(which, secs, eq=None, device='rtl', hackrf_rate=2e6):
     import radio.addons
+    from radio import devices
     from radio.am import AMReceiver
     from radio.fm import FMStereoReceiver
     from radio.hf import HFReceiver
@@ -169,16 +171,20 @@ def measure(which, secs, eq=None):
                        'NFM': (NFMReceiver, 'nfm', 146.94e6), 'FM': (FMStereoReceiver, 'fm', 98.1e6)}[which]
 
     off = -(cls.LO_NUDGE if which == 'FM' else cls.LO_OFFSET)   # the receivers tune above the station
+    args = devices.args_for(device, hackrf_rate)
+    rate = {'rtl': cls.SAMP_RATE, 'hackrf': hackrf_rate, 'airspyhf': devices.DeviceSource.HF_RATE}[device]
+    if device == 'hackrf':                                       # (tuned that much further up)
+        off -= devices.DeviceSource.OFFSET_HZ
 
     class Rx(cls):
-        def _make_source(self, args):
-            return Dongle(station(kind, self.samp_rate, off), self.samp_rate)
+        def _make_source(self, a):
+            return self._open_device(args, lambda _: Dongle(station(kind, rate, off), rate))
 
         def _make_audio_sink(self, rate, device):
             return Speaker()
 
     stats.clear()
-    rx = Rx(freq=freq, agc=False)
+    rx = Rx(freq=freq, agc=False, device_args=args)
     rx.set_output_gain(0.5, 0.5)
     rx.set_tone(0, 0)
     rx.set_mute(False)
@@ -199,7 +205,8 @@ def measure(which, secs, eq=None):
     rx.wait()
     pct = lambda s: 100 * s / wall
     py = sum(s for s, _ in stats.values())
-    print(f'\n{which} ({rx.samp_rate / 1e3:.0f} ksps{", echo canceller " + eq if eq and rx.has("echo") else ""}): '
+    print(f'\n{which} ({rx.samp_rate / 1e3:.0f} ksps{", echo canceller " + eq if eq and rx.has("echo") else ""}'
+          f'{"" if device == "rtl" else f", from a {devices.NAMES[device]} at {rate / 1e6:g} Msps"}): '
           f'{pct(cpu):.0f}% of a core over {wall:.0f} s; the station heard at {rx.cnr_db:.1f} dB C/N')
     print(f'  Python blocks, {pct(py):.0f}% in all:')
     for name, (s, c) in sorted(stats.items(), key=lambda kv: -kv[1][0]):
@@ -216,13 +223,16 @@ def main():
     ap.add_argument('receivers', nargs='*', default=['AM', 'HF', 'NFM', 'FM'],
                     help='AM, HF, NFM, FM (default: all four)')
     ap.add_argument('--secs', type=float, default=10.0)
+    ap.add_argument('--device', choices=('rtl', 'hackrf', 'airspyhf'), default='rtl',
+                    help='the samples through that device\'s front end, at its rate (default: an RTL-SDR)')
+    ap.add_argument('--hackrf-rate', type=float, default=2e6, choices=(2e6, 4e6, 8e6))
     ap.add_argument('--eq', choices=('off', 'on', 'auto'), default=None,
                     help='FM: Settings > Echo canceller (default: as the receiver starts, AUTO)')
     a = ap.parse_args()
     time_python_blocks()
     print('GNU Radio', gr.version())
     for which in a.receivers:
-        measure(which.upper(), a.secs, a.eq)
+        measure(which.upper(), a.secs, a.eq, a.device, a.hackrf_rate)
     return 0
 
 

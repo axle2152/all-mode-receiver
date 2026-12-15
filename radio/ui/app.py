@@ -17,6 +17,7 @@ from collections import deque
 
 from PIL import Image, ImageDraw, ImageTk
 
+from .. import devices
 from .advanced import AdvancedWindow
 from .art import _rrect, panel_plate
 from .backend import AMReceiver, FMStereoReceiver, HFReceiver, NFMReceiver
@@ -56,7 +57,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                SettingsWindow, AdvancedWindow):
     def __init__(self, root, scale=None, freq=None, rf_gain=None, agc=None, lmr_gain=1.0,
                  log_path=None, record_iq=None, am_source=None, upconverter_hz=None,
-                 audio_device=''):
+                 audio_device='', device=None):
         self.root, self.s = root, scale
         saved = self._load_settings()                   # the settings file (persist.SETTINGS), and
         self._apply_settings(saved, self._load_head_unit_settings())   # each setting's attribute
@@ -64,6 +65,8 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
             self.rf_gain = rf_gain
         if agc is not None:
             self.agc_on = agc
+        if device is not None and device != self.device:   # --device: from its own starting gain
+            self.device, self.rf_gain = device, devices.START_GAIN[device] if rf_gain is None else rf_gain
         if scale is None:                               # --scale overrides Settings > Size
             self.s = self._scale_for(self.ui_size)
 
@@ -79,6 +82,8 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         self.nfm_freq = self._fit('NFM', self.nfm_freq)
         self.hf_freq = self._fit('HF', self.hf_freq)
         self.freq = getattr(self, FREQ_ATTR[self.band])
+        if not devices.covers(self.device, self.freq):  # left there on a device that reached it
+            self.band, self.freq = 'FM', self.fm_freq   # (FM broadcast: every device has it)
         self._home_ask_until = 0.0
         self.bandkey = self._start_band_key(saved.get('bandkey'))
         self.mode = self._start_mode(saved.get('mode'))
@@ -171,7 +176,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                 if self.band == 'AM':
                     self.tb = rx(AMReceiver)(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
                                          am_source=am_src, upconverter_hz=self.upconverter_hz,
-                                         audio_device=self.audio_device)
+                                         device_args=fm_args, audio_device=self.audio_device)
                 elif self.band == 'NFM':
                     self.tb = rx(NFMReceiver)(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
                                           device_args=fm_args, audio_device=self.audio_device,
@@ -180,7 +185,8 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                     m = self._hf_mode()
                     self.tb = rx(HFReceiver)(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
                                          am_source=am_src, upconverter_hz=self.upconverter_hz,
-                                         audio_device=self.audio_device, mode=m, width=self.hf_widths[m])
+                                         device_args=fm_args, audio_device=self.audio_device, mode=m,
+                                         width=self.hf_widths[m])
                 else:
                     self.tb = rx(FMStereoReceiver)(freq=self.freq, rf_gain=self.rf_gain, agc=self.agc_on,
                                                device_args=fm_args, audio_device=self.audio_device,
@@ -208,12 +214,12 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                     self._live_tb = None
                 tb, self.tb = self.tb, None
                 if tb is not None:
-                    self.rf_gain = tb.gain_db
-                    self.agc_on = tb.agc_enabled
+                    if tb.device == self.device and not tb.own_gain:   # (a device switch: its own)
+                        self.rf_gain = tb.gain_db
+                        self.agc_on = tb.agc_enabled
                     try:
-                        tb.stop()
-                        tb.wait()
-                        tb.close()
+                        tb.stop()                # (a top block has no close(): dropping it releases
+                        tb.wait()                # the device, below)
                     except Exception as e:
                         self._report('receiver stop', e)
                 tb = None                        # drop the last reference so the dongle is
@@ -689,7 +695,6 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
             try:
                 tb.stop()
                 tb.wait()
-                tb.close()
             except Exception as e:
                 self._report('receiver stop', e)
         self.root.destroy()
@@ -707,5 +712,5 @@ def main():
              agc=False if a.no_agc else None, lmr_gain=a.lmr_gain,
              log_path=a.log, record_iq=a.record_iq,
              am_source=a.am_source, upconverter_hz=a.upconverter_hz,
-             audio_device=a.audio_device)
+             audio_device=a.audio_device, device=a.device)
     root.mainloop()

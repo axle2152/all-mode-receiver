@@ -60,6 +60,7 @@ from .blanker import BlankerBlock, GlitchGateBlock, describe
 from .sync import SyncLevelBlock
 from .nr import NoiseReducerBlock
 from .hum import HumFinderBlock, HumFinderCore, notch_taps
+from . import devices
 from .receiver import ChannelReceiver
 
 W = filter.window.WIN_HAMMING
@@ -271,6 +272,8 @@ class AMReceiver(ChannelReceiver):
         ChannelReceiver.__init__(self, "AM Receiver")
         self._lock = threading.RLock()
         self.am_source = am_source or self.AM_SOURCE
+        if devices.kind(device_args) != 'rtl':           # another device tunes HF itself
+            self.am_source = 'native'
         if upconverter_hz:
             self.UPCONVERTER_HZ = float(upconverter_hz)
         self.freq = freq
@@ -980,7 +983,7 @@ class AMReceiver(ChannelReceiver):
         while the tuner's own AGC has it."""
         if self.am_source == 'direct_q':
             return self.channel_dbfs, 0.0
-        return self.channel_dbfs, (None if self.agc_enabled else self.gain_db)
+        return self.channel_dbfs, (None if self.agc_enabled or self.own_gain else self.gain_db)
 
     def readout(self):
         """ADV text for AM."""
@@ -997,8 +1000,9 @@ class AMReceiver(ChannelReceiver):
         det = ('synchronous' if self.sync_k >= 0.5 else 'envelope') + (
             ' (AM stereo pilot)' if self.pilot_on and self.detector != 'envelope'
             else ' (fading)' if self.detector == 'auto' and self.sync_want else '')
-        src = {'direct_q': 'Q-branch direct sampling', 'native': 'native HF tuning',
-               'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
+        src = devices.NAMES[self.device] if self.device != 'rtl' else {
+            'direct_q': 'Q-branch direct sampling', 'native': 'native HF tuning',
+            'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
         nr = f"hiss reduction -{self.nr_reduction_db:.1f} dB" if self.nr_on else 'hiss reduction off'
         notches = sorted(f for f in self.hum_notches if f)
         hum = ('hum filter off' if not self.hum_on else

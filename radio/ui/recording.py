@@ -67,6 +67,7 @@ class Recording:
         return {'format': 'cs8', 'rate': float(tb.samp_rate), 'rf_center_hz': tb.rf_center_hz(),
                 'freq': float(self._out_freq()), 'band': self.band, 'mode': self.mode,
                 'band_key': self.bandkey, 'source': 'playback' if self._playback else self.am_source,
+                'device': tb.device,
                 'gain_db': round(float(tb.gain_db), 1), 'agc': bool(tb.agc_enabled), 'part': part,
                 'started': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'made_by': 'all-mode-receiver'}
 

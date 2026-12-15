@@ -6,6 +6,7 @@ import time
 
 import numpy as np
 
+from .. import devices
 from .backend import AMReceiver, _AM_ERR
 from .constants import (
     BANDS, ENTRY_WAIT_S, FM_DEVICE_ARGS, HOLD_TO_SEARCH_S, LAMP_TEST_S, MEMORY_WAIT_S, N_CHANNELS,
@@ -72,6 +73,15 @@ class Tuning:
         b = BP.band_for(freq)
         rx = BP.MODE_RX.get(BP.usual_mode(b, freq)) if b is not None else None
         return rx if rx in FREQ_ATTR else ('AM' if freq < 30e6 else 'FM')
+
+
+    def _reachable(self, freq):
+        """The device can be tuned to freq (a recording playing: whatever it holds); if not, the
+        tuner says so."""
+        if self._playback is not None or devices.covers(self.device, freq):
+            return True
+        self._message(f'NOT ON THE {devices.NAMES[self.device].upper()}')
+        return False
 
 
     def _rx_ok(self, mode):
@@ -177,6 +187,8 @@ class Tuning:
             freq = BP.nearest_channel(b, freq)
         else:                                          # typed, recalled, or where it was left
             freq = float(round(freq))
+        if not self._reachable(freq):
+            return False
         if mode not in BP.MODES or not self._rx_ok(mode):
             mode = BP.usual_mode(b, freq)
         rx = BP.MODE_RX.get(mode)
@@ -262,7 +274,7 @@ class Tuning:
     def _switch_family(self, band, freq, snap=True):
         """Change receiver (FM or AM) and tune to freq (on the band's steps, or with snap=False
         as it is): the receiver restarts."""
-        if not self.power_on or self._iq_locked():
+        if not self.power_on or self._iq_locked() or not self._reachable(freq):
             return
         self._memory_until = 0.0
         if band == 'AM' and AMReceiver is None:
@@ -304,6 +316,8 @@ class Tuning:
 
     def _limits(self, band):
         """Where the dongle can tune for this band."""
+        if self.device != 'rtl':
+            return devices.limits(self.device)
         if self.am_source in ('direct_q', 'native'):
             return RTL_RANGE                            # direct sampling / the V4's HF path below 28.8 MHz
         return (RTL_RANGE[0], 30e6) if band in ('AM', 'HF') else (TUNER_MIN, RTL_RANGE[1])
@@ -315,6 +329,8 @@ class Tuning:
         tuned as it is, no upconverter, no crossover to reopen at."""
         if self._playback is not None:
             return 'native', FM_DEVICE_ARGS
+        if self.device != 'rtl':                       # another device: one way in, HF and up
+            return 'native', devices.args_for(self.device, self.hackrf_rate, self.hackrf_amp)
         if self.am_source != 'direct_q':
             return self.am_source, FM_DEVICE_ARGS
         if band in ('AM', 'HF'):                       # the AM receiver's source handling
@@ -399,7 +415,7 @@ class Tuning:
         b0, old = self._plan(), self.freq
         old_usual = BP.usual_mode(b0, old) if BP.in_band(b0, old) else None
         new = self._snap(freq) if snap else float(round(freq))
-        if new != old and self._iq_locked():
+        if new != old and (self._iq_locked() or not self._reachable(new)):
             return
         self.freq = new
         self._nfm_follow()

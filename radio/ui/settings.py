@@ -12,6 +12,7 @@ from collections import namedtuple
 
 from . import bandplan as BP
 from . import fonts
+from .. import devices
 from .. import recorder as REC
 from .backend import RECEIVERS, band_has
 from .constants import AM_WIDTHS, N_CHANNELS, OUTPUT_DB_CHOICES, SSB_FINES, SSB_STEPS, UI_SIZES
@@ -58,16 +59,16 @@ class SettingsWindow:
                     f.grid_remove()
             self._rec_info()
             self._presets_refresh()
-        for name, text in (('reception', 'RECEPTION'), ('panel', 'PANEL'), ('recorder', 'RECORDER'),
-                           ('presets', 'PRESETS'), ('colors', 'COLOURS')):
+        for name, text in (('reception', 'RECEPTION'), ('device', 'DEVICE'), ('panel', 'PANEL'),
+                           ('recorder', 'RECORDER'), ('presets', 'PRESETS'), ('colors', 'COLOURS')):
             tk.Radiobutton(bar, text=text, value=name, variable=self._tab_var, width=12, command=show,
                            **rb).pack(side=tk.LEFT, padx=1)
             f = tk.Frame(body, bg=P)
             f.grid(row=0, column=0, sticky='nw')
             tabs[name] = f
-        for name, build in (('reception', self._settings_reception), ('panel', self._settings_panel),
-                            ('recorder', self._settings_recorder), ('presets', self._settings_presets),
-                            ('colors', self._settings_colors)):
+        for name, build in (('reception', self._settings_reception), ('device', self._settings_device),
+                            ('panel', self._settings_panel), ('recorder', self._settings_recorder),
+                            ('presets', self._settings_presets), ('colors', self._settings_colors)):
             build(tabs[name], kit)
 
         # every tab in the same cell, the cell sized for the largest
@@ -263,12 +264,13 @@ class SettingsWindow:
         self.agc_btn.pack(side=tk.LEFT, padx=(0, 8))
         self._style_agc_btn()
         self.gain_var = tk.DoubleVar(value=self.rf_gain)
-        tk.Scale(r, variable=self.gain_var, from_=0, to=49.6, resolution=0.1, showvalue=False,
-                 orient=tk.HORIZONTAL, length=220, bg=P, fg='#555555', troughcolor='#2a2a2a',
-                 highlightthickness=0, command=self._on_gain_change).pack(side=tk.LEFT)
+        self._gain_scale = tk.Scale(r, variable=self.gain_var, from_=0, to=49.6, resolution=0.1,
+                                    showvalue=False, orient=tk.HORIZONTAL, length=220, bg=P, fg='#555555',
+                                    troughcolor='#2a2a2a', highlightthickness=0, command=self._on_gain_change)
+        self._gain_scale.pack(side=tk.LEFT)
         self.gain_label = tk.Label(r, text='', font=('Courier', 9), fg='#7fbfb3', bg=P, width=11, anchor='w')
         self.gain_label.pack(side=tk.LEFT, padx=(6, 0))
-        self._update_gain_label(self.rf_gain)
+        self._gain_controls()
         r = row(t, 'S-METER')
         w = tk.Label(r, text='Signal of known strength', **lab)
         w.pack(side=tk.LEFT)
@@ -288,6 +290,41 @@ class SettingsWindow:
         r = row(t, '')
         self._cal_label = tk.Label(r, text='', font=('Courier', 8), fg='#6f8f8a', bg=P, anchor='w')
         self._cal_label.pack(side=tk.LEFT)
+
+
+    def _settings_device(self, t, kit):
+        """Device: the radio the samples come from, and the HackRF's rate and RF amp."""
+        tips, P, rb, cb, lab, row = kit
+        r = row(t, 'DEVICE')
+        self._device_var = tk.StringVar(value=self.device)
+        for dev in devices.KINDS:
+            w = tk.Radiobutton(r, text=devices.NAMES[dev].upper(), value=dev, variable=self._device_var,
+                               width=14, command=self._device_changed, **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['device'])
+        r = row(t, 'HACKRF RATE')
+        self._hackrf_rate_var = tk.DoubleVar(value=self.hackrf_rate)
+        for rate in devices.HACKRF_RATES:
+            w = tk.Radiobutton(r, text=f'{rate / 1e6:g} MSPS', value=rate, variable=self._hackrf_rate_var,
+                               width=9, command=self._hackrf_changed, **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['hackrf_rate'])
+        r = row(t, 'HACKRF RF AMP')
+        self._hackrf_amp_var = tk.BooleanVar(value=self.hackrf_amp)
+        for val, txt in ((False, 'OFF'), (True, 'ALLOWED')):
+            w = tk.Radiobutton(r, text=txt, value=val, variable=self._hackrf_amp_var, width=9,
+                               command=self._hackrf_changed, **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['hackrf_amp'])
+        for i, line in enumerate((
+                'Changing the device restarts the radio, from a gain that suits it.',
+                'HackRF: 2 Msps is plenty here; 4 or 8 if a strong station shows up again beside a weak one.',
+                "Its RF amp: leave it OFF if yours has died (off, the signal goes around it).",
+                "Below 10 MHz the HackRF is weak: medium wave is better on an RTL-SDR or the Airspy HF+.",
+                "Airspy HF+: 0 to 31 MHz and 64 to 260 MHz. It sets its own gain, so the S-meter can't be "
+                "calibrated on it.")):
+            tk.Label(t, text=line, font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P).pack(
+                anchor='w', pady=(10 if i == 0 else 0, 0))
 
 
     def _settings_panel(self, t, kit):
@@ -852,4 +889,55 @@ class SettingsWindow:
         self.agc_btn.set_tint('green' if self.agc_on else None)
 
     def _update_gain_label(self, gain):
+        if self.device in devices.OWN_GAIN:
+            self.gain_label.config(text='ITS OWN AGC')
+            return
         self.gain_label.config(text=f"{'AGC' if self.agc_on else 'MAN'} {gain:4.1f} dB")
+
+    def _gain_controls(self):
+        """The tuner gain's slider over the device's range; nothing to set on one that sets its own."""
+        top = {'rtl': 49.6, 'hackrf': max(devices.hackrf_gains(self.hackrf_amp))}.get(self.device, 0.0)
+        own = self.device in devices.OWN_GAIN
+        self._gain_scale.configure(to=top, state=tk.DISABLED if own else tk.NORMAL)
+        self.gain_var.set(min(self.rf_gain, top))
+        self._update_gain_label(self.rf_gain)
+
+    # ---- the device (radio/devices.py)
+    def _device_changed(self):
+        """Settings > Device: the radio restarts on it, from its own starting gain; tuned where it
+        can't go, on FM (every device has it)."""
+        dev = self._device_var.get()
+        if dev == self.device:
+            return
+        if self._iq_locked():
+            self._device_var.set(self.device)
+            return
+        self.device, self.rf_gain = dev, devices.START_GAIN[dev]
+        self._gain_controls()
+        if not devices.covers(dev, self.freq):
+            if self.power_on:
+                self._band_key('FM')
+            else:
+                self.band, self.bandkey, self.freq = 'FM', 'FM', self.fm_freq
+        self._device_restart()
+        self._save_settings()
+
+    def _hackrf_changed(self):
+        """Settings > Device > HackRF: its rate, or its RF amp allowed or not."""
+        rate, amp = float(self._hackrf_rate_var.get()), bool(self._hackrf_amp_var.get())
+        if (rate, amp) == (self.hackrf_rate, self.hackrf_amp):
+            return
+        if self.device == 'hackrf' and self._iq_locked():
+            self._hackrf_rate_var.set(self.hackrf_rate)
+            self._hackrf_amp_var.set(self.hackrf_amp)
+            return
+        self.hackrf_rate, self.hackrf_amp = rate, amp
+        if self.device == 'hackrf':
+            self._gain_controls()
+            self._device_restart()
+        self._save_settings()
+
+    def _device_restart(self):
+        """The receiver opened again on the device as set (the backend's loop reopens it)."""
+        if self.power_on and self.tb is not None:
+            self._restart_req, self._pending_mode = True, (self.band,) + self._source_for(self.band, self.freq)

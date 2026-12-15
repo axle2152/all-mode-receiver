@@ -51,6 +51,7 @@ from gnuradio import gr, blocks, filter, analog
 from . import meters as rx_meters
 from .agc import AGCBlock, max_gain_for
 from .blanker import BlankerBlock, describe
+from . import devices
 from .receiver import ChannelReceiver, TunerGain
 
 
@@ -128,6 +129,8 @@ class HFReceiver(TunerGain, ChannelReceiver):
         ChannelReceiver.__init__(self, "HF Receiver")
         self._lock = threading.RLock()
         self.am_source = am_source or self.AM_SOURCE
+        if devices.kind(device_args) != 'rtl':           # another device tunes HF itself
+            self.am_source = 'native'
         if upconverter_hz:
             self.UPCONVERTER_HZ = float(upconverter_hz)
         self.freq = freq
@@ -405,9 +408,10 @@ class HFReceiver(TunerGain, ChannelReceiver):
     def readout(self):
         """ADV text for the HF receiver."""
         lo, hi = self.passband()
-        src = {'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
-               'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
-        if not self.direct:
+        src = devices.NAMES[self.device] if self.device != 'rtl' else {
+            'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
+            'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
+        if not self.direct and not self.own_gain:
             src += f', gain {self.gain_db:4.1f} dB ' + ('(AGC)' if self.agc_enabled else '(manual)')
         sync = (f"   carrier {'locked' if self.locked else 'searching'}, offset {self.carrier_hz:+6.1f} Hz"
                 if self.mode.startswith('SAM') else '')

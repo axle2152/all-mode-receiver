@@ -4,7 +4,9 @@ radio/receiver.py - what every receiver shares
 Receiver is the base of the AM and FM receivers (and the modes still to come):
 
   dongle input   _make_source() and _make_audio_sink(), the one place the dongle and the
-                 sound card are opened, so tests (and later recordings) can stand in
+                 sound card are opened, so tests (and recordings) can stand in. Another device
+                 than an RTL-SDR (a HackRF, an Airspy HF+: radio/devices.py) stands in there too,
+                 handing on what an RTL would
   watchdog       no samples from the dongle for STALL_S (START_S just after start()) raises
                  from update_blend(), so the tuner can reconnect. Samples are counted at the
                  receiver's first block, so a steady signal can't look like a lost dongle.
@@ -27,12 +29,25 @@ from gnuradio import gr, blocks, filter, audio
 import osmosdr
 
 from . import addons as _addons
+from . import devices
 
 
 # R82xx tuner gain steps (dB), when the dongle doesn't list its own
 R82XX_GAINS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9,
                25.4, 28.0, 29.7, 32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5,
                48.0, 49.6]
+
+
+def _gain_table(src, device):
+    """The tuner's gain steps (dB): what the dongle lists (the R82xx's if it lists too few), or
+    another device's own table (radio/devices.py: one step, 0, for one that sets its own)."""
+    try:
+        vals = list(src.get_gain_range().values())
+    except Exception:
+        vals = []
+    if len(vals) >= 5 or device != 'rtl':
+        return sorted(set(round(v, 1) for v in vals))
+    return list(R82XX_GAINS)
 
 
 class TunerGain:
@@ -50,18 +65,17 @@ class TunerGain:
     AGC_SETTLE_S     = 0.25
 
     def signal_level(self):
-        """(passband dBFS, tuner gain dB): no tuner with direct sampling."""
-        return self.channel_dbfs, (0.0 if self.direct else self.gain_db)
+        """(passband dBFS, tuner gain dB): no tuner with direct sampling, an unknown gain on a
+        device that sets its own."""
+        return self.channel_dbfs, (None if self.own_gain else 0.0 if self.direct else self.gain_db)
 
     def _gain_setup(self, rf_gain, agc, direct):
         self.direct = bool(direct)
-        self.agc_enabled = bool(agc) and not self.direct
+        self.agc_enabled = bool(agc) and not self.direct and not self.own_gain
         self.src.set_gain_mode(False, 0)                # this receiver's own AGC, or manual
-        try:
-            vals = list(self.src.get_gain_range().values())
-        except Exception:
-            vals = []
-        self.gains = sorted(set(round(v, 1) for v in vals)) if len(vals) >= 5 else list(R82XX_GAINS)
+        if self.device != 'rtl':                        # another device's table runs higher
+            self.AGC_MAX_DB = devices.agc_max(self.device, self.BAND, self.AGC_MAX_DB)
+        self.gains = _gain_table(self.src, self.device)
         self._gain_idx = int(np.argmin([abs(g - float(rf_gain)) for g in self.gains]))
         self.gain_db = 0.0 if self.direct else self.gains[self._gain_idx]
         if not self.direct:
@@ -78,7 +92,7 @@ class TunerGain:
 
     def set_agc(self, on):
         with self._lock:
-            self.agc_enabled = bool(on) and not self.direct
+            self.agc_enabled = bool(on) and not self.direct and not self.own_gain
             self._agc_clean_t = time.monotonic()
 
     def _agc(self, now):
@@ -166,6 +180,10 @@ class Receiver(gr.top_block):
     locked = False
     stereo_system = ''
     pilot_on = False
+    # The device the samples come from (radio/devices.py), and whether it sets its own gain (then
+    # never known); an RTL-SDR's receivers keep these as they are.
+    device = 'rtl'
+    own_gain = False
     ch_rate = 48000
     audio_meter = mod_meter = None      # the meters' taps (radio/meters.py), for monitor()
 
@@ -277,7 +295,15 @@ class Receiver(gr.top_block):
 
     # -------------------------------------------------- hardware (tests replace these)
     def _make_source(self, args):
-        return osmosdr.source(args=args)
+        return self._open_device(args, lambda a: osmosdr.source(args=a))
+
+    def _open_device(self, args, opener):
+        """The device the arguments name, opened with opener (osmosdr's source; a test's pretend
+        one): an RTL-SDR as it is, another through radio/devices.py."""
+        dev = devices.kind(args)
+        if dev != 'rtl':
+            self.device, self.own_gain = dev, dev in devices.OWN_GAIN
+        return devices.open_source(args, self.samp_rate, opener)
 
     def _make_audio_sink(self, rate, device):
         return audio.sink(rate, device, True)

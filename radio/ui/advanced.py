@@ -10,6 +10,7 @@ from collections import deque
 import numpy as np
 from PIL import Image, ImageTk
 
+from .. import devices
 from . import fonts
 from .backend import pi_call_candidates
 from .constants import ADV_TICK_MS, FREQ_PEAK_RATE, PEAK_STEP, PILOT_COMP
@@ -512,8 +513,9 @@ class AdvancedWindow:
             else:
                 self._id_var.set(stereo + ('\ncarrier locked' if tb.locked
                                            else '\nsearching for carrier'))
-            src = {'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
-                   'upconverter': f"upconverter +{tb.UPCONVERTER_HZ / 1e6:.0f} MHz"}.get(tb.am_source, '')
+            src = devices.NAMES[tb.device] if tb.device != 'rtl' else {
+                'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
+                'upconverter': f"upconverter +{tb.UPCONVERTER_HZ / 1e6:.0f} MHz"}.get(tb.am_source, '')
             self._rt_var.set(f"Carrier offset {tb.carrier_hz:+.0f} Hz   level {tb.channel_dbfs:.1f} dBFS")
             if data:
                 lines = [a.readout() for a in data if a.readout()]

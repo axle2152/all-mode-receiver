@@ -11,6 +11,7 @@ from .constants import (
     RDS_RT_PAUSE_S, RDS_SCROLL_S, SIG_FALL_PER_S, SIG_RANGE, SIG_STEPS,
     STATION_HOLD_S, TUNED_HYST_DB, TUNED_SETTLE_S)
 from .frequency import as_text, freq_digits
+from .. import devices
 from . import smeter
 from .tips import _pty_name
 from . import bandplan as BP
@@ -54,7 +55,7 @@ class TunerDisplay:
         """Which calibration readings use: direct sampling, or the tuner below / above 30 MHz."""
         band, am_src, fm_args = self._run_mode or ((self.band,) + self._source_for(self.band, self.freq))
         direct = am_src == 'direct_q' if band in ('AM', 'HF') else 'direct_samp' in fm_args
-        return smeter.path_for(direct, self.freq)
+        return smeter.path_for(direct, self.freq, devices.kind(fm_args))
 
 
     def _smeter_reading(self, tb):

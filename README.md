@@ -264,12 +264,37 @@ Hover the mouse over almost anything for a plain-words explanation of what it sh
   NESDR and similar), and an antenna. For AM, the dongle needs a way down to medium wave: a
   V3-style dongle's direct-sampling mode (the default), a V4's built-in upconverter
   (`--am-source native`), or an external upconverter (`--am-source upconverter`).
+- Or, instead of the dongle, a **HackRF One** or an **Airspy HF+** (Discovery): pick it in Settings >
+  Device (or `--device hackrf`, `--device airspyhf`). See "Other radios" below.
 - **GNU Radio 3.10** with **gr-osmosdr**.
 - **Python 3.10 or newer**, with numpy, Pillow (including ImageTk) and Tk.
 - Optional: the **lameenc** package, to record MP3. On Windows, `pip install lameenc` in the
   radioconda prompt; on Ubuntu, `pip install --user lameenc` (add `--break-system-packages` on
   Ubuntu 23.04 and newer). Without it, recordings of the sound are WAV.
 - **Windows** (radioconda) **or Linux** (Ubuntu 22.04 or newer).
+
+## Other radios
+
+Everything above was built around an RTL-SDR, and it stays the radio the receiver knows best. Two
+others can stand in for it (Settings > Device):
+
+- **HackRF One.** It covers far more (to 6 GHz) but has no more bits than the dongle, so strong
+  stations overload it the same way. It takes in 2 million samples a second (Settings > Device >
+  HackRF rate; 4 or 8 if a strong station's image turns up on a weak one, at more of the
+  computer's effort). Its RF amplifier, which adds 14 dB for weak signals, is never switched on
+  unless you allow it, and only for the weakest signals then; leave it off if yours has died (a
+  common fate), and the HackRF still receives, the signal going around the amp. Below about
+  10 MHz the HackRF is weak: medium wave and the lower shortwave bands sound better on a dongle's
+  direct sampling.
+- **Airspy HF+ (Discovery).** A receiver made for shortwave and medium wave, with far more dynamic
+  range than a dongle: 0 to 31 MHz and 64 to 260 MHz (FM broadcast, the airband and 2 m included;
+  nothing between 31 and 64 MHz, or above 260). It sets its own gain, always, so there's no gain
+  to set and the S-meter can't be calibrated on it.
+
+Either way the receivers work as they do with the dongle: the radio hands them the same 960
+thousand samples a second, centred where they tune. A frequency the device can't reach says so
+on the tuner instead of tuning. The HackRF support has been tried on pretend signals here; the
+Airspy's too, as nobody here has one yet.
 
 ## Running it
 
@@ -296,6 +321,7 @@ tests:
 | `--freq 1080e3`, `--freq 90.5e6` | Start on this station (Hz) instead of the last one played |
 | `--scale 0.8` | A fixed size for this run (1.0 is 1480 pixels wide). Normally the window fits your screen: Settings > Panel > Size has FIT and fixed sizes. |
 | `--audio-device pulse` | Which sound output to use. On Linux, `pulse` or an ALSA name such as `plughw:0,0`. Leave it off for the system default. |
+| `--device hackrf` | The radio the samples come from: `rtl` (an RTL-SDR), `hackrf` or `airspyhf` (default: Settings > Device) |
 | `--am-source native` | How the dongle reaches AM: `direct_q` (default), `native` (V4) or `upconverter` (with `--upconverter-hz`) |
 | `--log drive.csv` | FM: write the receiver's measurements to a spreadsheet file |
 | `--record-iq drive.cs8` | FM: record the raw radio signal from the start (about 1.9 MB a second). The Rec key records on any band. |
@@ -334,6 +360,7 @@ Inside `radio/`:
 | `meters.py` | Audio and signal metering taps for the monitor |
 | `addons.py` | Finds and runs add-ons, if any are installed |
 | `recorder.py` | Recording the radio signal and the sound, and playing a recording back |
+| `devices.py` | The HackRF One and the Airspy HF+, turned into what the receivers take from a dongle |
 | `ui/` | The window: the tuner and monitor, the Settings and Advanced windows, the displays and meters |
 
 ## Checks
@@ -358,6 +385,7 @@ test stations:
     python3 tests/test_gnuradio.py
     python3 tests/test_nfm.py              # narrow FM: squelch, PL tones, tone squelch, both widths
     python3 tests/test_hf.py               # SSB, CW, sync AM: sidebands, filters, carrier lock, AGC
+    python3 tests/test_devices.py          # the receivers on a pretend HackRF and Airspy HF+
     python3 addons/crosby/test_crosby.py   # the Crosby add-on: plays Crosby stereo, and only that
     python3 addons/btsc/test_btsc.py       # the BTSC add-on: plays TV stereo, and only that
 

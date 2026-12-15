@@ -65,17 +65,13 @@ from gnuradio import gr, blocks, filter, analog, digital
 from gnuradio.filter import firdes
 
 from .. import meters as rx_meters
-from ..receiver import Receiver
+from .. import devices
+from ..receiver import Receiver, _gain_table
 from .blocks import _DipControl, _NoiseReducer
 from .rds import RdsDecoder
 
 W = filter.window.WIN_HAMMING          # the MPX, RDS and audio filters' window
 
-
-# R820T / R820T2 / R828D gain steps in dB (used if the driver does not report them)
-R82XX_GAINS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7,
-               20.7, 22.9, 25.4, 28.0, 29.7, 32.8, 33.8, 36.4, 37.2, 38.6, 40.2,
-               42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
 
 def smoothstep(x, lo, hi):
@@ -300,11 +296,9 @@ class FMStereoReceiver(Receiver):
         self.src.set_bandwidth(tuner_bw)   # 200 kHz request = R82xx's narrowest IF filter (~350 kHz)
         self.rtlsdr_source = self.src      # legacy name
 
-        try:
-            vals = list(self.src.get_gain_range().values())
-        except Exception:
-            vals = []
-        self.gains = sorted(set(round(v, 1) for v in vals)) if len(vals) >= 5 else list(R82XX_GAINS)
+        self.gains = _gain_table(self.src, self.device)
+        if self.device != 'rtl':                        # another device's table runs higher
+            self.AGC_MAX_DB = devices.agc_max(self.device, self.BAND, self.AGC_MAX_DB)
 
     def _build_wideband(self):
         """The wideband front end: DC canceller, overload stats."""
@@ -795,7 +789,7 @@ class FMStereoReceiver(Receiver):
     # ------------------------------------------------------------------
     def _init_control(self, rf_gain, agc, log_path):
         now = time.monotonic()
-        self.agc_enabled   = bool(agc)
+        self.agc_enabled   = bool(agc) and not self.own_gain
         self._gain_idx     = self._nearest_gain_idx(rf_gain)
         self.gain_db       = self.gains[self._gain_idx]
         self.src.set_gain(self.gain_db)
@@ -980,9 +974,9 @@ class FMStereoReceiver(Receiver):
         return self.rds.pty
 
     def signal_level(self):
-        """(channel dBFS, tuner gain dB). The gain is always known: this receiver's own AGC
-        sets it (the tuner's is never on)."""
-        return self.channel_dbfs, self.gain_db
+        """(channel dBFS, tuner gain dB). The gain is known (this receiver's own AGC sets it,
+        the tuner's is never on), but for a device that sets its own (an Airspy HF+)."""
+        return self.channel_dbfs, (None if self.own_gain else self.gain_db)
 
     def snapshot(self, kind):
         """Latest FFT_N samples: kind 'iq' = channel IQ (complex, 240 kHz),
@@ -1098,7 +1092,7 @@ class FMStereoReceiver(Receiver):
 
     def set_agc(self, enabled):
         with self._lock:
-            self.agc_enabled = bool(enabled)
+            self.agc_enabled = bool(enabled) and not self.own_gain
             self._agc_probe = None
             self._agc_lockout = time.monotonic()
 

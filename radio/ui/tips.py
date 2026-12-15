@@ -41,6 +41,15 @@ TIPS = dict(
     lamp_sql="A station is opening the squelch.",
     lamp_tone="A CTCSS (PL) tone is heard.",
     lamp_tsq="Tone squelch is on: the speaker plays only while its tone is heard.",
+    device="The radio the samples come from: an RTL-SDR, a HackRF One or an Airspy HF+. Changing it "
+           "restarts the radio, from a gain that suits the device.",
+    hackrf_rate="How fast the HackRF samples. 2 Msps is plenty for anything this radio plays and costs "
+                "least; 4 or 8 if a strong station's image turns up on a weak one (the HackRF's "
+                "narrowest filter is 1.75 MHz, so close to 2 Msps that a station 1.5 MHz away can fold "
+                "back). Higher rates take more of the computer's effort.",
+    hackrf_amp="The HackRF's RF amplifier (+14 dB). OFF: never switched on (the signal goes around it, "
+               "so a HackRF whose amp has died still receives). ALLOWED: the gain control may use it for "
+               "weak signals, at the very top of its range. Strong signals overload it.",
     region="Where you listen. The bands follow its plans: medium wave in 10 kHz steps in the Americas, "
            "9 kHz elsewhere; FM's band, steps and de-emphasis (Japan's 76-95 MHz); the amateur bands and "
            "repeater offsets; the airband's channels (8.33 kHz in Europe); marine channel numbers; CB, "

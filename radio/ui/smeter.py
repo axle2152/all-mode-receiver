@@ -7,8 +7,10 @@ converter's full scale (dBFS), after whatever gain the tuner had. So:
     dBm = dBFS - tuner gain + calibration
 
 The calibration is one number per input path (direct sampling, the tuner below 30 MHz, the
-tuner from 30 MHz up), measured once against a signal of known strength (Settings > Reception
-> S-meter). Until then a rough guess stands in and the display lights UNCAL.
+tuner from 30 MHz up; another device than an RTL-SDR has its own two), measured once against a
+signal of known strength (Settings > Reception > S-meter). Until then a rough guess stands in and
+the display lights UNCAL. A device that sets its own gain (the Airspy HF+) can't be calibrated:
+its gain is never known.
 
 S units follow the IARU convention: S9 is -73 dBm below 30 MHz and -93 dBm from there up,
 6 dB per S unit down to S1, then 10 dB steps over S9. The bar has 15 segments: S1 to S9, then
@@ -19,11 +21,16 @@ S9_HF_DBM, S9_VHF_DBM, VHF_FROM_HZ = -73.0, -93.0, 30e6
 DB_PER_S = 6.0
 N_SEGS = 15                          # S1..S9, +10..+60
 GUESS_CAL_DB = 0.0                   # until calibrated: roughly 0 dBm at full scale with no gain
-PATHS = {'direct': 'direct sampling', 'hf': 'the tuner below 30 MHz', 'vhf': 'the tuner from 30 MHz up'}
+PATHS = {'direct': 'direct sampling', 'hf': 'the tuner below 30 MHz', 'vhf': 'the tuner from 30 MHz up',
+         'hackrf_hf': 'the HackRF below 30 MHz', 'hackrf_vhf': 'the HackRF from 30 MHz up',
+         'airspyhf_hf': 'the Airspy HF+ below 30 MHz', 'airspyhf_vhf': 'the Airspy HF+ from 30 MHz up'}
 
 
-def path_for(direct, freq_hz):
-    """Which calibration a reading uses: direct sampling, or the tuner below / above 30 MHz."""
+def path_for(direct, freq_hz, device='rtl'):
+    """Which calibration a reading uses: direct sampling, or the tuner below / above 30 MHz (another
+    device's own, below / above 30 MHz)."""
+    if device != 'rtl':
+        return f"{device}_{'hf' if freq_hz < VHF_FROM_HZ else 'vhf'}"
     if direct:
         return 'direct'
     return 'hf' if freq_hz < VHF_FROM_HZ else 'vhf'

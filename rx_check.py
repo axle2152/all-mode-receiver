@@ -6,6 +6,7 @@ rx_check.py - is the receiver's signal chain moving? No window, no tuner.
     python3 rx_check.py --freq 750e3
     python3 rx_check.py --band fm --freq 90.5e6
     python3 rx_check.py --audio-device pulse
+    python3 rx_check.py --device hackrf      # a HackRF One (or airspyhf: an Airspy HF+)
 
 Runs the AM receiver (radio/am.py) or the FM receiver (radio/fm) twice,
 10 s each:
@@ -29,9 +30,11 @@ GIVE_UP = 5                     # the tuner reconnects after this many errors in
 
 
 # ---------------------------------------------------------------------------- child
-def child(band, mode, freq, secs, am_source, audio_device):
+def child(band, mode, freq, secs, am_source, audio_device, device, hackrf_rate):
     import numpy as np
     from gnuradio import gr, blocks, audio
+    from radio import devices
+    args = devices.args_for(device, hackrf_rate)     # (its RF amp: never, here)
 
     print('INFO GNU Radio', gr.version(), '| numpy', np.__version__,
           '| Python', sys.version.split()[0], '|', sys.platform, flush=True)
@@ -39,16 +42,17 @@ def child(band, mode, freq, secs, am_source, audio_device):
         audio.sink = lambda *a, **k: blocks.null_sink(gr.sizeof_float)
     if band == 'am':
         from radio.am import AMReceiver
-        tb = AMReceiver(freq=freq, am_source=am_source, audio_device=audio_device)
+        tb = AMReceiver(freq=freq, am_source=am_source, audio_device=audio_device, device_args=args)
         probes = (lambda: tb.xlate.nitems_read(0), lambda: tb.pll.nitems_written(0),
                   lambda: tb.audio_sink.nitems_read(0))
         rates = (tb.samp_rate, tb.ch_rate, tb.audio_rate)
     else:
         from radio.fm import FMStereoReceiver
-        tb = FMStereoReceiver(freq=freq, audio_device=audio_device)
+        tb = FMStereoReceiver(freq=freq, audio_device=audio_device, device_args=args)
         probes = (lambda: tb.dc_sub.nitems_read(0), lambda: tb.fm_demod.nitems_written(0),
                   lambda: tb.audio_sink.nitems_read(0))
         rates = (tb.samp_rate, tb.mpx_rate, tb.audio_rate)
+    print('INFO device', devices.NAMES[device], f'(HF: {tb.am_source})' if band == 'am' else '', flush=True)
     print('RATES', *[int(r) for r in rates], flush=True)
     tb.start()
     print('STARTED', flush=True)
@@ -87,7 +91,8 @@ def child(band, mode, freq, secs, am_source, audio_device):
 # ---------------------------------------------------------------------------- parent
 def run(a, mode):
     cmd = [sys.executable, os.path.abspath(__file__), '--child', mode, '--band', a.band,
-           '--freq', str(a.freq), '--am-source', a.am_source, '--audio-device', a.audio_device]
+           '--freq', str(a.freq), '--am-source', a.am_source, '--audio-device', a.audio_device,
+           '--device', a.device, '--hackrf-rate', str(a.hackrf_rate)]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          cwd=HERE)
     hung = False
@@ -196,6 +201,10 @@ def main():
     ap.add_argument('--band', choices=('am', 'fm'), default='am')
     ap.add_argument('--freq', type=float, default=None, help='Hz (default 1080e3 AM, 90.5e6 FM)')
     ap.add_argument('--am-source', default='direct_q', choices=('direct_q', 'native', 'upconverter'))
+    ap.add_argument('--device', default='rtl', choices=('rtl', 'hackrf', 'airspyhf'),
+                    help='an RTL-SDR (default), a HackRF One or an Airspy HF+')
+    ap.add_argument('--hackrf-rate', type=float, default=2e6, choices=(2e6, 4e6, 8e6),
+                    help="the HackRF's sample rate (default 2e6)")
     ap.add_argument('--audio-device', default='',
                     help='sound output for GNU Radio, e.g. pulse or plughw:0,0 (default: system default)')
     ap.add_argument('--child', choices=('sound', 'silent'), help=argparse.SUPPRESS)
@@ -203,10 +212,12 @@ def main():
     if a.freq is None:
         a.freq = 1080e3 if a.band == 'am' else 90.5e6
     if a.child:
-        child(a.band, a.child, a.freq, SECS, a.am_source, a.audio_device)
+        child(a.band, a.child, a.freq, SECS, a.am_source, a.audio_device, a.device, a.hackrf_rate)
         return
-    print('Checking the %s receiver on %s' % (a.band.upper(), f'{a.freq / 1e3:.0f} kHz' if a.band == 'am'
-                                              else f'{a.freq / 1e6:.1f} MHz'))
+    print('Checking the %s receiver on %s, on %s' % (a.band.upper(), f'{a.freq / 1e3:.0f} kHz' if a.band == 'am'
+                                                     else f'{a.freq / 1e6:.1f} MHz',
+                                                     {'rtl': 'an RTL-SDR', 'hackrf': 'a HackRF One',
+                                                      'airspyhf': 'an Airspy HF+'}[a.device]))
     print('\n=== Run 1 of 2: with sound, as the tuner runs it (%d s) ===' % SECS)
     snd = run(a, 'sound')
     time.sleep(2)                                    # let the dongle go before the next run

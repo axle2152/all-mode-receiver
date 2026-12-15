@@ -34,6 +34,13 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   start again from zero each time (the watchdog takes any change as samples arriving).
   Playback hands the receiver the RTL's own 136 ms lumps (`RTL_LUMP`): a throttle's steady
   trickle had the Python blocks called many times as often (FM playback took twice the CPU);
+  `devices.py` the radios the samples can come from (Settings > Device, `--device`): an RTL-SDR
+  through osmosdr as ever, a HackRF One or an Airspy HF+ through `DeviceSource`, a front end
+  that hands the receivers what an RTL would (960 ksps centred where they tune, answering the
+  same ten calls); which device is in the osmosdr arguments (`hackrf=0`, with our own `x_rate`
+  and `x_amp` keys taken out before osmosdr sees them). Its facts (coverage, gain tables)
+  import without GNU Radio; the receivers keep `device` and `own_gain` as class defaults and set
+  them only for another device, so an RTL's trace is unchanged;
   `ui/` is the window: `app.py` builds it, runs the receiver and ticks the displays; what it does
   is in mixins of `TunerApp`, a module each (the settings file `persist.py`, every setting one
   entry of its `SETTINGS`: key, attribute, default, check; tuning, bands and
@@ -124,6 +131,7 @@ Run before every commit:
     python3 tests/test_gnuradio.py        # needs GNU Radio (apt install gnuradio gr-osmosdr)
     python3 tests/test_nfm.py             # needs GNU Radio; narrow FM on a pretend repeater
     python3 tests/test_hf.py              # needs GNU Radio; SSB, CW, sync AM on pretend signals
+    python3 tests/test_devices.py         # needs GNU Radio; the receivers on a pretend HackRF and Airspy HF+
     python3 tests/test_blanker_rx.py      # needs GNU Radio; the blankers in the AM and HF receivers
     python3 tests/test_am_sync.py         # needs GNU Radio; AM synchronous detection in a mush zone
     python3 tests/test_recorder.py        # needs GNU Radio; IQ and audio recording, playback
@@ -176,6 +184,11 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
   under the window). Use plain FIR filters at a decimated rate in audio paths, and give a
   Python block 10 ms a call (`set_output_multiple`), or a plain FIR upstream has it called
   hundreds of times a second. `test_nfm.py` and `test_hf.py` check the flow.
+- The HackRF's RF amp: osmosdr's plain `set_gain(g)` on a HackRF *is* the amp (on at 14 dB or
+  more). `DeviceSource` sets gain by stage name ('IF', 'BB') and the amp ('RF') only when
+  Settings allows it; never call the plain one on a HackRF. The owner's amps are dead.
+- A GNU Radio 3.10 top block has no `close()`: stop() and wait(), then drop the last reference
+  (the window's backend does, with gc.collect()) to release the device.
 - HD Radio (NRSC-5) and AMBE/IMBE voice (D-STAR, DMR, System Fusion, NXDN, P25): the owner has
   patent and licensing concerns. Don't add decoders for them without the owner's go-ahead;
   identifying the system and reading header data is fine.
