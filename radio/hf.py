@@ -134,9 +134,20 @@ class HFReceiver(TunerGain, ChannelReceiver):
         self.samp_rate, self.ch_rate = self.SAMP_RATE, self.CH_RATE
         self.det_rate = self.CH_RATE // self.DET_DECIM
         self.audio_rate = self.mpx_rate = self.CH_RATE
-        c = self.connect
 
-        # ---------------- source ----------------
+        self._build_source(freq, rf_gain, agc, device_args)
+        self._build_channel()
+        rs = self._build_detectors()
+        self._build_audio(audio_device, rs)
+        self._build_measurements()
+        self._build_meters()
+        self._init_state()
+        self.set_mode(mode if mode in self.MODES else 'USB', width)
+        self.set_blankers(impulse=True, noise='off')     # as the window starts them
+        self._apply_gain()
+
+    def _build_source(self, freq, rf_gain, agc, device_args):
+        """The source: the dongle (direct sampling on its Q branch, or the tuner), at SAMP_RATE."""
         args = device_args
         if self.am_source == 'direct_q':
             args = f"{device_args},direct_samp=2"
@@ -148,12 +159,14 @@ class HFReceiver(TunerGain, ChannelReceiver):
         self.src.set_iq_balance_mode(0, 0)
         self._gain_setup(rf_gain, agc, self.am_source == 'direct_q')
 
-        # ---------------- blankers: the full stream, ahead of every filter ----------------
+    def _build_channel(self):
+        """The noise blanker (the full stream, ahead of every filter), then the channel: to
+        CH_RATE, and sync AM's coarse carrier correction."""
+        c = self.connect
         self.nb = BlankerBlock(self.samp_rate, pre=self.NB_PRE, post=self.NB_POST,
                                max_run=self.NB_MAX, order=self.NB_ORDER, backoff=True)
         self.nb.set_output_multiple(self.samp_rate // 100)      # 10 ms a call: Python costs per call
 
-        # ---------------- channel ----------------
         r1 = self.samp_rate / self.DECIM1
         self.xlate = filter.freq_xlating_fir_filter_ccf(
             self.DECIM1, [float(v) for v in _kaiser_lp(22e3, self.samp_rate, 121)], -self.LO_OFFSET,
@@ -162,7 +175,10 @@ class HFReceiver(TunerGain, ChannelReceiver):
         self.rot = blocks.rotator_cc(0.0)               # sync AM's coarse carrier correction
         c(self.src, self.nb, self.xlate, self.dec2, self.rot)
 
-        # ---------------- detectors: straight (SSB, CW) or carrier-locked (sync AM), at 24 kHz ----------------
+    def _build_detectors(self):
+        """The detectors at 24 kHz: straight (SSB, CW) or carrier-locked (sync AM), the CW pitch,
+        the sideband filter and the AGC. Returns the resampler's taps (the audio's match)."""
+        c = self.connect
         rs = _kaiser_lp(self.RESAMPLE_HZ, self.ch_rate, self.RESAMPLE_TAPS)
         self.dec3 = filter.fir_filter_ccf(self.DET_DECIM, [float(v) for v in rs])
         c(self.rot, self.dec3)
@@ -184,8 +200,12 @@ class HFReceiver(TunerGain, ChannelReceiver):
         self.agc = AGCBlock(self.det_rate, ref=self.AGC_REF, max_gain=1e3)
         self.agc.set_output_multiple(self.det_rate // 100)   # 10 ms a call: Python costs per call
         c(self.det, self.bfo, self.sb, self.agc)
+        return rs
 
-        # ---------------- audio ----------------
+    def _build_audio(self, audio_device, rs):
+        """The audio: DC taken out, back up to CH_RATE, the volume and the tone controls, to the
+        sound card."""
+        c = self.connect
         self.dc_lp = filter.single_pole_iir_filter_ff(1 - math.exp(-2 * math.pi * 30.0 / self.det_rate))
         self.dc_hp = blocks.sub_ff(1)
         self.post = blocks.multiply_const_ff(1.0)
@@ -203,7 +223,10 @@ class HFReceiver(TunerGain, ChannelReceiver):
             c(self.up, vol)
             self._connect_tone(vol, ch, idx)
 
-        # ---------------- measurements ----------------
+    def _build_measurements(self):
+        """The measurements: the passband's power, and the snapshots of the channel, the passband,
+        the audio and the whole stream."""
+        c = self.connect
         self._win = self.det_rate // 50                  # 20 ms
         self.sb_mag = blocks.complex_to_mag_squared(1)   # power in the passband
         self.sb_int = blocks.integrate_ff(self._win)
@@ -226,9 +249,11 @@ class HFReceiver(TunerGain, ChannelReceiver):
         self.snap_wb = blocks.probe_signal_vc(self.WB_N)
         c(self.src, self.snap_wb_vec, self.snap_wb_keep, self.snap_wb)
 
-        # ---------------- monitoring taps (read only, see radio/meters.py) ----------------
-        # The audio as heard (0 dB = the AGC's level), and on sync AM the envelope over the
-        # carrier minus 1 (x100 = percent modulation), as on AM.
+    def _build_meters(self):
+        """The monitoring taps (read only, see radio/meters.py): the audio as heard (0 dB = the
+        AGC's level), and on sync AM the envelope over the carrier minus 1 (x100 = percent
+        modulation), as on AM."""
+        c = self.connect
         self.audio_meter = self.mod_meter = None
         if rx_meters is not None:
             kb1, ka1, kb2, ka2 = rx_meters.k_weighting(self.audio_rate)
@@ -253,7 +278,9 @@ class HFReceiver(TunerGain, ChannelReceiver):
             self.audio_meter.set_output_multiple(self.audio_rate // 100)   # 10 ms a call, as the AGC
             self.mod_meter.set_output_multiple(self.det_rate // 100)
 
-        # ---------------- state ----------------
+    def _init_state(self):
+        """The receiver's state as it starts: what the window reads, and what the control step
+        keeps."""
         self.mode, self.width = None, None
         self.widths = dict(self.DEFAULT_WIDTH)
         self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = 0.0
@@ -285,9 +312,6 @@ class HFReceiver(TunerGain, ChannelReceiver):
         self._hann = np.hanning(self.CH_N)
         self._hann_wp = float(np.sum(self._hann ** 2))
         self._pct_mean = -math.log(1.0 - self.NOISE_PCT / 100.0)
-        self.set_mode(mode if mode in self.MODES else 'USB', width)
-        self.set_blankers(impulse=True, noise='off')     # as the window starts them
-        self._apply_gain()
 
     # ------------------------------------------------------------------ helpers
     def source_freq(self):

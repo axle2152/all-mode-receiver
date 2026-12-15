@@ -278,9 +278,23 @@ class AMReceiver(ChannelReceiver):
         self.audio_rate = self.CH_RATE
         self.mpx_rate = self.CH_RATE
         self.gain_db, self.agc_enabled = float(rf_gain), bool(agc)   # kept for the GUI
-        c = self.connect
 
-        # ---------------- source ----------------
+        self._build_source(freq, agc, device_args)
+        self._build_channel()
+        self._build_detectors()
+        self._build_stereo()
+        self._build_cleanup()
+        self._build_audio(audio_device)
+        self._build_measurements()
+        self._build_meters()
+        self._init_state()
+        self._update_notch()
+        self._apply_gain()
+        self.set_blankers(impulse=True, noise='off')     # as the window starts them
+        self._attach_addons()                    # any installed add-ons (radio/addons.py)
+
+    def _build_source(self, freq, agc, device_args):
+        """The source: the dongle (direct sampling on its Q branch, or the tuner), at SAMP_RATE."""
         args = device_args
         if self.am_source == 'direct_q':
             args = f"{device_args},direct_samp=2"
@@ -298,12 +312,15 @@ class AMReceiver(ChannelReceiver):
             self.src.set_gain_mode(False, 0)
             self.src.set_gain(self.gain_db, 0)
 
-        # ---------------- noise blanker: the full stream, ahead of every filter ----------------
+    def _build_channel(self):
+        """The noise blanker (the full stream, ahead of every filter), then the channel: to
+        CH_RATE, the coarse carrier correction, the impulse blanker, the IF filter and the carrier
+        lock."""
+        c = self.connect
         self.nb = BlankerBlock(self.samp_rate, pre=self.NB_PRE, post=self.NB_POST,
                                max_run=self.NB_MAX, order=self.NB_ORDER, backoff=True)
         self.nb.set_output_multiple(self.samp_rate // 100)      # 10 ms a call: Python costs per call
 
-        # ---------------- channel ----------------
         # Blackman: about 74 dB of stopband, so nothing that folds back on decimating comes within
         # 75 dB of the audio band (the older 2.4 Msps chain managed 67 dB)
         WB = filter.window.WIN_BLACKMAN
@@ -327,7 +344,10 @@ class AMReceiver(ChannelReceiver):
         self.ib.set_output_multiple(self.ch_rate // 100)
         c(self.src, self.nb, self.xlate, self.dec2, self.rot, self.ib, self.if_filter, self.pll)
 
-        # ---------------- demod ----------------
+    def _build_detectors(self):
+        """The detectors: the envelope over the carrier, and synchronous detection, crossfaded
+        into L+R, which gets its low end."""
+        c = self.connect
         self.mag = blocks.complex_to_mag(1)
         self.arg = blocks.complex_to_arg(1)
         self.car = filter.single_pole_iir_filter_ff(self._car_alpha(self.CAR_FAST_S))
@@ -360,6 +380,11 @@ class AMReceiver(ChannelReceiver):
         # paths stay in phase and the stereo separation holds
         sum_in, self.sum_out = self._low_end('sum')
         c(self.sum0, sum_in)
+
+    def _build_stereo(self):
+        """AM stereo: C-QUAM's L-R and its pilot, Kahn's, the one that feeds the matrix, and the
+        glitch gate on L-R."""
+        c = self.connect
         # C-QUAM: L - R = envelope x tan(phase)
         self.rail = analog.rail_ff(-1.2, 1.2)
         self.tan = blocks.transcendental('tan', 'float')
@@ -412,6 +437,10 @@ class AMReceiver(ChannelReceiver):
         c(self.dec_sum, (self.glitch, 0))
         c(self.norm, (self.glitch, 1))
         c(self.arg, (self.glitch, 2))
+
+    def _build_cleanup(self):
+        """The hiss reduction and the hum filter on L+R and L-R alike, then the matrix."""
+        c = self.connect
         # noise reduction (radio/nr.py): L+R and L-R in one block, one frame late together, so
         # the matrix still lines them up
         self.nr = NoiseReducerBlock(self.ch_rate)
@@ -438,7 +467,10 @@ class AMReceiver(ChannelReceiver):
         c((self.nr, 0), (self.mat_r, 0))
         c(self.blend_k, (self.mat_r, 1))
 
-        # ---------------- audio back end ----------------
+    def _build_audio(self, audio_device):
+        """The audio back end, each side: the audio filter, restoring the highs, de-emphasis, the
+        whistle notch, the volume and the tone controls, to the sound card."""
+        c = self.connect
         self._out_gain, self._muted = (1.0, 1.0), False
         self._fade_k, self._fade_t0 = 0.0, None                  # silent until it fades in
         self._quiet_k = 1.0                                       # quiet on noise (QUIET_DB)
@@ -471,7 +503,10 @@ class AMReceiver(ChannelReceiver):
             c(radd, nrsc, notch, vol)
             self._connect_tone(vol, ch, idx)
 
-        # ---------------- measurements ----------------
+    def _build_measurements(self):
+        """The measurements: the coherent carrier, and the snapshots of the channel, the carrier
+        lock, the audio and the whole stream."""
+        c = self.connect
         self._win = self.ch_rate // 50                    # 20 ms
         self.car_int = blocks.integrate_cc(self._win)     # coherent carrier
         self.car_mag = blocks.complex_to_mag_squared(1)
@@ -495,9 +530,11 @@ class AMReceiver(ChannelReceiver):
         self.snap_wb = blocks.probe_signal_vc(self.WB_N)
         c(self.src, self.snap_wb_vec, self.snap_wb_keep, self.snap_wb)
 
-        # ---------------- monitoring taps (read only, see rx_meters.py) ----------------
-        # Audio ahead of volume / tone (0 dBFS = 100% modulation, mono), and the
-        # envelope over the carrier minus 1 (x100 = percent modulation).
+    def _build_meters(self):
+        """The monitoring taps (read only, see radio/meters.py): the audio ahead of volume and tone
+        (0 dBFS = 100% modulation, mono), and the envelope over the carrier minus 1 (x100 = percent
+        modulation)."""
+        c = self.connect
         self.audio_meter = self.mod_meter = None
         if rx_meters is not None:
             kb1, ka1, kb2, ka2 = rx_meters.k_weighting(self.audio_rate)
@@ -523,7 +560,9 @@ class AMReceiver(ChannelReceiver):
             c(self.car_floor, (self.mod_norm, 1))
             c(self.mod_norm, self.mod_m1, self.mod_meter)
 
-        # ---------------- state ----------------
+    def _init_state(self):
+        """The receiver's state as it starts: what the window reads, and what the control step
+        keeps."""
         self.if_mode = 'auto'
         self.IF_WIDE_KHZ = self.AM_WIDE_HZ / 1e3
         self.if_khz = self.bw / 1e3
@@ -582,10 +621,6 @@ class AMReceiver(ChannelReceiver):
         self._wbw = np.hanning(self.WB_N)
         self._wbw_wp = float(np.sum(self._wbw ** 2))
         self._pct_mean = -math.log(1.0 - self.NOISE_PCT / 100.0)   # noise: percentile / mean
-        self._update_notch()
-        self._apply_gain()
-        self.set_blankers(impulse=True, noise='off')     # as the window starts them
-        self._attach_addons()                    # any installed add-ons (radio/addons.py)
 
     # ------------------------------------------------------------------ helpers
     def _a(self, hz):

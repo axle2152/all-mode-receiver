@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import tkinter as tk
+from collections import namedtuple
 
 from . import bandplan as BP
 from . import fonts
@@ -19,6 +20,8 @@ from .theme import (BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, FACE
 from .tips import TIPS
 from .widgets import SilverButton
 
+_Kit = namedtuple('_Kit', 'tips P rb cb lab row')   # what the Settings tabs' rows are made of
+
 
 class SettingsWindow:
     """The Settings window: reception, panel, the recorder, preset names and the display colours."""
@@ -28,6 +31,8 @@ class SettingsWindow:
     # ------------------------------------------------------------------
 
     def _build_settings(self):
+        """The Settings window: its tabs in a bar, each tab built by a method of its own
+        (_settings_reception ... _settings_colors), all of them in the one cell, sized for the largest."""
         win = tk.Toplevel(self.root)
         win.withdraw()
         win.title('Settings')
@@ -35,12 +40,8 @@ class SettingsWindow:
         win.resizable(False, False)
         win.protocol('WM_DELETE_WINDOW', self._toggle_settings)
         self._set, self._set_visible = win, False
-        tips, P = self._tips, '#1a1a1a'
-        rb = dict(indicatoron=False, font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', selectcolor='#004422',
-                  activebackground='#004422', activeforeground='#ffffff', relief=tk.FLAT)
-        cb = dict(font=fonts.FACE_FONT, fg='#cfcfcf', bg=P, selectcolor='#2a2a2a',
-                  activebackground=P, activeforeground='#ffffff', highlightthickness=0, bd=0)
-        lab = dict(font=fonts.FACE_FONT, fg=FACE_FG, bg=P)
+        kit = self._settings_kit()
+        P, rb = kit.P, kit.rb
 
         bar = tk.Frame(win, bg=P)
         bar.pack(fill=tk.X, padx=10, pady=(10, 8))
@@ -64,12 +65,48 @@ class SettingsWindow:
             f = tk.Frame(body, bg=P)
             f.grid(row=0, column=0, sticky='nw')
             tabs[name] = f
-        row = lambda parent, title: (lambda fr: (fr.pack(fill=tk.X, pady=(6, 0)),
-                                                 tk.Label(fr, text=title, width=18, anchor='w', **lab).pack(side=tk.LEFT),
-                                                 fr)[2])(tk.Frame(parent, bg=P))
+        for name, build in (('reception', self._settings_reception), ('panel', self._settings_panel),
+                            ('recorder', self._settings_recorder), ('presets', self._settings_presets),
+                            ('colors', self._settings_colors)):
+            build(tabs[name], kit)
 
-        # ---- reception
-        t = tabs['reception']
+        # every tab in the same cell, the cell sized for the largest
+        win.update_idletasks()
+        body.grid_columnconfigure(0, minsize=max(f.winfo_reqwidth() for f in tabs.values()))
+        body.grid_rowconfigure(0, minsize=max(f.winfo_reqheight() for f in tabs.values()))
+        show()
+
+
+    def _settings_kit(self):
+        """What the tabs' rows are made of: the tips, the background, the radio-key, check-box and
+        label styles, and row(parent, title), a row with its title on the left. Made when the window
+        is built (fonts.FACE_FONT is set at start-up)."""
+        tips, P = self._tips, '#1a1a1a'
+        rb = dict(indicatoron=False, font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', selectcolor='#004422',
+                  activebackground='#004422', activeforeground='#ffffff', relief=tk.FLAT)
+        cb = dict(font=fonts.FACE_FONT, fg='#cfcfcf', bg=P, selectcolor='#2a2a2a',
+                  activebackground=P, activeforeground='#ffffff', highlightthickness=0, bd=0)
+        lab = dict(font=fonts.FACE_FONT, fg=FACE_FG, bg=P)
+
+        def row(parent, title):
+            fr = tk.Frame(parent, bg=P)
+            fr.pack(fill=tk.X, pady=(6, 0))
+            tk.Label(fr, text=title, width=18, anchor='w', **lab).pack(side=tk.LEFT)
+            return fr
+        return _Kit(tips, P, rb, cb, lab, row)
+
+
+    def _settings_reception(self, t, kit):
+        """Reception: the helpers, tuning, AM's rows, then the squelch, the tuner's gain and the S-meter."""
+        self._settings_helpers(t, kit)
+        self._settings_tuning(t, kit)
+        self._settings_am(t, kit)
+        self._settings_dongle(t, kit)
+
+
+    def _settings_helpers(self, t, kit):
+        """Reception: FM's helpers, its echo canceller and bandwidth, and AM's de-emphasis."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'HELPERS')
         self._blend_var = tk.BooleanVar(value=self.blend_on)
         self._hicut_var = tk.BooleanVar(value=self.hicut_on)
@@ -102,6 +139,11 @@ class SettingsWindow:
                            command=self._nrsc_changed, **cb)
         w.pack(side=tk.LEFT)
         tips.bind(w, TIPS['nrsc'])
+
+
+    def _settings_tuning(self, t, kit):
+        """Reception: band limits, the region, and SSB and CW's tuning steps."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'BAND LIMITS')
         self._ovr_var = tk.BooleanVar(value=self.override)
         w = tk.Checkbutton(r, text='Override: tune anywhere the dongle reaches', variable=self._ovr_var,
@@ -129,6 +171,12 @@ class SettingsWindow:
                                        command=lambda a=attr, x=var: self._ssb_tuning_changed(a, x.get()))
                     w.pack(side=tk.LEFT, padx=1)
                     tips.bind(w, TIPS[tip])
+
+
+    def _settings_am(self, t, kit):
+        """Reception: AM stereo, the detector, restoring the highs, the clean-up, the blankers
+        (shortwave, SSB and CW have them too) and the width."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'AM STEREO')
         self._ams_var = tk.StringVar(value=self.am_stereo)
         for val, caption in (('auto', 'AUTO'), ('cquam', 'C-QUAM'), ('kahn', 'KAHN ISB')):
@@ -195,6 +243,11 @@ class SettingsWindow:
         w = tk.Checkbutton(r, text='AUTO', variable=self._amauto_var, command=self._am_width_changed, **cb)
         w.pack(side=tk.LEFT, padx=(14, 0))
         tips.bind(w, TIPS['amauto'])
+
+
+    def _settings_dongle(self, t, kit):
+        """Reception: narrow FM's squelch level, the tuner's gain, and S-meter calibration."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'SQUELCH')
         self._sql_var = tk.IntVar(value=int(self.squelch_level))
         for lv in range(1, 10):
@@ -236,8 +289,11 @@ class SettingsWindow:
         self._cal_label = tk.Label(r, text='', font=('Courier', 8), fg='#6f8f8a', bg=P, anchor='w')
         self._cal_label.pack(side=tk.LEFT)
 
-        # ---- panel
-        t = tabs['panel']
+
+    def _settings_panel(self, t, kit):
+        """Panel: the title, finish and size, which units show, channel bands, the output level, and
+        the meters' peak mod, sync to audio, glass glow and RDS level."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'WINDOW TITLE')
         self._badge_var = tk.StringVar(value=self.badge)
         be = tk.Entry(r, textvariable=self._badge_var, width=24, bg='#2a2a2a', fg='#cfcfcf',
@@ -317,8 +373,11 @@ class SettingsWindow:
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['rdsscale'])
 
-        # ---- recorder (the keys are on the tuner, under Power)
-        t = tabs['recorder']
+
+    def _settings_recorder(self, t, kit):
+        """Recorder: what Rec records, the audio format and the folder (the keys are on the
+        tuner, under Power)."""
+        tips, P, rb, cb, lab, row = kit
         note = dict(font=('Courier', 8), fg='#6f8f8a', bg=P, anchor='w')
         r = row(t, 'REC RECORDS')
         self._recwhat_var = tk.StringVar(value=self.rec_what)
@@ -361,8 +420,10 @@ class SettingsWindow:
                 anchor='w', pady=(10 if i == 0 else 0, 0))
         self._rec_info()
 
-        # ---- preset names
-        t = tabs['presets']
+
+    def _settings_presets(self, t, kit):
+        """Presets: a name for each of the band's 24 (a repeater's call sign, say)."""
+        tips, P, rb, cb, lab, row = kit
         self._pre_title = tk.Label(t, text='', anchor='w', **lab)
         self._pre_title.pack(anchor='w', pady=(6, 4))
         grid = tk.Frame(t, bg=P)
@@ -387,8 +448,10 @@ class SettingsWindow:
                          "the name while you're on it.", font=(fonts.UI_FAMILY, 8), fg='#6f8f8a',
                  bg=P).pack(anchor='w', pady=(10, 0))
 
-        # ---- colours
-        t = tabs['colors']
+
+    def _settings_colors(self, t, kit):
+        """Colours: a swatch for each of the displays' colours, by display."""
+        tips, P, rb, cb, lab, row = kit
         cols = tk.Frame(t, bg=P)
         cols.pack(anchor='w', pady=(4, 0))
         self._swatches = {}
@@ -416,12 +479,6 @@ class SettingsWindow:
         tk.Label(t, text='Click a swatch to choose its colour; right-click it for the default.',
                  font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P).pack(anchor='w', pady=(10, 0))
         self._refresh_swatches()
-
-        # every tab in the same cell, the cell sized for the largest
-        win.update_idletasks()
-        body.grid_columnconfigure(0, minsize=max(f.winfo_reqwidth() for f in tabs.values()))
-        body.grid_rowconfigure(0, minsize=max(f.winfo_reqheight() for f in tabs.values()))
-        show()
 
     # ---- the recorder
     def _rec_what_changed(self):

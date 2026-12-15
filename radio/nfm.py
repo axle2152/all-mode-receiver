@@ -127,9 +127,20 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         self.freq = freq
         self.samp_rate, self.ch_rate = self.SAMP_RATE, self.CH_RATE
         self.audio_rate = self.mpx_rate = self.CH_RATE
-        c = self.connect
 
-        # ---------------- source ----------------
+        self._build_source(freq, rf_gain, agc, device_args)
+        self._build_channel()
+        self._build_audio(audio_device)
+        self._build_squelch()
+        self._build_ctcss()
+        self._build_measurements()
+        self._build_meters()
+        self._init_state()
+        self.set_width(width)
+        self._apply_gain()
+
+    def _build_source(self, freq, rf_gain, agc, device_args):
+        """The source: the dongle, at SAMP_RATE, its tuner AGC set up (radio/receiver.py)."""
         self.src = self._make_source(device_args)
         self.src.set_sample_rate(self.samp_rate)
         self.src.set_center_freq(freq + self.LO_OFFSET, 0)
@@ -138,7 +149,9 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         self.src.set_iq_balance_mode(0, 0)
         self._gain_setup(rf_gain, agc, 'direct_samp' in device_args)   # tuner AGC (radio/receiver.py)
 
-        # ---------------- channel ----------------
+    def _build_channel(self):
+        """The channel: to CH_RATE, the AFC, the IF filter and the demodulator (kHz)."""
+        c = self.connect
         r1 = self.samp_rate / self.DECIM1
         self.xlate = filter.freq_xlating_fir_filter_ccf(
             self.DECIM1, _floats(_kaiser_lp(22e3, self.samp_rate, 121)), -self.LO_OFFSET, self.samp_rate)
@@ -148,7 +161,10 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         self.demod = analog.quadrature_demod_cf(self.ch_rate / (2 * math.pi * 1000.0))   # kHz
         c(self.src, self.xlate, self.dec2, self.rot, self.if_filter, self.demod)
 
-        # ---------------- audio ----------------
+    def _build_audio(self, audio_device):
+        """The audio: de-emphasis, the voice band, the squelch gate, the volume and the tone
+        controls, to the sound card."""
+        c = self.connect
         p = math.exp(-1.0 / (self.DEEMPH_US * 1e-6 * self.ch_rate))
         w1 = 2 * math.pi * 1000.0 / self.ch_rate
         g = abs(1 - p * complex(math.cos(w1), -math.sin(w1))) / (1 - p)   # 0 dB at 1 kHz
@@ -175,7 +191,9 @@ class NFMReceiver(TunerGain, ChannelReceiver):
             c(self.gate, vol)
             self._connect_tone(vol, ch, idx)
 
-        # ---------------- squelch: noise just above the voice ----------------
+    def _build_squelch(self):
+        """The squelch: noise just above the voice."""
+        c = self.connect
         self.sq_bp = filter.fir_filter_fff(1, [1.0])
         self.sq_sq = blocks.multiply_ff(1)
         self.sq_int = blocks.integrate_ff(self.SQ_WIN)
@@ -185,14 +203,19 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         c(self.sq_bp, (self.sq_sq, 1))
         c(self.sq_sq, self.sq_int, self.sq_probe)
 
-        # ---------------- CTCSS: below 300 Hz at 1 kHz ----------------
+    def _build_ctcss(self):
+        """CTCSS: below 300 Hz, at 1 kHz."""
+        c = self.connect
         ct_d = self.ch_rate // self.CT_RATE
         self.ct_dec = filter.fir_filter_fff(ct_d, _floats(_kaiser_lp(280.0, self.ch_rate, 1023)))
         self.ct_vec = blocks.stream_to_vector(gr.sizeof_float, self.CT_HOP)
         self.ct_probe = blocks.probe_signal_vf(self.CT_HOP)
         c(self.demod, self.ct_dec, self.ct_vec, self.ct_probe)
 
-        # ---------------- measurements ----------------
+    def _build_measurements(self):
+        """The measurements: the channel's power, the carrier's offset, and the snapshots of the
+        channel, the IF, the audio and the whole stream."""
+        c = self.connect
         self._win = self.ch_rate // 50                   # 20 ms
         self.ch_mag = blocks.complex_to_mag_squared(1)   # channel power, after the IF filter
         self.ch_int = blocks.integrate_ff(self._win)
@@ -218,9 +241,10 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         self.snap_wb = blocks.probe_signal_vc(self.WB_N)
         c(self.src, self.snap_wb_vec, self.snap_wb_keep, self.snap_wb)
 
-        # ---------------- monitoring taps (read only, see radio/meters.py) ----------------
-        # Audio as heard (after the squelch gate, before volume; 0 dB = full deviation at 1 kHz)
-        # and the deviation in kHz.
+    def _build_meters(self):
+        """The monitoring taps (read only, see radio/meters.py): audio as heard (after the squelch
+        gate, before volume; 0 dB = full deviation at 1 kHz) and the deviation in kHz."""
+        c = self.connect
         self.audio_meter = self.mod_meter = None
         if rx_meters is not None:
             kb1, ka1, kb2, ka2 = rx_meters.k_weighting(self.audio_rate)
@@ -237,7 +261,9 @@ class NFMReceiver(TunerGain, ChannelReceiver):
             for m in (self.audio_meter, self.mod_meter):    # 10 ms a call: Python costs per call
                 m.set_output_multiple(self.ch_rate // 100)
 
-        # ---------------- state ----------------
+    def _init_state(self):
+        """The receiver's state as it starts: what the window reads, and what the control step
+        keeps."""
         self.width = None
         self.squelch_level = 0                           # open until set
         self.squelch_open = False                        # a station is heard (noise squelch)
@@ -277,8 +303,6 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         self._ct_w = np.hanning(self.CT_WIN)
         self._ct_f = np.fft.rfftfreq(16384, 1.0 / self.CT_RATE)
         self._ct_band = (self._ct_f > 60.0) & (self._ct_f < 260.0)
-        self.set_width(width)
-        self._apply_gain()
 
     @property
     def SEEK_MIN_DB(self):

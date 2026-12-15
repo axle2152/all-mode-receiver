@@ -157,8 +157,29 @@ a commit of its own.
    and the window's state dumped by the old code and the new: all byte for byte the same.
    Screenshots pixel-identical (AM and FM, the window and the Settings window), traces identical,
    all the tests.
-4. [ ] **The long functions broken into named steps** (the Settings window by tab, the FM update by
+4. [x] **The long functions broken into named steps** (the Settings window by tab, the FM update by
    stage, the constructors by part). Proof: traces and screenshots identical.
+   Done (December 2026). Every statement moved as it was (a script took each section by its lines,
+   checked against the text), each step a method named for what it does, called in the order the
+   code ran; what one step hands the next is passed and returned, never left on self. The
+   Settings window: a method a tab (`_settings_reception` ... `_settings_colors`; Reception in four
+   parts), their shared styles and `row()` in `_settings_kit`. The FM receiver's update: 17 stages
+   (`_ctl_wideband`, `_ctl_dc`, `_ctl_circle`, `_ctl_multipath`, the equalizer's four, `_ctl_pilot`,
+   `_ctl_quality`, `_ctl_targets`, `_ctl_indicator` ...), `update_blend` now about 40 lines that
+   call them in turn.
+   The four receivers' constructors by part, the same names in each (`_build_source`,
+   `_build_channel`, the detectors, `_build_audio`, `_build_measurements`, `_build_meters`,
+   `_init_state`); FM's filter window `W` is module-level, as AM's was. The Advanced window too:
+   built by panel (`_adv_station`, `_adv_scopes`, `_adv_spectrum`, `_adv_equalizer`), updated by
+   receiver (`_dash_am` and `_dash_fm` beside the `_dash_nfm` and `_dash_hf` it had). Functions over
+   100 lines: 12 to 4; the longest, 395 lines to 143. Checked: every old statement is in the new
+   methods (a script counted them, comments aside; it caught the stereo lamp's first line left
+   behind on the way), and no method reads a name it wasn't given (each one's outside names are
+   modules, classes and builtins). Traces identical (12,090 events); screenshots pixel-identical:
+   every Settings tab, the window, and the Advanced window (two columns, and one on a narrow
+   screen), AM and FM; all the tests. Left over 100 lines, for when they're next worked on: FM's
+   `_connect_flowgraph` (143, its wiring), the window's `_build_ui` (120), FM's `_init_control`
+   (117) and AM's `_measure` (117, the AM side of the FM update).
 5. [ ] **Errors reported, dead code gone.**
 6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`:
    - FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower

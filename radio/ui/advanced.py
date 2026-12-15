@@ -27,6 +27,9 @@ class AdvancedWindow:
     # ------------------------------------------------------------------
 
     def _build_advanced(self):
+        """The Advanced window: the station header, the scopes and meters and the spectrum on the
+        left, the equalizer and modulation views on the right (one column on a narrow screen), and
+        a scroll bar if the screen is too short."""
         win = tk.Toplevel(self.root)
         win.withdraw()
         win.title('Advanced')
@@ -59,6 +62,29 @@ class AdvancedWindow:
         else:
             colL = colR = body
 
+        self._adv_station(colL, tips)
+        self._adv_scopes(colL, tips, P, am)
+        self._adv_spectrum(colL, tips, P, am)
+        self._adv_equalizer(colR, tips, P)
+        self._spec_reset()
+
+        # Fit the screen: show it all if it fits, else scroll (bar and mouse wheel)
+        win.update_idletasks()
+        bw, bh = body.winfo_reqwidth(), body.winfo_reqheight()
+        maxh = self.root.winfo_screenheight() - 150
+        cv_.configure(width=bw, height=min(bh, maxh), scrollregion=(0, 0, bw, bh))
+        cv_.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        if bh > maxh:
+            self._adv_sb.pack(side=tk.RIGHT, fill=tk.Y)
+            step = lambda n: cv_.yview_scroll(n, 'units')
+            win.bind('<MouseWheel>', lambda e: step(-1 if e.delta > 0 else 1))
+            win.bind('<Button-4>', lambda e: step(-1))
+            win.bind('<Button-5>', lambda e: step(1))
+
+
+    def _adv_station(self, colL, tips):
+        """The station header: signal bars, the station's name and identity, the lamps, its
+        text and the data details."""
         hd = tk.Frame(colL, bg=DASH_BG, highlightthickness=1, highlightbackground='#22302d')
         hd.pack(fill=tk.X, padx=10, pady=(10, 8))
         r1 = tk.Frame(hd, bg=DASH_BG)
@@ -89,6 +115,9 @@ class AdvancedWindow:
         tips.bind(det, TIPS['rds_detail'])
         det.bind('<Button-1>', lambda e: self._addon_window())
 
+
+    def _adv_scopes(self, colL, tips, P, am):
+        """The constellation scopes (before and after the equalizer) and the meter panel."""
         r2 = tk.Frame(colL, bg=P)
         r2.pack(padx=10, anchor='w')
         self._scope = {}
@@ -101,6 +130,9 @@ class AdvancedWindow:
         self._meters.pack(side=tk.LEFT)
         tips.bind_regions(self._meters, self._meters.tip_at)
 
+
+    def _adv_spectrum(self, colL, tips, P, am):
+        """The spectrum (MPX or RF) and the quality history beside it."""
         head = tk.Frame(colL, bg=P)
         head.pack(fill=tk.X, padx=10, pady=(10, 2))
         self._spec_title = tk.Label(head, text='', font=fonts.FACE_FONT, fg=FACE_FG, bg=P)
@@ -122,7 +154,10 @@ class AdvancedWindow:
         tips.bind(self._hist, lambda: TIPS['hist_am' if am() else 'hist_fm'])
         self._hist_pts, self._hist_key = deque(maxlen=300), None
 
-        # ---- the equalizer: channel before / after, and the echoes it is undoing
+
+    def _adv_equalizer(self, colR, tips, P):
+        """The equalizer: the channel before and after it and the echoes it is undoing; the
+        monitor's reading lines; how often each modulation level is reached."""
         h2 = tk.Frame(colR, bg=P)
         h2.pack(fill=tk.X, padx=10, pady=(10, 2))
         tk.Label(h2, text='CHANNEL BEFORE / AFTER THE EQUALIZER', font=fonts.FACE_FONT, fg=FACE_FG,
@@ -151,20 +186,6 @@ class AdvancedWindow:
         self._distc = tk.Canvas(colR, width=DASH_W, height=128, bg=DASH_BG, highlightthickness=0)
         self._distc.pack(padx=10, anchor='w')
         tips.bind(self._distc, TIPS['moddist'])
-        self._spec_reset()
-
-        # Fit the screen: show it all if it fits, else scroll (bar and mouse wheel)
-        win.update_idletasks()
-        bw, bh = body.winfo_reqwidth(), body.winfo_reqheight()
-        maxh = self.root.winfo_screenheight() - 150
-        cv_.configure(width=bw, height=min(bh, maxh), scrollregion=(0, 0, bw, bh))
-        cv_.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        if bh > maxh:
-            self._adv_sb.pack(side=tk.RIGHT, fill=tk.Y)
-            step = lambda n: cv_.yview_scroll(n, 'units')
-            win.bind('<MouseWheel>', lambda e: step(-1 if e.delta > 0 else 1))
-            win.bind('<Button-4>', lambda e: step(-1))
-            win.bind('<Button-5>', lambda e: step(1))
 
 
     def _toggle_advanced(self):
@@ -402,92 +423,7 @@ class AdvancedWindow:
             self._hist_key = key
             self._hist_pts.clear()
         if am:
-            blank = tb.has('blankers')
-            data = [a for a in tb.addons if a.alive]          # add-ons decoding on this receiver
-            meter = data[0].meter() if data else None
-            self._lamps.set_lamps([
-                ('lock', 'LOCKED', SEG_ON['good'], TIPS['lamp_lock'])]
-                + ([('sync', 'SYNC', SEG_ON['help'], TIPS['lamp_amsync'])] if tb.has('am_sync') else [])
-                + [('amst', 'AM STEREO', SEG_ON['help'], TIPS['lamp_amst']),
-                ('pilot', 'PILOT', SEG_ON['help'], TIPS['lamp_pilot'])]
-                + ([('data', data[0].label, SEG_ON['help'], TIPS['lamp_data']),
-                    ('alert', 'ALERT', SEG_ON['poor'], TIPS['lamp_alert'])] if data else [])
-                + [('agc', 'AGC', SEG_ON['good'], TIPS['lamp_agc'])]
-                + ([('blank', 'BLANKER', SEG_ON['fair'], TIPS['lamp_blank'])] if blank else [])
-                + ([('hum', 'HUM', SEG_ON['fair'], TIPS['lamp_hum'])] if tb.has('am_hum') else [])
-                + [('clip', 'CLIP', SEG_ON['poor'], TIPS['lamp_clip'])])
-            if data:
-                self._lamps.show('data', tb.rds_synced)
-                self._lamps.show('alert', bool(tb.station.get('alert', 0)))
-            self._lamps.show('lock', tb.locked)
-            if tb.has('am_sync'):
-                self._lamps.show('sync', tb.sync_k >= 0.5)
-            self._lamps.show('amst', tb.stereo_indicator)
-            self._lamps.show('pilot', tb.pilot_on)
-            self._lamps.show('agc', tb.agc_enabled)
-            self._lamps.show('clip', tb.clip_pct > 0.01)
-            if tb.has('am_hum'):
-                self._lamps.show('hum', any(tb.hum_notches))
-            self._meters.set_rows([
-                ('q', 'Signal quality', 'high', TIPS['am_quality'], None),
-                ('lvl', 'Carrier level', 'high', TIPS['am_level'], None),
-                ('adj', 'Neighbours', 'low', TIPS['am_adj'], None),
-                ('bw', 'Bandwidth', 'help', TIPS['am_bw'], None),
-                ('pil', 'Stereo pilot', 'help', TIPS['am_pilot'], None),
-                ('st', 'Stereo', 'help', TIPS['am_stereo'], None)]
-                + ([('data', meter[0], 'help', TIPS['am_data'], None)] if meter else [])
-                + ([('blk', 'Blocks lost', 'low', TIPS['am_blocks'], None)] if data else [])
-                + ([('nr', 'Hiss taken off', 'help', TIPS['am_nr'], None)] if tb.has('am_nr') else [])
-                + (self._blanker_rows('am') if blank else []))
-            q = tb.cnr_db
-            self._meters.show('q', q / 40, f"{q:4.1f} dB")
-            self._meters.show('lvl', (tb.channel_dbfs + 60) / 60, f"{tb.channel_dbfs:5.1f}")
-            self._meters.show('adj', (tb.adj_db + 40) / 50 if tb.adj_sides else 0.0,
-                              f"{tb.adj_db:+4.0f} dB" if tb.adj_sides else 'none')
-            bw, occ = tb.bw / 1e3, tb.occupied_khz       # the faint mark: how wide the station sends
-            self._meters.show('bw', bw / 12, f"{bw:4.1f} kHz", ghost=occ / 12 if occ else None)
-            self._meters.show('pil', tb.pilot_ratio_db / 30 if tb.pilot_on else 0,
-                              f"{100 * tb.pilot_level:4.1f}%" if tb.pilot_on else 'none')
-            self._meters.show('st', tb.current_blend if tb.pilot_on else 0,
-                              f"{100 * tb.current_blend:3.0f}%" if tb.pilot_on else 'mono')
-            if tb.has('am_nr'):
-                r = tb.nr_reduction_db
-                self._meters.show('nr', r / 10 if tb.nr_on else 0,
-                                  ('none' if r < 0.05 else f"{-r:4.1f} dB") if tb.nr_on else 'off')
-            if blank:
-                self._show_blankers(tb)
-            if meter:
-                self._meters.show('data', meter[1], meter[2])
-            if data:
-                has_bler = 'bler' in tb.station
-                self._meters.show('blk', tb.rds_bler / 100 if has_bler else 0,
-                                  f"{tb.rds_bler:3.0f}%" if has_bler else '--')
-            self._signal_bars(q, None)
-            if data and tb.rds_pi is not None:
-                self._addon_station_show(tb, data)
-            else:
-                self._ps_var.set(f"{self.freq / 1e3:.0f} AM")
-                stereo = (('KAHN ISB AM STEREO' if tb.stereo_system == 'kahn' else 'C-QUAM AM STEREO')
-                          if tb.stereo_indicator else
-                          ('Kahn ISB' if tb.stereo_system == 'kahn' else 'C-QUAM') + ', blended to mono'
-                          if tb.pilot_on else 'AM, mono')
-                if data:
-                    label = data[0].label
-                    self._id_var.set(stereo + (f"\n{label} found, reading..." if tb.rds_synced
-                                               else f"\n{label}: searching"))
-                else:
-                    self._id_var.set(stereo + ('\ncarrier locked' if tb.locked
-                                               else '\nsearching for carrier'))
-                src = {'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
-                       'upconverter': f"upconverter +{tb.UPCONVERTER_HZ / 1e6:.0f} MHz"}.get(tb.am_source, '')
-                self._rt_var.set(f"Carrier offset {tb.carrier_hz:+.0f} Hz   level {tb.channel_dbfs:.1f} dBFS")
-                if data:
-                    lines = [a.readout() for a in data if a.readout()]
-                    self._rdsd_var.set('\n'.join([f"Source: {src}"] + lines))
-                else:
-                    self._rdsd_var.set(f"Source: {src}   No RDS on AM")
-            self._hist_pts.append((q, q, tb.stereo_indicator))
-            self._hist_draw(True)
+            self._dash_am(tb)
             return
         if self.band == 'NFM':
             self._dash_nfm(tb)
@@ -495,7 +431,101 @@ class AdvancedWindow:
         if self.band == 'HF':
             self._dash_hf(tb)
             return
+        self._dash_fm(tb)
 
+    def _dash_am(self, tb):
+        """AM: lock, sync, stereo, add-on data, hum, the blankers; quality, level, neighbours,
+        bandwidth, pilot, hiss reduction."""
+        blank = tb.has('blankers')
+        data = [a for a in tb.addons if a.alive]          # add-ons decoding on this receiver
+        meter = data[0].meter() if data else None
+        self._lamps.set_lamps([
+            ('lock', 'LOCKED', SEG_ON['good'], TIPS['lamp_lock'])]
+            + ([('sync', 'SYNC', SEG_ON['help'], TIPS['lamp_amsync'])] if tb.has('am_sync') else [])
+            + [('amst', 'AM STEREO', SEG_ON['help'], TIPS['lamp_amst']),
+            ('pilot', 'PILOT', SEG_ON['help'], TIPS['lamp_pilot'])]
+            + ([('data', data[0].label, SEG_ON['help'], TIPS['lamp_data']),
+                ('alert', 'ALERT', SEG_ON['poor'], TIPS['lamp_alert'])] if data else [])
+            + [('agc', 'AGC', SEG_ON['good'], TIPS['lamp_agc'])]
+            + ([('blank', 'BLANKER', SEG_ON['fair'], TIPS['lamp_blank'])] if blank else [])
+            + ([('hum', 'HUM', SEG_ON['fair'], TIPS['lamp_hum'])] if tb.has('am_hum') else [])
+            + [('clip', 'CLIP', SEG_ON['poor'], TIPS['lamp_clip'])])
+        if data:
+            self._lamps.show('data', tb.rds_synced)
+            self._lamps.show('alert', bool(tb.station.get('alert', 0)))
+        self._lamps.show('lock', tb.locked)
+        if tb.has('am_sync'):
+            self._lamps.show('sync', tb.sync_k >= 0.5)
+        self._lamps.show('amst', tb.stereo_indicator)
+        self._lamps.show('pilot', tb.pilot_on)
+        self._lamps.show('agc', tb.agc_enabled)
+        self._lamps.show('clip', tb.clip_pct > 0.01)
+        if tb.has('am_hum'):
+            self._lamps.show('hum', any(tb.hum_notches))
+        self._meters.set_rows([
+            ('q', 'Signal quality', 'high', TIPS['am_quality'], None),
+            ('lvl', 'Carrier level', 'high', TIPS['am_level'], None),
+            ('adj', 'Neighbours', 'low', TIPS['am_adj'], None),
+            ('bw', 'Bandwidth', 'help', TIPS['am_bw'], None),
+            ('pil', 'Stereo pilot', 'help', TIPS['am_pilot'], None),
+            ('st', 'Stereo', 'help', TIPS['am_stereo'], None)]
+            + ([('data', meter[0], 'help', TIPS['am_data'], None)] if meter else [])
+            + ([('blk', 'Blocks lost', 'low', TIPS['am_blocks'], None)] if data else [])
+            + ([('nr', 'Hiss taken off', 'help', TIPS['am_nr'], None)] if tb.has('am_nr') else [])
+            + (self._blanker_rows('am') if blank else []))
+        q = tb.cnr_db
+        self._meters.show('q', q / 40, f"{q:4.1f} dB")
+        self._meters.show('lvl', (tb.channel_dbfs + 60) / 60, f"{tb.channel_dbfs:5.1f}")
+        self._meters.show('adj', (tb.adj_db + 40) / 50 if tb.adj_sides else 0.0,
+                          f"{tb.adj_db:+4.0f} dB" if tb.adj_sides else 'none')
+        bw, occ = tb.bw / 1e3, tb.occupied_khz       # the faint mark: how wide the station sends
+        self._meters.show('bw', bw / 12, f"{bw:4.1f} kHz", ghost=occ / 12 if occ else None)
+        self._meters.show('pil', tb.pilot_ratio_db / 30 if tb.pilot_on else 0,
+                          f"{100 * tb.pilot_level:4.1f}%" if tb.pilot_on else 'none')
+        self._meters.show('st', tb.current_blend if tb.pilot_on else 0,
+                          f"{100 * tb.current_blend:3.0f}%" if tb.pilot_on else 'mono')
+        if tb.has('am_nr'):
+            r = tb.nr_reduction_db
+            self._meters.show('nr', r / 10 if tb.nr_on else 0,
+                              ('none' if r < 0.05 else f"{-r:4.1f} dB") if tb.nr_on else 'off')
+        if blank:
+            self._show_blankers(tb)
+        if meter:
+            self._meters.show('data', meter[1], meter[2])
+        if data:
+            has_bler = 'bler' in tb.station
+            self._meters.show('blk', tb.rds_bler / 100 if has_bler else 0,
+                              f"{tb.rds_bler:3.0f}%" if has_bler else '--')
+        self._signal_bars(q, None)
+        if data and tb.rds_pi is not None:
+            self._addon_station_show(tb, data)
+        else:
+            self._ps_var.set(f"{self.freq / 1e3:.0f} AM")
+            stereo = (('KAHN ISB AM STEREO' if tb.stereo_system == 'kahn' else 'C-QUAM AM STEREO')
+                      if tb.stereo_indicator else
+                      ('Kahn ISB' if tb.stereo_system == 'kahn' else 'C-QUAM') + ', blended to mono'
+                      if tb.pilot_on else 'AM, mono')
+            if data:
+                label = data[0].label
+                self._id_var.set(stereo + (f"\n{label} found, reading..." if tb.rds_synced
+                                           else f"\n{label}: searching"))
+            else:
+                self._id_var.set(stereo + ('\ncarrier locked' if tb.locked
+                                           else '\nsearching for carrier'))
+            src = {'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
+                   'upconverter': f"upconverter +{tb.UPCONVERTER_HZ / 1e6:.0f} MHz"}.get(tb.am_source, '')
+            self._rt_var.set(f"Carrier offset {tb.carrier_hz:+.0f} Hz   level {tb.channel_dbfs:.1f} dBFS")
+            if data:
+                lines = [a.readout() for a in data if a.readout()]
+                self._rdsd_var.set('\n'.join([f"Source: {src}"] + lines))
+            else:
+                self._rdsd_var.set(f"Source: {src}   No RDS on AM")
+        self._hist_pts.append((q, q, tb.stereo_indicator))
+        self._hist_draw(True)
+
+    def _dash_fm(self, tb):
+        """FM: stereo, RDS, its add-ons, the echo canceller, noise reduction, multipath, static
+        cut; quality, strength, echoes, treble, bandwidth, modulation."""
         data = [a for a in tb.addons if a.alive]          # add-ons running on this receiver
         meters = [(i, m) for i, m in enumerate(a.meter() for a in data) if m]   # (index, meter)
         self._lamps.set_lamps([
