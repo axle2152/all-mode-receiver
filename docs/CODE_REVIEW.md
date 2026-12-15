@@ -208,8 +208,11 @@ a commit of its own.
 6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`. Before (December
    2026, this machine, each station on frequency): AM 59 to 63%, SSB/CW 53 to 54%, narrow FM 10
    to 11%, FM 128 to 136% of a core.
-   - FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
-     rate
+   - [x] FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
+     rate. Measured after FM went to 960 ksps: the overload and level readings and the DC
+     estimate (ten blocks on every sample) cost about 2% of a core, inside the measurement's
+     spread (FM left without them, three runs each way: 71 to 75% against 71 to 77%). Nothing
+     to gain, so they stay as they are
    - [x] stop the echo canceller while it's OFF. Done: a `copy` block feeds its learner and is
      shut while Settings > Echo canceller is OFF (switched back on, it starts clean). FM with
      it OFF: 54 to 62% of a core; AUTO 74 to 86%
@@ -218,7 +221,16 @@ a commit of its own.
      word in the console). 960 ksps holds the station whole: about +/-100 kHz with stereo, RDS
      and the subcarriers, of +/-480 kHz. Done: FM 128 to 136% of a core down to 74 to 86%,
      mostly 78 (details in the roadmap's item)
-   - the Python blocks called less often where their latency allows (the meters can take bigger
-     pieces than the audio path)
+   - [x] the Python blocks called less often where their latency allows (the meters can take bigger
+     pieces than the audio path). Done: in AM and HF the first block after the dongle is a Python
+     one (the noise blanker), and the pieces it hands on are the pieces every block after it gets,
+     filters and Python blocks alike. It took 10 ms a call, so the impulse blanker, sync
+     detection, the AGC and the meters were called up to 100 times a second each. Now a quarter
+     of the dongle's 131,072-sample lump (34 ms): four calls a lump and nothing left over to wait,
+     so no added delay. The Python blocks' arithmetic carries its state between calls (the
+     blanker's test checks four piece sizes give the same result; the AGC works in 1 ms steps; the
+     meters add up between reads). AM 59 to 63% of a core down to 50 to 53%, HF 53 to 57% down to
+     30% (its blanker 29 calls a second, was 100). The trace: only the front blanker's piece size
+     differs. The meters at 20 to 40 calls a second now cost a point or two each: left as they are
    - the scope screen: fewer frames a second and a cheaper glow, nothing drawn while hidden
    - C++ only for what's still hot after that
