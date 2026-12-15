@@ -1,23 +1,264 @@
 """
 radio/ui/persist.py - The settings file (quartz_tuner_settings.json): reading, checking and writing it.
-A mixin of the window (TunerApp, radio/ui/app.py), moved from it unchanged.
+
+Every setting is one entry of SETTINGS, in the order the file keeps them: its key in the file, the
+window's attribute it sets, its default, its check, how the file keeps it, and whether the head
+unit's file (retro-stereo-receiver's, read on the first run) has it too. _load_settings checks the
+file against it, _apply_settings gives the window its values (or the defaults), _save_settings
+writes it back. A new setting is a new entry. A few settings' values depend on others when the
+window starts (the band and mode to start in, the Bands & Modes group): their entries set no
+attribute, and the window's start-up code reads them from what _load_settings returns.
+
+A mixin of the window (TunerApp, radio/ui/app.py).
 """
 import json
 import os
 import re
 
+from .. import recorder as REC
 from .constants import (
-    AM_MAX, AM_MIN, AM_WIDTHS, BANDS, FM_MAX, FM_MIN, HEAD_UNIT_SETTINGS, N_CHANNELS, RTL_RANGE,
-    SETTINGS_FALLBACK, SETTINGS_NAME, SSB_FINES, SSB_STEPS, _ASSET_DIR, UI_SIZES)
+    AM_MAX, AM_MIN, AM_WIDTHS, BADGE_DEFAULT, BANDS, FM_MAX, FM_MIN, GLOW_DEFAULT, HEAD_UNIT_SETTINGS,
+    N_CHANNELS, OUTPUT_DB_DEFAULT, RTL_RANGE, SETTINGS_FALLBACK, SETTINGS_NAME, SQUELCH_DEFAULT, SSB_FINES,
+    SSB_STEPS, _ASSET_DIR, UI_SIZES)
 from . import smeter
 from . import bandplan as BP
 from .theme import COLOR_DEFAULTS, FINISHES, PRESET_NAME_N
 from .tables import FREQ_ATTR, MENU_GROUPS
 
+MISSING = object()                      # a check's answer for "not a value of this setting"
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _one_of(choices):
+    def check(w, v):
+        try:
+            return v if v in choices else MISSING
+        except TypeError:                   # (a list or a dict in the file: not one of them)
+            return MISSING
+    return check
+
+
+class Setting:
+    """One setting in the file.
+    key      its name in the file
+    attr     the window's attribute it sets (None: the window's start-up code reads it from what
+             _load_settings returns)
+    default  its value when the file has none: a value, or a function (window, saved) for one
+             made fresh or worked out
+    check    (window, value in the file) -> its value, or MISSING
+    save     (window) -> what the file keeps; None: read only (an older file's)
+    head     the head unit's file has it too, under the same key: its value on the first run"""
+    __slots__ = ('key', 'attr', 'default', 'check', 'save', 'head')
+
+    def __init__(self, key, attr, default, check, save, head=False):
+        self.key, self.attr, self.default, self.check, self.save, self.head = key, attr, default, check, save, head
+
+    def default_for(self, w, saved):
+        return self.default(w, saved) if callable(self.default) else self.default
+
+
+def _plain(key, attr, default, check, out=None, head=False):
+    """A setting kept as the window's attribute is (or through out)."""
+    return Setting(key, attr, default, check,
+                   (lambda w: getattr(w, attr)) if out is None else (lambda w: out(getattr(w, attr))), head)
+
+
+def _flag(key, attr, default, head=False):
+    return _plain(key, attr, default, lambda w, v: v if isinstance(v, bool) else MISSING, bool, head)
+
+
+def _choice(key, attr, default, choices, head=False):
+    return _plain(key, attr, default, _one_of(choices), head=head)
+
+
+def _number(key, attr, default, lo, hi, out=float, head=False):
+    return _plain(key, attr, default, lambda w, v: float(v) if _num(v) and lo <= v <= hi else MISSING, out, head)
+
+
+def _freq(key, family, unit, default, places):
+    """Where a receiver was left (the band in use: where it is now), in kHz or MHz."""
+    lo, hi = RTL_RANGE
+    return Setting(key, FREQ_ATTR[family], default,
+                   lambda w, v: v * unit if _num(v) and lo / unit <= v <= hi / unit else MISSING,
+                   lambda w: round(w._last_freq(family) / unit, places))
+
+
+def _hf_widths(w, v):
+    if not isinstance(v, dict):
+        return MISSING
+    return {**BP.DEFAULT_FILTER, **{m: int(x) for m, x in v.items() if m in BP.FILTERS and x in BP.FILTERS[m]}}
+
+
+def _squelch_level(w, v):
+    return int(v) if _num(v) and int(v) == v and 1 <= v <= 9 else MISSING
+
+
+def _rec_fmt(w, v):
+    if v not in ('mp3', 'wav'):
+        return MISSING
+    return 'wav' if v == 'mp3' and not REC.mp3_available() else v
+
+
+def _presets(w, v):
+    if not isinstance(v, dict):
+        return MISSING
+    out = {key: [w._parse_channel(c) for c in lst] for key, lst in v.items()
+           if key in BP.ALL_KEYS and isinstance(lst, list) and len(lst) == N_CHANNELS}
+    return out or MISSING                   # none: an older file's list, or the first run's
+
+
+def _channels(w, v):
+    """An older file's single list of 24, before presets were by band."""
+    if not (isinstance(v, list) and len(v) == N_CHANNELS):
+        return MISSING
+    return [w._parse_channel(c) for c in v]
+
+
+def _known(table):
+    """A check against a bandplan table read at check time: Settings > Region swaps them."""
+    return lambda w, v: _one_of(getattr(BP, table))(w, v)
+
+
+def _ui_size(w, v):
+    return v if v == 'fit' or (_num(v) and v in UI_SIZES) else MISSING
+
+
+def _home_channels(w, v):
+    if not isinstance(v, dict):
+        return MISSING
+    return {key: float(x) for key, x in v.items()                            # other regions' kept
+            if key in BP.ALL_KEYS and _num(x) and (key not in BP.BY_KEY or BP.channel_at(BP.band(key), x))}
+
+
+def _band_freqs(w, v):
+    if not isinstance(v, dict):
+        return MISSING
+    return {key: float(x) for key, x in v.items()
+            if isinstance(key, str) and key.split('#')[0] in BP.ALL_KEYS and _num(x)
+            and RTL_RANGE[0] <= x <= RTL_RANGE[1]}
+
+
+def _last_sw(w, v):
+    try:
+        return v if v in BP.BY_KEY and BP.band(v).group == 'shortwave' else MISSING
+    except TypeError:
+        return MISSING
+
+
+def _am_normal_hz(w, v):
+    if v in AM_WIDTHS:
+        return v
+    return 5000 if v == 6000 else MISSING    # 6 kHz no longer offered: the next one down
+
+
+def _colors(w, v):
+    if not isinstance(v, dict):
+        return MISSING
+    return {k: x.lower() for k, x in v.items()
+            if k in COLOR_DEFAULTS and isinstance(x, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', x)}
+
+
+def _meter_view(w, v):
+    if not isinstance(v, dict):
+        return MISSING
+    return {'AM': 'Q', 'FM': 'Q', **{b: x for b, x in v.items() if b in BANDS and x in ('S', 'Q')}}
+
+
+def _smeter_cal(w, v):
+    if not isinstance(v, dict):
+        return MISSING
+    return {p: {'db': float(c['db']), 'mhz': float(c['mhz'])} for p, c in v.items()
+            if p in smeter.PATHS and isinstance(c, dict) and _num(c.get('db'))
+            and -150 <= c['db'] <= 150 and _num(c.get('mhz'))}
+
+
+def _pi_calls(w, v):
+    return w._clean_calls(v) if isinstance(v, dict) else MISSING
+
+
+def _sorted(d):
+    return dict(sorted(d.items()))
+
+
+SETTINGS = (
+    _choice('band', 'band', 'FM', FREQ_ATTR),
+    _freq('last_fm_mhz', 'FM', 1e6, 90.5e6, 4),
+    _flag('override', 'override', False),                                   # Band limits: Override
+    _freq('last_am_khz', 'AM', 1e3, 750e3, None),
+    _freq('last_nfm_mhz', 'NFM', 1e6, 146.52e6, 6),
+    _freq('last_hf_khz', 'HF', 1e3, 14.2e6, 3),
+    _plain('hf_widths', 'hf_widths', lambda w, s: dict(BP.DEFAULT_FILTER), _hf_widths, _sorted),   # by mode
+    _choice('ssb_step', 'ssb_step', BP.MODE_STEP['USB'], SSB_STEPS),         # SSB and CW: tuning keys (Hz)
+    _choice('rec_what', 'rec_what', 'audio', ('iq', 'audio', 'both')),       # Recorder
+    _plain('rec_audio_fmt', 'rec_audio_fmt', lambda w, s: 'mp3' if REC.mp3_available() else 'wav', _rec_fmt),
+    _plain('rec_folder', 'rec_folder', lambda w, s: os.path.join(_ASSET_DIR, 'recordings'),
+           lambda w, v: v if isinstance(v, str) and v.strip() else MISSING),
+    _choice('ssb_fine', 'ssb_fine', BP.FINE_STEP['USB'], SSB_FINES),         # ...and Fine tune
+    _flag('squelch', 'squelch_on', True),                                    # narrow FM: the Squelch key
+    _plain('squelch_level', 'squelch_level', SQUELCH_DEFAULT, _squelch_level, int),   # ...and its level
+    Setting('presets', 'presets', lambda w, s: w._presets_from(s.get('channels')) or w._seed_presets(), _presets,
+            lambda w: {key: [w._channel_text(c) for c in lst] for key, lst in w.presets.items() if any(lst)}),
+    Setting('channels', None, None, _channels, None),                        # (an older file's presets)
+    _flag('fm_mono', 'fm_mono', False),
+    _flag('power', 'power_on', True),
+    _number('output_db', 'output_db', OUTPUT_DB_DEFAULT, -40, 6),
+    _flag('agc', 'agc_on', True, head=True),
+    _number('gain_db', 'rf_gain', 8.7, 0, 50, lambda v: round(float(v), 1), head=True),
+    _flag('stereo_blend', 'blend_on', True, head=True),
+    _flag('hi_cut', 'hicut_on', True, head=True),
+    _choice('eq_mode', 'eq_mode', 'auto', ('off', 'on', 'auto'), head=True),
+    _choice('if_mode', 'if_mode', 'auto', ('auto', 'wide', 'narrow'), head=True),
+    _flag('dip_hicut', 'dip_hicut', True, head=True),
+    _flag('noise_reduction', 'noise_red', True, head=True),
+    _plain('badge', 'badge', BADGE_DEFAULT, lambda w, v: v[:24] if isinstance(v, str) else MISSING),
+    _flag('monitor', 'monitor_on', True),
+    _flag('bands', 'bands_on', True),
+    _plain('ui_size', 'ui_size', 'fit', _ui_size),
+    _choice('finish', 'finish', 'silver', FINISHES),
+    Setting('bandkey', None, None, _known('BY_KEY'), lambda w: w.bandkey),       # (it and the next two
+    _choice('region', 'region', 'americas', BP.REGION_KEYS),                    # depend on the band and
+    Setting('mode', None, None, _known('MODES'), lambda w: w.mode),             # frequency: start-up code)
+    _plain('last_sw', 'last_sw', 'SW31', _last_sw),                         # the tuner's SW key goes back
+    Setting('menu_group', None, None, _one_of(dict(MENU_GROUPS)), lambda w: w.menu_group),
+    _plain('home_channels', 'home_channels', lambda w, s: {}, _home_channels,
+           lambda d: {key: round(v, 1) for key, v in d.items()}),           # channelized bands
+    _flag('channel_steps', 'channel_steps', True),                          # step channel to channel
+    _choice('band_key_goes', 'band_key_goes', 'home', ('home', 'last')),     # their key: home or last
+    Setting('band_freqs', 'band_freqs', lambda w, s: {}, _band_freqs,       # each band: where it was left
+            lambda w: {key: round(v, 1) for key, v in w._band_freqs_now().items()}),
+    _choice('meter_mode', 'meter_mode', 'ppm', ('ppm', 'vu')),
+    _flag('peak_hold', 'peak_hold', True),
+    _choice('scope_mode', 'scope_mode', 'IF', ('IF', 'MPX', 'ECHO')),
+    _choice('peak_mode', 'peak_mode', 'frequent', ('frequent', 'highest')),
+    _choice('rds_scale', 'rds_scale', 'standard', ('standard', 'stereo_tool')),
+    _number('glow', 'glow', GLOW_DEFAULT, 0, 1.5, lambda v: round(float(v), 2)),
+    _flag('sync_audio', 'sync_audio', True),
+    _flag('am_nrsc', 'am_nrsc', False),
+    _flag('am_wide', 'am_wide', False),
+    _choice('am_stereo', 'am_stereo', 'auto', ('auto', 'cquam', 'kahn')),
+    _choice('am_detector', 'am_detector', 'auto', ('auto', 'envelope', 'sync')),
+    _flag('am_restore', 'am_restore', False),
+    _flag('am_nr', 'am_nr', True),
+    _flag('am_hum', 'am_hum', True),
+    _flag('am_ib', 'am_ib', True),
+    _choice('am_nb', 'am_nb', 'off', ('off', 'low', 'med', 'high')),
+    _plain('am_normal_hz', 'am_normal_hz', 8000, _am_normal_hz, int),
+    _flag('am_auto_width', 'am_auto_width', True),
+    _plain('colors', 'colors', lambda w, s: {}, _colors, _sorted),
+    _plain('meter_view', 'meter_view', lambda w, s: {'AM': 'Q', 'FM': 'Q'}, _meter_view, _sorted),   # 'S' or 'Q'
+    _plain('smeter_cal', 'smeter_cal', lambda w, s: {}, _smeter_cal,         # input path -> {'db', 'mhz'}
+           lambda d: {p: dict(c) for p, c in sorted(d.items())}),
+    _plain('pi_calls', 'pi_calls', lambda w, s: {}, _pi_calls, _sorted, head=True),
+)
+REGION = next(s for s in SETTINGS if s.key == 'region')
+
 
 class SettingsFile:
-    """The settings file: reading it (validated, with defaults and the head unit's
-    first-run values), the presets' text form, and writing it."""
+    """The settings file: reading it (SETTINGS checked, with the head unit's first-run values),
+    the window's values from it, the presets' text form, and writing it."""
 
     @staticmethod
     def _read_json(paths):
@@ -29,32 +270,70 @@ class SettingsFile:
                 continue
         return {}
 
+    def _load_settings(self):
+        """The settings file's values that pass their checks, by key. The region first (and set):
+        which bands there are decides what some of the others may be."""
+        raw = self._read_json([os.path.join(_ASSET_DIR, SETTINGS_NAME), SETTINGS_FALLBACK])
+        region = REGION.check(self, raw.get('region'))
+        self.region = REGION.default if region is MISSING else region
+        BP.set_region(self.region)
+        saved = {}
+        for s in SETTINGS:
+            v = s.check(self, raw.get(s.key)) if s.key in raw else MISSING
+            if v is not MISSING:
+                saved[s.key] = v
+        return saved
 
     def _load_head_unit_settings(self):
-        """First-run defaults from retro-stereo-receiver's head-unit settings file (read only)."""
-        raw, out = self._read_json(HEAD_UNIT_SETTINGS), {}
-        for key, name in (('stereo_blend', 'blend'), ('hi_cut', 'hicut'), ('dip_hicut', 'dip_hicut'),
-                          ('noise_reduction', 'noise_red'), ('agc', 'agc')):
-            if isinstance(raw.get(key), bool):
-                out[name] = raw[key]
-        if raw.get('eq_mode') in ('off', 'on', 'auto'):
-            out['eq_mode'] = raw['eq_mode']
-        if raw.get('if_mode') in ('auto', 'wide', 'narrow'):
-            out['if_mode'] = raw['if_mode']
-        g = raw.get('gain_db')
-        if isinstance(g, (int, float)) and not isinstance(g, bool) and 0 <= g <= 50:
-            out['gain'] = float(g)
-        if isinstance(raw.get('pi_calls'), dict):
-            out['pi_calls'] = self._clean_calls(raw['pi_calls'])
+        """First-run values from retro-stereo-receiver's head-unit settings file (read only): the
+        settings it shares (head), checked as ours."""
+        raw = self._read_json(HEAD_UNIT_SETTINGS)
+        out = {}
+        for s in SETTINGS:
+            if s.head and s.key in raw:
+                v = s.check(self, raw[s.key])
+                if v is not MISSING:
+                    out[s.key] = v
         return out
 
+    def _apply_settings(self, saved, head):
+        """Each setting's attribute: the file's value, else the head unit's (on the first run), else
+        its default."""
+        for s in SETTINGS:
+            if s.attr is None:
+                continue
+            v = saved.get(s.key, MISSING)
+            if v is MISSING and s.head:
+                v = head.get(s.key, MISSING)
+            setattr(self, s.attr, s.default_for(self, saved) if v is MISSING else v)
+
+    def _last_freq(self, family):
+        """Where a receiver was left: the one in use, where it is now (a repeater's output with
+        Rev on)."""
+        return self._out_freq() if self.band == family else getattr(self, FREQ_ATTR[family])
+
+    def _save_settings(self):
+        data = {s.key: s.save(self) for s in SETTINGS if s.save is not None}
+        for path in (os.path.join(_ASSET_DIR, SETTINGS_NAME), SETTINGS_FALLBACK):
+            tmp = path + '.tmp'
+            try:
+                with open(tmp, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, indent=2)
+                os.replace(tmp, path)
+                return True
+            except OSError:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+        self._set_status('Could not save settings')
+        return False
 
     @staticmethod
     def _clean_calls(calls):
         return {k.upper(): v.upper() for k, v in calls.items()
                 if isinstance(k, str) and isinstance(v, str)
                 and re.fullmatch(r'[0-9A-Fa-f]{4}', k) and re.fullmatch(r'[A-Za-z]{3,4}', v)}
-
 
     def _seed_presets(self):
         """First run: the head unit's FM presets on FM 1-4 and its AM presets on MW 1-4."""
@@ -70,7 +349,6 @@ class SettingsFile:
                 out['MW'][i] = {'band': 'AM', 'freq': self._snap_in('AM', v * 1e3)}
         return out
 
-
     def _presets_from(self, chans):
         """An older settings file's single list of 24 (FM and AM mixed): each preset goes to the
         band it's in (FM, MW, a shortwave band...), in the same place."""
@@ -81,147 +359,6 @@ class SettingsFile:
                 key = b.key if b is not None else ('FM' if c['band'] == 'FM' else 'MW')
                 out.setdefault(key, [None] * N_CHANNELS)[i] = c
         return out
-
-
-    def _load_settings(self):
-        raw = self._read_json([os.path.join(_ASSET_DIR, SETTINGS_NAME), SETTINGS_FALLBACK])
-        out = {}
-        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
-        self.override = raw.get('override') is True
-        self.region = raw.get('region') if raw.get('region') in BP.REGION_KEYS else 'americas'
-        BP.set_region(self.region)                      # first: it decides which bands there are
-        if raw.get('band') in FREQ_ATTR:
-            out['band'] = raw['band']
-        v = raw.get('last_fm_mhz')
-        if num(v) and RTL_RANGE[0] / 1e6 <= v <= RTL_RANGE[1] / 1e6:
-            out['fm_freq'] = v * 1e6
-        v = raw.get('last_am_khz')
-        if num(v) and RTL_RANGE[0] / 1e3 <= v <= RTL_RANGE[1] / 1e3:
-            out['am_freq'] = v * 1e3
-        v = raw.get('last_nfm_mhz')
-        if num(v) and RTL_RANGE[0] / 1e6 <= v <= RTL_RANGE[1] / 1e6:
-            out['nfm_freq'] = v * 1e6
-        v = raw.get('last_hf_khz')
-        if num(v) and RTL_RANGE[0] / 1e3 <= v <= RTL_RANGE[1] / 1e3:
-            out['hf_freq'] = v * 1e3
-        if raw.get('rec_what') in ('iq', 'audio', 'both'):
-            out['rec_what'] = raw['rec_what']
-        if raw.get('rec_audio_fmt') in ('mp3', 'wav'):
-            out['rec_audio_fmt'] = raw['rec_audio_fmt']
-        if isinstance(raw.get('rec_folder'), str) and raw['rec_folder'].strip():
-            out['rec_folder'] = raw['rec_folder']
-        if raw.get('ssb_step') in SSB_STEPS:
-            out['ssb_step'] = raw['ssb_step']
-        if raw.get('ssb_fine') in SSB_FINES:
-            out['ssb_fine'] = raw['ssb_fine']
-        if isinstance(raw.get('hf_widths'), dict):
-            out['hf_widths'] = {m: int(v) for m, v in raw['hf_widths'].items()
-                                if m in BP.FILTERS and v in BP.FILTERS[m]}
-        v = raw.get('squelch_level')
-        if num(v) and int(v) == v and 1 <= v <= 9:
-            out['squelch_level'] = int(v)
-        chans = raw.get('channels')                    # before presets were by band
-        if isinstance(chans, list) and len(chans) == N_CHANNELS:
-            out['channels'] = [self._parse_channel(c) for c in chans]
-        if isinstance(raw.get('presets'), dict):
-            out['presets'] = {key: [self._parse_channel(c) for c in lst]
-                              for key, lst in raw['presets'].items()
-                              if key in BP.ALL_KEYS and isinstance(lst, list) and len(lst) == N_CHANNELS}
-        for key in ('fm_mono', 'power', 'agc', 'monitor', 'bands', 'peak_hold', 'squelch'):
-            if isinstance(raw.get(key), bool):
-                out[key] = raw[key]
-        for key, name in (('stereo_blend', 'blend'), ('hi_cut', 'hicut'), ('dip_hicut', 'dip_hicut'),
-                          ('noise_reduction', 'noise_red')):
-            if isinstance(raw.get(key), bool):
-                out[name] = raw[key]
-        if raw.get('eq_mode') in ('off', 'on', 'auto'):
-            out['eq_mode'] = raw['eq_mode']
-        if raw.get('if_mode') in ('auto', 'wide', 'narrow'):
-            out['if_mode'] = raw['if_mode']
-        if raw.get('meter_mode') in ('ppm', 'vu'):
-            out['meter_mode'] = raw['meter_mode']
-        if raw.get('scope_mode') in ('IF', 'MPX', 'ECHO'):
-            out['scope_mode'] = raw['scope_mode']
-        if raw.get('peak_mode') in ('frequent', 'highest'):
-            out['peak_mode'] = raw['peak_mode']
-        v = raw.get('glow')
-        if num(v) and 0 <= v <= 1.5:
-            out['glow'] = float(v)
-        if isinstance(raw.get('sync_audio'), bool):
-            out['sync_audio'] = raw['sync_audio']
-        if isinstance(raw.get('am_nrsc'), bool):
-            out['am_nrsc'] = raw['am_nrsc']
-        if isinstance(raw.get('am_wide'), bool):
-            out['am_wide'] = raw['am_wide']
-        if raw.get('am_stereo') in ('auto', 'cquam', 'kahn'):
-            out['am_stereo'] = raw['am_stereo']
-        if raw.get('am_detector') in ('auto', 'envelope', 'sync'):
-            out['am_detector'] = raw['am_detector']
-        if isinstance(raw.get('am_restore'), bool):
-            out['am_restore'] = raw['am_restore']
-        if isinstance(raw.get('am_nr'), bool):
-            out['am_nr'] = raw['am_nr']
-        if isinstance(raw.get('am_hum'), bool):
-            out['am_hum'] = raw['am_hum']
-        if isinstance(raw.get('am_ib'), bool):
-            out['am_ib'] = raw['am_ib']
-        if raw.get('am_nb') in ('off', 'low', 'med', 'high'):
-            out['am_nb'] = raw['am_nb']
-        if raw.get('am_normal_hz') in AM_WIDTHS:
-            out['am_normal_hz'] = raw['am_normal_hz']
-        elif raw.get('am_normal_hz') == 6000:              # no longer offered: the next one down
-            out['am_normal_hz'] = 5000
-        if isinstance(raw.get('am_auto_width'), bool):
-            out['am_auto_width'] = raw['am_auto_width']
-        if raw.get('rds_scale') in ('standard', 'stereo_tool'):
-            out['rds_scale'] = raw['rds_scale']
-        if isinstance(raw.get('meter_view'), dict):
-            out['meter_view'] = {b: v for b, v in raw['meter_view'].items() if b in BANDS and v in ('S', 'Q')}
-        if isinstance(raw.get('smeter_cal'), dict):
-            out['smeter_cal'] = {p: {'db': float(c['db']), 'mhz': float(c['mhz'])}
-                                 for p, c in raw['smeter_cal'].items()
-                                 if p in smeter.PATHS and isinstance(c, dict) and num(c.get('db'))
-                                 and -150 <= c['db'] <= 150 and num(c.get('mhz'))}
-        if isinstance(raw.get('colors'), dict):
-            out['colors'] = {k: v.lower() for k, v in raw['colors'].items()
-                             if k in COLOR_DEFAULTS and isinstance(v, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', v)}
-        v = raw.get('output_db')
-        if num(v) and -40 <= v <= 6:
-            out['output_db'] = float(v)
-        v = raw.get('gain_db')
-        if num(v) and 0 <= v <= 50:
-            out['gain'] = float(v)
-        if isinstance(raw.get('badge'), str):
-            out['badge'] = raw['badge'][:24]
-        v = raw.get('ui_size')
-        if v == 'fit' or (num(v) and v in UI_SIZES):
-            out['ui_size'] = v
-        if raw.get('finish') in FINISHES:
-            out['finish'] = raw['finish']
-        if raw.get('bandkey') in BP.BY_KEY:
-            out['bandkey'] = raw['bandkey']
-        if raw.get('last_sw') in BP.BY_KEY and BP.band(raw['last_sw']).group == 'shortwave':
-            out['last_sw'] = raw['last_sw']
-        if raw.get('menu_group') in dict(MENU_GROUPS):
-            out['menu_group'] = raw['menu_group']
-        if isinstance(raw.get('home_channels'), dict):
-            out['home_channels'] = {key: float(v) for key, v in raw['home_channels'].items()   # other
-                                    if key in BP.ALL_KEYS and num(v)                            # regions' kept
-                                    and (key not in BP.BY_KEY or BP.channel_at(BP.band(key), v))}
-        if isinstance(raw.get('channel_steps'), bool):
-            out['channel_steps'] = raw['channel_steps']
-        if raw.get('band_key_goes') in ('home', 'last'):
-            out['band_key_goes'] = raw['band_key_goes']
-        if raw.get('mode') in BP.MODES:
-            out['mode'] = raw['mode']
-        if isinstance(raw.get('band_freqs'), dict):
-            out['band_freqs'] = {key: float(v) for key, v in raw['band_freqs'].items()
-                                 if isinstance(key, str) and key.split('#')[0] in BP.ALL_KEYS and num(v)
-                                 and RTL_RANGE[0] <= v <= RTL_RANGE[1]}
-        if isinstance(raw.get('pi_calls'), dict):
-            out['pi_calls'] = self._clean_calls(raw['pi_calls'])
-        return out
-
 
     def _parse_channel(self, c):
         """A preset from the settings file: 'FM 90.5', 'AM 1080', 'AM 7335 SAM_U' (a mode other than
@@ -270,12 +407,10 @@ class SettingsFile:
             out['name'] = name
         return out
 
-
     @staticmethod
     def _preset_label(text):
         """A preset's name as kept: one line, no quotes, as long as the dot matrix shows."""
         return ' '.join(str(text).replace('"', "'").split())[:PRESET_NAME_N]
-
 
     @staticmethod
     def _channel_text(c):
@@ -297,85 +432,3 @@ class SettingsFile:
         if c['band'] == 'AM':
             return f"AM {c['freq'] / 1e3:.3f}".rstrip('0').rstrip('.') + tail
         return f"{c['band']} " + f"{c['freq'] / 1e6:.6f}".rstrip('0').rstrip('.') + tail
-
-
-    def _save_settings(self):
-        last = {b: self._out_freq() if self.band == b else getattr(self, a) for b, a in FREQ_ATTR.items()}
-        data = {
-            'band': self.band,
-            'last_fm_mhz': round(last['FM'] / 1e6, 4),
-            'override': bool(self.override),
-            'last_am_khz': round(last['AM'] / 1e3),
-            'last_nfm_mhz': round(last['NFM'] / 1e6, 6),
-            'last_hf_khz': round(last['HF'] / 1e3, 3),
-            'hf_widths': dict(sorted(self.hf_widths.items())),
-            'ssb_step': self.ssb_step,
-            'rec_what': self.rec_what,
-            'rec_audio_fmt': self.rec_audio_fmt,
-            'rec_folder': self.rec_folder,
-            'ssb_fine': self.ssb_fine,
-            'squelch': bool(self.squelch_on),
-            'squelch_level': int(self.squelch_level),
-            'presets': {key: [self._channel_text(c) for c in lst] for key, lst in self.presets.items() if any(lst)},
-            'fm_mono': bool(self.fm_mono),
-            'power': bool(self.power_on),
-            'output_db': float(self.output_db),
-            'agc': bool(self.agc_on),
-            'gain_db': round(float(self.rf_gain), 1),
-            'stereo_blend': bool(self.blend_on),
-            'hi_cut': bool(self.hicut_on),
-            'eq_mode': self.eq_mode,
-            'if_mode': self.if_mode,
-            'dip_hicut': bool(self.dip_hicut),
-            'noise_reduction': bool(self.noise_red),
-            'badge': self.badge,
-            'monitor': bool(self.monitor_on),
-            'bands': bool(self.bands_on),
-            'ui_size': self.ui_size,
-            'finish': self.finish,
-            'bandkey': self.bandkey,
-            'region': self.region,
-            'mode': self.mode,
-            'last_sw': self.last_sw,
-            'menu_group': self.menu_group,
-            'home_channels': {key: round(v, 1) for key, v in self.home_channels.items()},
-            'channel_steps': bool(self.channel_steps),
-            'band_key_goes': self.band_key_goes,
-            'band_freqs': {key: round(v, 1) for key, v in self._band_freqs_now().items()},
-            'meter_mode': self.meter_mode,
-            'peak_hold': bool(self.peak_hold),
-            'scope_mode': self.scope_mode,
-            'peak_mode': self.peak_mode,
-            'rds_scale': self.rds_scale,
-            'glow': round(float(self.glow), 2),
-            'sync_audio': bool(self.sync_audio),
-            'am_nrsc': bool(self.am_nrsc),
-            'am_wide': bool(self.am_wide),
-            'am_stereo': self.am_stereo,
-            'am_detector': self.am_detector,
-            'am_restore': bool(self.am_restore),
-            'am_nr': bool(self.am_nr),
-            'am_hum': bool(self.am_hum),
-            'am_ib': bool(self.am_ib),
-            'am_nb': self.am_nb,
-            'am_normal_hz': int(self.am_normal_hz),
-            'am_auto_width': bool(self.am_auto_width),
-            'colors': dict(sorted(self.colors.items())),
-            'meter_view': dict(sorted(self.meter_view.items())),
-            'smeter_cal': {p: dict(c) for p, c in sorted(self.smeter_cal.items())},
-            'pi_calls': dict(sorted(self.pi_calls.items())),
-        }
-        for path in (os.path.join(_ASSET_DIR, SETTINGS_NAME), SETTINGS_FALLBACK):
-            tmp = path + '.tmp'
-            try:
-                with open(tmp, 'w', encoding='utf-8') as f:
-                    json.dump(data, f, indent=2)
-                os.replace(tmp, path)
-                return True
-            except OSError:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-        self._set_status('Could not save settings')
-        return False

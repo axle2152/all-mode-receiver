@@ -142,8 +142,21 @@ a commit of its own.
    receiver's meter readings came back empty. `tests/test_code.py` (no GNU Radio) now checks
    every module for a method defined twice, a name defined nowhere and an import unused.
    Traces identical, screenshots pixel-identical (AM and FM), all the tests.
-3. [ ] **The settings in one table.** Proof: a settings file read and written back identical, old
+3. [x] **The settings in one table.** Proof: a settings file read and written back identical, old
    files (the head unit's included) read as before.
+   Done (December 2026). Every setting is one entry of `SETTINGS` in `persist.py`, in the order
+   the file keeps them: its key, the window's attribute, its default, its check, how it's written,
+   and whether the head unit's file has it too. `_load_settings` checks the file against it,
+   `_apply_settings` gives the window its values (the file's, else the head unit's, else the
+   default), `_save_settings` writes it back; a new setting is a new line. The start-up code keeps
+   only what depends on more than one setting (the band and mode to start in, the Bands & Modes
+   group) and the command line's overrides. The window's start-up code is 65 lines shorter and
+   `_load_settings` went from 138 lines to 13. Proof: nine settings files (every setting set,
+   every setting wrong, none, the head unit's alone and with ours, an older file's single preset
+   list, another region's bands, the command line's gain, AGC and frequency) read, written back
+   and the window's state dumped by the old code and the new: all byte for byte the same.
+   Screenshots pixel-identical (AM and FM, the window and the Settings window), traces identical,
+   all the tests.
 4. [ ] **The long functions broken into named steps** (the Settings window by tab, the FM update by
    stage, the constructors by part). Proof: traces and screenshots identical.
 5. [ ] **Errors reported, dead code gone.**

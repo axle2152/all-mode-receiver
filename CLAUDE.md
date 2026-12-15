@@ -35,7 +35,8 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   Playback hands the receiver the RTL's own 136 ms lumps (`RTL_LUMP`): a throttle's steady
   trickle had the Python blocks called many times as often (FM playback took twice the CPU);
   `ui/` is the window: `app.py` builds it, runs the receiver and ticks the displays; what it does
-  is in mixins of `TunerApp`, a module each (the settings file `persist.py`; tuning, bands and
+  is in mixins of `TunerApp`, a module each (the settings file `persist.py`, every setting one
+  entry of its `SETTINGS`: key, attribute, default, check; tuning, bands and
   presets `tuning.py`; the tuner's display `display.py`; the Bands & Modes unit `bands_unit.py`;
   the Monitor unit `monitor_unit.py`; the recorder `recording.py`; the Settings and Advanced
   windows `settings.py`, `advanced.py`), sharing state as attributes of self; the window's

@@ -9,7 +9,6 @@ unit (monitor_unit.py), the recorder (recording.py), and the Settings and Advanc
 tables are in tables.py.
 """
 import gc
-import os
 import threading
 import time
 import traceback
@@ -25,8 +24,7 @@ from . import bandplan as BP
 from .bands_unit import BandsUnit
 from .cli import build_parser
 from .constants import (
-    BADGE_DEFAULT, DIRECT_WAIT_S, GLOW_DEFAULT, LAMP_TEST_S, OUTPUT_DB_DEFAULT, SQUELCH_DEFAULT,
-    UI_TICK_MS, _ASSET_DIR, FIT_WIDTH, SCALE_MAX, SCALE_MIN, UI_SIZES)
+    DIRECT_WAIT_S, LAMP_TEST_S, UI_TICK_MS, FIT_WIDTH, SCALE_MAX, SCALE_MIN)
 from .crt import Crt
 from .display import TunerDisplay
 from .fonts import draw_text, font, text_width, use_nimbus_in_tk
@@ -60,21 +58,15 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                  log_path=None, record_iq=None, am_source=None, upconverter_hz=None,
                  audio_device=''):
         self.root, self.s = root, scale
-        self.override = False
-        saved = self._load_settings()                   # sets self.override first
-        self.ui_size = saved.get('ui_size', 'fit')
-        self.finish = saved.get('finish', 'silver')            # Settings > Panel > Finish
-        if self.ui_size not in UI_SIZES:
-            self.ui_size = 'fit'
+        saved = self._load_settings()                   # the settings file (persist.SETTINGS), and
+        self._apply_settings(saved, self._load_head_unit_settings())   # each setting's attribute
+        if rf_gain is not None:                         # the command line's, over the file's
+            self.rf_gain = rf_gain
+        if agc is not None:
+            self.agc_on = agc
         if scale is None:                               # --scale overrides Settings > Size
             self.s = self._scale_for(self.ui_size)
-        head = self._load_head_unit_settings()
 
-        self.band    = saved.get('band', 'FM')
-        self.fm_freq = saved.get('fm_freq', 90.5e6)
-        self.am_freq = saved.get('am_freq', 750e3)
-        self.nfm_freq = saved.get('nfm_freq', 146.52e6)
-        self.hf_freq = saved.get('hf_freq', 14.2e6)
         if freq is not None:
             self.band = self._family_for(freq)
             setattr(self, FREQ_ATTR[self.band], freq)
@@ -87,81 +79,24 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         self.nfm_freq = self._fit('NFM', self.nfm_freq)
         self.hf_freq = self._fit('HF', self.hf_freq)
         self.freq = getattr(self, FREQ_ATTR[self.band])
-        self.band_freqs = dict(saved.get('band_freqs') or {})   # each band (or range): where it was left
-        self.home_channels = dict(saved.get('home_channels') or {})  # channelized bands: the home channel
-        self.channel_steps = bool(saved.get('channel_steps', True))  # step channel to channel on those
-        self.band_key_goes = saved.get('band_key_goes', 'home')      # their key: 'home' channel, or 'last'
         self._home_ask_until = 0.0
         self.bandkey = self._start_band_key(saved.get('bandkey'))
         self.mode = self._start_mode(saved.get('mode'))
-        self.last_sw = saved.get('last_sw', 'SW31')    # the tuner's SW key goes back to it
         self.menu_group = saved.get('menu_group') or BP.band(self.bandkey).group   # what the soft keys pick
         self.menu_page = self._page_of(self.menu_group)
         self._menu_band = self.bandkey
         self._menu_shown = None
-        self.squelch_on = bool(saved.get('squelch', True))      # narrow FM: the Squelch key...
-        self.squelch_level = saved.get('squelch_level', SQUELCH_DEFAULT)   # ...and Settings' level
         self.tsq_hz, self._tsq_freq = None, None        # tone squelch: its tone, and the channel it's for
         self.rev_from, self._rev_input = None, None     # Rev: the repeater's output, and the input tuned
         self._here = None                               # a recalled preset's offset and tone, for its channel
         self._heard = None                              # (channel, CTCSS tone) last heard there
         self._mode_applied = None
-        self.hf_widths = dict(BP.DEFAULT_FILTER)        # the HF receiver's filter, by mode
-        self.hf_widths.update(saved.get('hf_widths', {}))
-        self.rec_what = saved.get('rec_what', 'audio')          # Recorder: 'iq', 'audio' or 'both'
-        self.rec_audio_fmt = saved.get('rec_audio_fmt', 'mp3' if REC.mp3_available() else 'wav')
-        if self.rec_audio_fmt == 'mp3' and not REC.mp3_available():
-            self.rec_audio_fmt = 'wav'
-        self.rec_folder = saved.get('rec_folder') or os.path.join(_ASSET_DIR, 'recordings')
         self._rec = None                                # a recording in progress (_rec_start)
         self._playback = None                           # a recording playing in place of the dongle
         self._rec_check_t = 0.0
         self._rec_key_t = -1e9                          # Rec last pressed (a double click is one press)
         self._rec_lock = threading.RLock()              # the recorder and the backend thread
         self._live_tb = None                            # the receiver once started (recorders join it)
-        self.ssb_step = saved.get('ssb_step', BP.MODE_STEP['USB'])   # SSB and CW: tuning keys (Hz)
-        self.ssb_fine = saved.get('ssb_fine', BP.FINE_STEP['USB'])   # ...and Fine tune
-
-        pick = lambda key, default: saved.get(key, head.get(key, default))
-        self.presets    = (saved.get('presets') or self._presets_from(saved.get('channels'))   # by band
-                           or self._seed_presets())
-        self.fm_mono    = bool(saved.get('fm_mono', False))
-        self.power_on   = bool(saved.get('power', True))
-        self.output_db  = saved.get('output_db', OUTPUT_DB_DEFAULT)
-        self.rf_gain    = rf_gain if rf_gain is not None else pick('gain', 8.7)
-        self.agc_on     = agc if agc is not None else pick('agc', True)
-        self.blend_on   = pick('blend', True)
-        self.hicut_on   = pick('hicut', True)
-        self.eq_mode    = pick('eq_mode', 'auto')
-        self.if_mode    = pick('if_mode', 'auto')
-        self.dip_hicut  = pick('dip_hicut', True)
-        self.noise_red  = pick('noise_red', True)
-        self.pi_calls   = dict(pick('pi_calls', {}))
-        self.badge      = saved.get('badge', BADGE_DEFAULT)
-        self.monitor_on = bool(saved.get('monitor', True))
-        self.bands_on = bool(saved.get('bands', True))
-        self.meter_mode = saved.get('meter_mode', 'ppm')
-        self.peak_hold  = bool(saved.get('peak_hold', True))
-        self.scope_mode = saved.get('scope_mode', 'IF')
-        self.peak_mode  = saved.get('peak_mode', 'frequent')
-        self.rds_scale  = saved.get('rds_scale', 'standard')
-        self.glow       = saved.get('glow', GLOW_DEFAULT)
-        self.sync_audio = bool(saved.get('sync_audio', True))
-        self.am_nrsc    = bool(saved.get('am_nrsc', False))
-        self.am_wide    = bool(saved.get('am_wide', False))
-        self.am_stereo  = saved.get('am_stereo', 'auto')
-        self.am_detector = saved.get('am_detector', 'auto')
-        self.am_restore = bool(saved.get('am_restore', False))
-        self.am_nr = bool(saved.get('am_nr', True))
-        self.am_hum = bool(saved.get('am_hum', True))
-        self.am_ib      = saved.get('am_ib', True)
-        self.am_nb      = saved.get('am_nb', 'off')
-        self.am_normal_hz = saved.get('am_normal_hz', 8000)
-        self.am_auto_width = bool(saved.get('am_auto_width', True))
-        self.colors     = dict(saved.get('colors', {}))
-        self.meter_view = {'AM': 'Q', 'FM': 'Q'}       # per band: 'S' meter or signal 'Q'uality
-        self.meter_view.update(saved.get('meter_view', {}))
-        self.smeter_cal = dict(saved.get('smeter_cal', {}))   # input path -> {'db', 'mhz'}
         self.freeze     = False
         self.lmr_gain   = lmr_gain
         self._backend_args = dict(lmr_gain=lmr_gain, log_path=log_path, record_iq=record_iq)
