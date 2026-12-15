@@ -52,7 +52,6 @@ from . import meters as rx_meters
 from .agc import AGCBlock, max_gain_for
 from .blanker import BlankerBlock, describe
 from .receiver import ChannelReceiver, TunerGain
-from .recorder import RTL_LUMP
 
 
 def _kaiser_lp(fc, fs, n, beta=7.0):
@@ -166,10 +165,10 @@ class HFReceiver(TunerGain, ChannelReceiver):
         c = self.connect
         self.nb = BlankerBlock(self.samp_rate, pre=self.NB_PRE, post=self.NB_POST,
                                max_run=self.NB_MAX, order=self.NB_ORDER, backoff=True)
-        self.nb.set_output_multiple(RTL_LUMP // 4)    # a quarter of the dongle's lump a call (34 ms):
-        # Python costs per call, and the pieces this first block hands on are the pieces every
-        # block after it gets (at 10 ms the blocks downstream were called ~100 times a second);
-        # four to a lump leaves nothing over to wait for the next one, so no added delay
+        self.nb.set_output_multiple(2 * self.nb.slice)  # 20 ms a call (its core still 10 ms at a
+        # time): the pieces this first block hands on are the pieces every block after it gets, and
+        # Python costs per call. At 10 ms they were called ~100 times a second; much over 20 ms and
+        # the sound comes lumpier than the dongle's own lumps (tests/test_blanker_rx.py)
 
         r1 = self.samp_rate / self.DECIM1
         self.xlate = filter.freq_xlating_fir_filter_ccf(

@@ -444,17 +444,24 @@ class GlitchGateCore:
 
 if gr is not None:
     class BlankerBlock(gr.sync_block):
-        """complex in -> complex out, through BlankerCore, `core.delay` samples late."""
+        """complex in -> complex out, through BlankerCore, `core.delay` samples late. The core
+        takes SLICE_S at a time however big the flowgraph's pieces: some of its timing counts in
+        calls (the prediction refitted every few, the reference eased each one), tuned at that.
+        Give the block whole slices (set_output_multiple(k * slice))."""
+        SLICE_S = 0.01
 
         def __init__(self, rate, **kw):
             gr.sync_block.__init__(self, name='blanker', in_sig=[np.complex64],
                                    out_sig=[np.complex64])
             self.core = BlankerCore(rate, **kw)
+            self.slice = max(1, int(round(rate * self.SLICE_S)))
 
         def work(self, input_items, output_items):
-            y = self.core.process(input_items[0])
-            output_items[0][:len(y)] = y
-            return len(y)
+            x, out, s = input_items[0], output_items[0], self.slice
+            for i in range(0, len(x), s):
+                y = self.core.process(x[i:i + s])
+                out[i:i + len(y)] = y
+            return len(x)
 
     class GlitchGateBlock(gr.sync_block):
         """(difference signal, envelope over carrier, carrier phase) -> gated difference."""
