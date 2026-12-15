@@ -200,7 +200,10 @@ a commit of its own.
 6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`. Before (December
    2026, this machine): AM 72%, SSB/CW 50%, narrow FM 9%, FM 129 to 134% of a core.
    - FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
-     rate; stop the echo canceller while it's OFF
+     rate
+   - [x] stop the echo canceller while it's OFF. Done: a `copy` block feeds its learner and is
+     shut while Settings > Echo canceller is OFF (switched back on, it starts clean). FM with
+     it OFF: 64% of a core; AUTO 78%
    - [x] FM at 960 ksps, like AM (its own roadmap item, and the biggest single saving; the owner's
      call, December 2026: the RTL, and likely the HackRF, drops samples at 2.4 Msps without a
      word in the console). 960 ksps holds the station whole: about +/-100 kHz with stereo, RDS

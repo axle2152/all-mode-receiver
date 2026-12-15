@@ -31,7 +31,8 @@ arrives. This one handles a weak or difficult signal the way a good car radio do
   out of the way on strong stations.
 - **Echo canceller.** Signals bouncing off hills and buildings make FM sound harsh and
   splattery. An adaptive equalizer learns the reflections and removes them, the way a car
-  radio's DSP tuner does, and switches itself in only when it measurably helps.
+  radio's DSP tuner does, and switches itself in only when it measurably helps. Turning it off
+  in Settings also stops it learning, which saves a good share of the computer's effort on FM.
 - **Adaptive filter width.** On a weak station the filter narrows to just the station to cut
   noise. It never narrows on loud music, and strong stations always stay wide.
 - **Smart gain control.** Sets the dongle's gain by whether more gain actually makes the station

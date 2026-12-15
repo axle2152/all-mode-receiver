@@ -338,6 +338,9 @@ class FMStereoReceiver(Receiver):
         self.eq_alg     = digital.adaptive_algorithm_cma(
             digital.constellation_qpsk().base(), self.EQ_MU, 1.0)
         self.eq         = digital.linear_equalizer(self.EQ_TAPS, 1, self.eq_alg, True, [], '')
+        # its feed: shut while the echo canceller is OFF, when nothing it learns is used (the
+        # learner is the dearest block the FM receiver has: about 14% of a core)
+        self.eq_feed    = blocks.copy(gr.sizeof_gr_complex)
         self._eq_init   = [0j] * (self.EQ_TAPS - 1) + [1 + 0j]   # spike on the last tap = no delay
         # The player: what you hear. Same filter as the equalizer (its taps run
         # in reverse order here), but fixed between updates, so pauses in speech,
@@ -651,7 +654,7 @@ class FMStereoReceiver(Receiver):
         c(self.dc_sub, self.snap_wb_vec, self.snap_wb_keep, self.snap_wb)
         c(self.eq_agc, self.eq_mix_raw, (self.eq_sum, 0))
         if self.EQ_PLAYER:
-            c(self.eq_agc, self.eq)                                  # the learner
+            c(self.eq_agc, self.eq_feed, self.eq)                    # the learner
             c(self.eq_agc, self.eq_play, self.eq_mix_eq, (self.eq_sum, 1))
             c(self.eq_play, self.pl_mag2)
             c(self.pl_mag2, (self.pl_mag4, 0))
@@ -659,8 +662,8 @@ class FMStereoReceiver(Receiver):
             c(self.pl_mag2, self.pl_int2, (self.pl_pack, 0))
             c(self.pl_mag4, self.pl_int4, (self.pl_pack, 1))
             c(self.pl_pack, self.pl_probe)
-        else:
-            c(self.eq_agc, self.eq, self.eq_mix_eq, (self.eq_sum, 1))
+        else:                                                        # (its feed never shut)
+            c(self.eq_agc, self.eq_feed, self.eq, self.eq_mix_eq, (self.eq_sum, 1))
         c(self.eq_sum, self.fm_demod)
         c(self.eq, self.eq_mag2)
         c(self.eq_mag2, (self.eq_mag4, 0))
@@ -1078,7 +1081,12 @@ class FMStereoReceiver(Receiver):
         it drops out by itself when it stops helping, parked or moving)."""
         with self._lock:
             if mode in ('off', 'on', 'auto'):
+                was = self.eq_mode
                 self.eq_mode = mode
+                learn = mode != 'off' or not self.EQ_PLAYER     # (without the player it's heard)
+                self.eq_feed.set_enabled(learn)
+                if learn and was == 'off':
+                    self.eq_reset()                     # starts clean, not from where it stopped
 
     def eq_reset(self):
         self.eq.set_taps(self._eq_init)

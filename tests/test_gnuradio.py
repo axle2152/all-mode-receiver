@@ -10,7 +10,8 @@ dongle (a test station: carrier, a 1 kHz tone and noise, at the frequency tuned)
 silent sound card, then checks samples flow at the right rates, the receivers' updates run
 without errors, and what they measure fits the test station (its level for the S-meter too). If GNU Radio isn't installed,
 it says so and stops. Also starts each receiver while another thread asks it for the audio lag,
-as the window's timer can (that crashed GNU Radio outright).
+as the window's timer can (that crashed GNU Radio outright), and checks FM's echo canceller: OFF,
+nothing reaches its learner; back on, it learns a station's echo away.
 """
 import math
 import os
@@ -39,7 +40,7 @@ class FakeDongle(gr.hier_block2):
     receiver's sample rate and in real time. Retuning moves the station in the band."""
 
     def __init__(self, rate, mode, station_hz, cnr_db, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-                 neighbours=(), on_air=True, fm_tone=1000.0):
+                 neighbours=(), on_air=True, fm_tone=1000.0, echo=None):
         gr.hier_block2.__init__(self, 'fake_dongle', gr.io_signature(0, 0, 0),
                                 gr.io_signature(1, 1, gr.sizeof_gr_complex))
         self.station_hz = self.centre = station_hz
@@ -80,6 +81,12 @@ class FakeDongle(gr.hier_block2):
             base = analog.frequency_modulator_fc(2 * math.pi * 50e3 / rate)
             self.connect(tone, base)
             amp = 0.3
+        if echo:                               # (seconds, gain): a reflection, as off a hill
+            dl = blocks.delay(gr.sizeof_gr_complex, int(round(echo[0] * rate)))
+            eg, both = blocks.multiply_const_cc(echo[1]), blocks.add_cc()
+            self.connect(base, (both, 0))
+            self.connect(base, dl, eg, (both, 1))
+            self._echo, base = (dl, eg), both
         if neighbours:                         # carriers of stations 10 kHz away: (Hz from ours, dB re it)
             self._nb = [analog.sig_source_c(rate, analog.GR_COS_WAVE, hz, 10 ** (db / 20)) for hz, db in neighbours]
             total = blocks.add_cc()
@@ -130,7 +137,7 @@ class Speaker(gr.hier_block2):
 
 
 def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-             neighbours=(), on_air=True, fm_tone=1000.0):
+             neighbours=(), on_air=True, fm_tone=1000.0, echo=None):
     """The real receiver class, with the pretend dongle and a silent sound card."""
     from radio.am import AMReceiver
     from radio.fm.receiver import FMStereoReceiver
@@ -140,7 +147,7 @@ def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 
     class Rx({'AM': AMReceiver, 'NFM': NFMReceiver, 'HF': HFReceiver}.get(band, FMStereoReceiver)):
         def _make_source(self, args):
             return FakeDongle(self.samp_rate, band, station_hz, cnr_db, phase_tone, am_tones, am_noise, neighbours,
-                              on_air, fm_tone)
+                              on_air, fm_tone, echo)
 
         def _make_audio_sink(self, rate, device):
             return Speaker()
@@ -235,6 +242,37 @@ def deemphasis():
     want_lo = 10 * math.log10((1 + (w1 * 75e-6) ** 2) / (1 + (w1 * 50e-6) ** 2))
     check(f'50 us plays 9.1 kHz {want:.2f} dB louder than 75 us', abs(hi - want) < 0.4, f'{hi:+.2f} dB')
     check(f'and 1.1 kHz {want_lo:.2f} dB', abs(lo - want_lo) < 0.3, f'{lo:+.2f} dB')
+
+
+def echo_canceller():
+    """Settings > Echo canceller on a station with an echo (20 us, 6 dB down): OFF, nothing reaches
+    its learner (the dearest block FM has) and you hear the raw signal; AUTO, the learner runs
+    again from a clean start, learns the echo away and you hear what it makes of it."""
+    tb = receiver('FM', 90.5e6, echo=(20e-6, 0.5 * np.exp(1j)))(freq=90.5e6, agc=False)
+    tb.set_output_gain(0.5, 0.5)
+    tb.set_tone(0, 0)
+    tb.set_mute(False)
+    tb.set_eq_mode('off')
+    tb.start()
+
+    def play(secs):
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < secs:
+            tb.update_blend()
+            time.sleep(0.02)
+    play(2.0)
+    n = tb.eq.nitems_read(0)
+    check('OFF: nothing reaches the learner', n == 0, f'{n} samples')
+    check('and you hear the raw signal', not tb.eq_active and tb.cnr_db < 12,
+          f'quality {tb.cnr_db:.1f} dB, echo canceller in {tb.eq_active}')
+    tb.set_eq_mode('auto')
+    play(3.0)
+    n = tb.eq.nitems_read(0)
+    check('AUTO: the learner runs again', n > 2 * tb.mpx_rate, f'{n / tb.mpx_rate:.1f} s of samples in 3 s')
+    check('and learns the echo away: you hear it', tb.eq_active and tb.eq_cnr_db > tb.pre_cnr_db + 10,
+          f'raw {tb.pre_cnr_db:.1f} dB, heard {tb.eq_cnr_db:.1f} dB, in {tb.eq_active}')
+    tb.stop()
+    tb.wait()
 
 
 def peak_mod():
@@ -744,6 +782,8 @@ def main():
     run('FM', 90.5e6)
     print('FM de-emphasis (Settings > Region)')
     deemphasis()
+    print('FM echo canceller (Settings > Echo canceller)')
+    echo_canceller()
     print('Starting while the window asks for the audio lag')
     race('AM')
     race('FM')

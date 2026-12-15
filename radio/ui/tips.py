@@ -215,7 +215,8 @@ TIPS = dict(
     sw_hicut="Roll off the treble when the signal gets noisy.",
     sw_nr="Spectral noise reduction on weak stations.",
     sw_static="Trim treble and stereo during brief dropouts, and stereo during multipath bursts.",
-    sw_eq="Echo canceller (adaptive equalizer). AUTO uses it only when it measurably helps.",
+    sw_eq="Echo canceller (adaptive equalizer). AUTO uses it only when it measurably helps. OFF also "
+          "stops it learning, which saves a good share of the computer's effort on FM.",
     sw_bw="Broadcast FM's filter. AUTO narrows it only on weak stations, and never on loud music; "
           "WIDE leaves the whole channel open; NARROW holds it at \u00b135 kHz, for a weak station "
           "beside a strong one. This isn't narrowband FM (ham, NOAA weather), which will be a mode of "

@@ -4,6 +4,7 @@ cpu_receivers.py - where each receiver's CPU goes (needs GNU Radio, not a dongle
 
     python3 tests/cpu_receivers.py              # all four receivers, 10 s each
     python3 tests/cpu_receivers.py FM --secs 20
+    python3 tests/cpu_receivers.py FM --eq off      # Settings > Echo canceller OFF
 
 Runs a receiver fed the way the RTL-SDR feeds it (131,072 samples at a time, in real time) with a
 station on frequency, and reports, in percent of one core:
@@ -154,7 +155,7 @@ def gr_blocks(obj, seen=None, path=''):
                 yield p, x
 
 
-def measure(which, secs):
+def measure(which, secs, eq=None):
     import radio.addons
     from radio.am import AMReceiver
     from radio.fm import FMStereoReceiver
@@ -176,6 +177,8 @@ def measure(which, secs):
     rx.set_output_gain(0.5, 0.5)
     rx.set_tone(0, 0)
     rx.set_mute(False)
+    if eq and rx.has('echo'):
+        rx.set_eq_mode(eq)
     rx.start()
     upd, n = 0.0, 0
     c0, w0 = time.process_time(), time.monotonic()
@@ -191,7 +194,8 @@ def measure(which, secs):
     rx.wait()
     pct = lambda s: 100 * s / wall
     py = sum(s for s, _ in stats.values())
-    print(f'\n{which} ({rx.samp_rate / 1e3:.0f} ksps): {pct(cpu):.0f}% of a core over {wall:.0f} s')
+    print(f'\n{which} ({rx.samp_rate / 1e3:.0f} ksps{", echo canceller " + eq if eq and rx.has("echo") else ""}): '
+          f'{pct(cpu):.0f}% of a core over {wall:.0f} s')
     print(f'  Python blocks, {pct(py):.0f}% in all:')
     for name, (s, c) in sorted(stats.items(), key=lambda kv: -kv[1][0]):
         print(f'    {name:20s} {pct(s):5.1f}%   {c / wall:6.1f} calls/s   {1e3 * s / max(c, 1):5.2f} ms a call')
@@ -207,11 +211,13 @@ def main():
     ap.add_argument('receivers', nargs='*', default=['AM', 'HF', 'NFM', 'FM'],
                     help='AM, HF, NFM, FM (default: all four)')
     ap.add_argument('--secs', type=float, default=10.0)
+    ap.add_argument('--eq', choices=('off', 'on', 'auto'), default=None,
+                    help='FM: Settings > Echo canceller (default: as the receiver starts, AUTO)')
     a = ap.parse_args()
     time_python_blocks()
     print('GNU Radio', gr.version())
     for which in a.receivers:
-        measure(which.upper(), a.secs)
+        measure(which.upper(), a.secs, a.eq)
     return 0
 
 
