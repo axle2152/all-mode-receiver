@@ -48,6 +48,14 @@ station on frequency; percent of one core, this cloud machine:
 | Narrow FM (960 ksps) | 11% | 2% | | |
 | FM (2.4 Msps) | 135 to 155% | 23%: hiss reduction 10, meters 10, static cut 2, RDS 1 | 40%: the echo canceller 15 | about 70% |
 
+**Corrected in step 6:** the measuring tool's stations were off frequency. Each receiver tunes the
+dongle a little above the station and listens there; the tool put every station 20 kHz above the
+dongle's centre (and FM's at 471 kHz deviation), so the table above measured empty channels, FM's
+noise reduction working at full depth. With each station where its receiver listens, before step 6:
+AM 59 to 63%, SSB/CW 53 to 54%, narrow FM 10 to 11%, FM 128 to 136% of a core. The tool now prints
+the C/N the receiver hears, so a station off frequency shows at once. Runs on this machine vary by
+about 6 points either way. What the table says of where the time goes still holds.
+
 - **FM costs most, and most of it isn't the Python.** GNU Radio's own counters see 40% of a
   core in its blocks' work, 15% of it the echo canceller. About 70% of a core goes to running
   many small blocks, each in a thread of its own, at 2.4 Msps: handing buffers along, waking
@@ -198,17 +206,18 @@ a commit of its own.
    path was run once on the stand-in: it says so and the radio carries on. Traces identical; all
    the tests.
 6. [ ] **CPU**, each measured before and after with `tests/cpu_receivers.py`. Before (December
-   2026, this machine): AM 72%, SSB/CW 50%, narrow FM 9%, FM 129 to 134% of a core.
+   2026, this machine, each station on frequency): AM 59 to 63%, SSB/CW 53 to 54%, narrow FM 10
+   to 11%, FM 128 to 136% of a core.
    - FM: count what runs at 2.4 Msps and take the measurements that don't need it to a lower
      rate
    - [x] stop the echo canceller while it's OFF. Done: a `copy` block feeds its learner and is
      shut while Settings > Echo canceller is OFF (switched back on, it starts clean). FM with
-     it OFF: 64% of a core; AUTO 78%
+     it OFF: 54 to 62% of a core; AUTO 74 to 86%
    - [x] FM at 960 ksps, like AM (its own roadmap item, and the biggest single saving; the owner's
      call, December 2026: the RTL, and likely the HackRF, drops samples at 2.4 Msps without a
      word in the console). 960 ksps holds the station whole: about +/-100 kHz with stereo, RDS
-     and the subcarriers, of +/-480 kHz. Done: FM 129 to 134% of a core down to 80 to 84%
-     (details in the roadmap's item)
+     and the subcarriers, of +/-480 kHz. Done: FM 128 to 136% of a core down to 74 to 86%,
+     mostly 78 (details in the roadmap's item)
    - the Python blocks called less often where their latency allows (the meters can take bigger
      pieces than the audio path)
    - the scope screen: fewer frames a second and a cheaper glow, nothing drawn while hidden

@@ -291,15 +291,16 @@ the blanker row), and clicking Noise reduction switched static cut on.
   control and quality thresholds were tuned at 2.4 Msps, so check them on the bench, or with
   `tests/test_gnuradio.py` and the trace tool, before and after.
   Done (December 2026): the channel filter decimates by 4 instead of 10 (the same 100 kHz
-  passband), the modulation meter's wide path by 2 to the same 480 ksps; everything from the
-  240 kHz MPX on is as it was. 129 to 134% of a core down to 80 to 84% (`tests/cpu_receivers.py`,
-  the same machine). The trace: every block and connection the same, only the rate-dependent
-  arguments changed. In `tests/test_gnuradio.py` the level and quality readings agree within
-  0.1 dB; Crosby's and BTSC's stereo separation as good or better. For the bench: the RDS error
-  rate, the Signal strength reading (its noise floor now comes from the 960 kHz around the
-  station rather than 2.4 MHz) and the AGC. FM recordings from before play, resampled, and
-  playback now shifts a recording before resampling it, so a recording wider than the
-  receiver's rate (FM's old 2.4 Msps ones, rtl_sdr's 2.048) can be tuned to its edges.
+  passband), the modulation meter's wide path by 2 to the same 480 ksps; everything from the 240
+  kHz MPX on is as it was. 128 to 136% of a core down to 74 to 86%, mostly 78
+  (`tests/cpu_receivers.py` with its station on frequency, the same machine). The trace: every
+  block and connection the same, only the rate-dependent arguments changed. In
+  `tests/test_gnuradio.py` the level and quality readings agree within 0.1 dB; Crosby's and BTSC's
+  stereo separation as good or better. For the bench: the RDS error rate, the Signal strength
+  reading (its noise floor now comes from the 960 kHz around the station rather than 2.4 MHz) and
+  the AGC. FM recordings from before play, resampled, and playback now shifts a recording before
+  resampling it, so a recording wider than the receiver's rate (FM's old 2.4 Msps ones, rtl_sdr's
+  2.048) can be tuned to its edges.
 
 ## Phase 3: PMDS as an optional add-on
 

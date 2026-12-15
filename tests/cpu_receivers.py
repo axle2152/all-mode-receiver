@@ -112,16 +112,19 @@ class Dongle(gr.hier_block2):
             return lambda *a, **k: 0
 
 
-def station(kind, rate, secs=2.0):
-    """A station 20 kHz off the dongle's centre, a 1100 Hz tone, a little noise."""
+def station(kind, rate, off_hz, secs=2.0):
+    """A station off_hz from the dongle's centre (where the receiver listens: it tunes the dongle
+    a little off the station), a 1100 Hz tone (AM 50%, FM 75 kHz, narrow FM 3 kHz), a little
+    noise."""
     rng = np.random.default_rng(1)
     t = np.arange(int(secs * rate)) / rate
     if kind == 'am':
-        x = 0.2 * (1 + 0.5 * np.sin(2 * np.pi * 1100 * t)) * np.exp(2j * np.pi * 20e3 * t)
+        x = 0.2 * (1 + 0.5 * np.sin(2 * np.pi * 1100 * t)) * np.exp(2j * np.pi * off_hz * t)
     else:
         dev = 75e3 if kind == 'fm' else 3e3
-        x = 0.2 * np.exp(2j * np.pi * (20e3 * t + dev / 1100 * np.sin(2 * np.pi * 1100 * t)))
-    x = x + 0.005 * (rng.standard_normal(len(t)) + 1j * rng.standard_normal(len(t)))
+        x = 0.2 * np.exp(1j * (2 * np.pi * off_hz * t + dev / 1100 * np.sin(2 * np.pi * 1100 * t)))
+    n = 0.005 * np.sqrt(rate / 960e3)              # the same noise in the channel at any rate
+    x = x + n * (rng.standard_normal(len(t)) + 1j * rng.standard_normal(len(t)))
     return x.astype(np.complex64)
 
 
@@ -165,9 +168,11 @@ def measure(which, secs, eq=None):
     cls, kind, freq = {'AM': (AMReceiver, 'am', 1000e3), 'HF': (HFReceiver, 'am', 7.2e6),
                        'NFM': (NFMReceiver, 'nfm', 146.94e6), 'FM': (FMStereoReceiver, 'fm', 98.1e6)}[which]
 
+    off = -(cls.LO_NUDGE if which == 'FM' else cls.LO_OFFSET)   # the receivers tune above the station
+
     class Rx(cls):
         def _make_source(self, args):
-            return Dongle(station(kind, self.samp_rate), self.samp_rate)
+            return Dongle(station(kind, self.samp_rate, off), self.samp_rate)
 
         def _make_audio_sink(self, rate, device):
             return Speaker()
@@ -195,7 +200,7 @@ def measure(which, secs, eq=None):
     pct = lambda s: 100 * s / wall
     py = sum(s for s, _ in stats.values())
     print(f'\n{which} ({rx.samp_rate / 1e3:.0f} ksps{", echo canceller " + eq if eq and rx.has("echo") else ""}): '
-          f'{pct(cpu):.0f}% of a core over {wall:.0f} s')
+          f'{pct(cpu):.0f}% of a core over {wall:.0f} s; the station heard at {rx.cnr_db:.1f} dB C/N')
     print(f'  Python blocks, {pct(py):.0f}% in all:')
     for name, (s, c) in sorted(stats.items(), key=lambda kv: -kv[1][0]):
         print(f'    {name:20s} {pct(s):5.1f}%   {c / wall:6.1f} calls/s   {1e3 * s / max(c, 1):5.2f} ms a call')
