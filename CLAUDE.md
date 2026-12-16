@@ -2,7 +2,9 @@
 
 A software radio for an RTL-SDR dongle on GNU Radio, with a hi-fi tuner face (Tk + Pillow)
 and a monitor unit of broadcast-grade meters. Today AM and FM broadcast, shortwave, SSB, CW,
-synchronous AM and narrowband FM; headed for amateur digital modes (see `docs/ROADMAP.md`).
+synchronous AM and narrowband FM; headed for SCA, accessibility (a radio that
+speaks, takes spoken commands and captions what it hears) and amateur digital modes (see
+`docs/ROADMAP.md`).
 Owner: Michael Foley, KK4EKN (GitHub axle2152).
 
 ## Where things are

@@ -8,15 +8,13 @@ sound as good as the signal allows, clean up what it can, play at a correct, con
 and have meters and visuals for casual listeners, broadcast people, and hams and shortwave
 listeners alike.
 
-**Next up:** Phase 6B, AM at its best whatever the band is doing: synchronous detection that
-rides out the mush zone, the IF width the station actually sends, and cancelling steady
-neighbours either side (10 kHz away, or 9 where stations are 9 kHz apart). Then the rest of
-Phase 6: noise reduction for SSB and CW; a passband shift, a notch and an AGC speed setting for
-SSB and CW, DSB, and DCS for narrowband FM. FM at a lower sample rate can go in any time. Then
-Phase 6C, together: a code review, less CPU, and other SDRs (the Airspy HF+ Discovery and the
-HackRF). Phases
-0 to 5 are done (regions and tuning steps in December 2026; the split layout for small screens
-is the one left), and Phase 6's HF and narrowband FM receivers and blankers.
+**Next up:** Phase 6C is done but for the bench (the HackRF now, the Airspy HF+ once there's
+one). Then, in whatever order the owner picks: Phase 6D, a radio anyone can use (the glow fix
+and colour themes are the smallest start, then the radio speaking, then voice commands and
+captions); SCA on FM (Phase 6); and the rest of Phases 6 and 6B: noise reduction for SSB and
+CW, DCS for narrowband FM, and cancelling AM's neighbours either side. Phases 0 to 5 are done
+(regions and tuning steps in December 2026; the split layout for small screens is the one
+left), and Phase 6's HF and narrowband FM receivers and blankers.
 
 ## Phase 0: Linux and the README (done)
 
@@ -728,6 +726,42 @@ the monitor, and modes on the tuner.
   2.5 kHz) and an Advanced dashboard. Still to come: AUTO width, DCS. To try on the bench:
   squelch levels against real stations, the AGC's targets, and 750 us against what local
   repeaters send.
+- [ ] SCA: the subcarriers some FM stations send above their stereo signal, at 67 and 92 kHz
+  (asked for in December 2026). Two NPR stations near the owner send them, to test on. On public
+  stations an SCA is often a radio reading service: newspapers and magazines read aloud for
+  blind and print-impaired listeners, who used to need a special receiver to hear it. So this
+  belongs with the accessibility work below as much as with FM. Each SCA is a small FM signal
+  of its own inside the composite: about +/-6 kHz deviation (the 67 kHz one from 61 to 73 kHz),
+  audio to about 5 kHz, at about 10% injection. The FCC's rules (47 CFR 73.319) keep
+  subcarriers between 53 and 99 kHz on a stereo station (20 to 99 on a mono one), at most 20% of
+  the modulation all told on a stereo station, and 10% for any above 75 kHz. What the radio has
+  already: the composite at 240 ksps (to 120 kHz: room for 92 kHz and its sidebands), RDS at
+  57 kHz, and add-ons that hear the composite (Crosby's detector already ignores a 67 kHz SCA).
+  - How: take the subcarrier out of the composite with a band-pass, wide enough for its
+    deviation and steep enough to keep RDS (57 kHz +/-2.4) out of the 67 kHz one and the two
+    SCAs out of each other. Then shift it to zero, decimate, and demodulate it as FM, with
+    de-emphasis, a 5 kHz low-pass, a squelch (a subcarrier switched off is only noise) and a
+    level reference so it plays as loud as the main audio. It plays in place of the main audio:
+    MAIN / SCA 67 / SCA 92 on the Bands & Modes unit's FM page, with a lamp when a subcarrier is
+    there (a steady carrier at 67 or 92 kHz in the composite, found the way Crosby finds its
+    own). De-emphasis differs between services: settle it on the owner's two stations, and make
+    it a setting if they differ.
+  - Why SDR#'s plugin sounds noisy and finicky: three reasons that apply here too.
+    1. FM's noise rises with frequency in the composite, so at 67 and 92 kHz there's far more
+       noise than in the main audio, while the subcarrier carries a tenth of the modulation. An
+       SCA needs a much stronger signal than stereo does. That's physics: a squelch and the hiss
+       reduction (`radio/nr.py`) make the most of it.
+    2. Multipath turns the main programme into crosstalk on the subcarrier. The echo canceller
+       (FM's equalizer) is the cure here, so it stays on while an SCA plays.
+    3. Anything that narrows the IF damages the subcarrier's sidebands. The adaptive IF filter
+       narrows on weak stations (to 30 kHz), so it must stay wide while an SCA plays. The
+       channel filter (+/-100 kHz) trims the outer sidebands of the 92 kHz one: measure that,
+       and widen it for SCA if it helps.
+  - Some subcarriers carry data, not audio: the radio should say so rather than play the noise.
+  - Tested as Crosby and BTSC are: a pretend station with both SCAs through the real FM
+    receiver. Measure each SCA's separation from the main audio, from RDS and from the other
+    SCA, and its noise against C/N. Then the owner's two stations, and an SCA transmitter for the
+    HackRF beside the others in gr-flowgraphs.
 
 ## Phase 6B: AM at its best, whatever the band is doing
 
@@ -983,6 +1017,136 @@ what rates, which is most of what another SDR needs.
     osmosdr hasn't. Its preselector and dynamic range are why to have one, so worth it once one
     is on the bench.
   - [ ] Others as asked: Airspy R2 and Mini, SDRplay (through SoapySDR).
+
+## Phase 6D: A radio anyone can use (accessibility)
+
+Asked for in December 2026: a radio that's easy to use with impaired sight or hearing. Nearly
+every radio, and almost every software radio, overlooks this. The pieces fall into three groups:
+seeing the window, using the radio without seeing it, and following it without hearing it. Every
+one is optional: with none of it switched on, the radio stays as it was.
+
+What the standards say. No accessibility law requires anything of a hobby radio program:
+- The ADA is about public services and places of business, not products.
+- Section 508 binds what the US government buys.
+- Europe's EN 301 549 does the same there.
+- The European Accessibility Act (from June 2025) lists computers, phones, e-readers and the
+  like, not radios.
+
+They all point at the same yardstick, though: WCAG 2 (the Web Content Accessibility
+Guidelines), applied to desktop software through the W3C's WCAG2ICT notes. Level AA is the
+target worth taking:
+- text at least 4.5 times as bright as its background, or the reverse (3 times for large text,
+  meter bars and controls)
+- nothing told by colour alone
+- everything usable without a mouse
+- text that can be enlarged
+- nothing that flashes more than 3 times a second
+
+Tests can check most of this on every theme.
+
+**Seeing the window** (low vision, colour blindness)
+
+- [ ] Colour themes in place of 49 swatches. Settings > Colours has a swatch for every lit
+  element of the three displays (25 on the tuner, 21 on the monitor, 3 on the scope screen):
+  too many to set by hand. A theme sets them all at once: the blue-green VFD of today, amber,
+  green, white, and the accessibility themes below. It's a table in `theme.py`, as the panel
+  finishes are (`FINISHES`). The swatches stay, under the themes, for anyone who wants to change
+  one colour: changing one makes the theme CUSTOM.
+- [ ] High contrast: white or yellow on black, with no unlit segments showing through, no glow,
+  and no glass texture or reflections. The panel is flat black with white printing (or the
+  reverse), and the meters are solid bars. A test measures each theme's colours against its
+  background (WCAG's 4.5 and 3 to 1).
+- [ ] Colour-blind friendly themes. The window's one meaning-by-colour today is the "hot"
+  orange-red (REC, OVER, L/R above 0 dBFS, MOD above 100%) against the blue-green phosphor.
+  Choose themes whose colours stay apart for the common red-green kinds of colour blindness
+  (deuteranopia, protanopia) and for blue-yellow (tritanopia). Whatever the theme, nothing is
+  told by colour alone: a hot zone also gets a scale mark or a word (OVER already is one).
+  Checked by simulating each kind on screenshots (the Machado 2009 matrices) and measuring the
+  difference that's left.
+- [ ] The glass glow washes colour out (the owner, December 2026: it blows out the colour and
+  makes things too bright). From the code: `vfd.py` adds the glow (a halo and two hazes) on top
+  of the lit elements themselves, not only around them. It then clips red, green and blue at
+  full each on its own, so a bright element's strongest colour hits the ceiling while the others
+  keep rising, and colours go pale toward white. Fix:
+  - put the glow around the elements rather than on them, or blend it as light through glass
+    adds (a "screen" blend, which never passes full)
+  - limit brightness by scaling all three together, so a colour keeps its hue
+  - check the scope screen's trace glow (`crt.py`) the same way
+  Proven by pixel comparison: with the glow at 0, unchanged.
+- [ ] Larger text everywhere. Settings > Panel > Size already scales the main window, but the
+  Settings and Advanced windows' lettering is fixed at 8 and 9 points (31 places). It should
+  follow the size, so those windows grow with it.
+
+**Using the radio without seeing it** (blind and low-vision listeners)
+
+- [ ] The radio speaks. It tells you:
+  - what's tuned: frequency, band, mode, and the station's name from RDS or a preset
+  - RDS text on request
+  - the signal in words ("strong and clean", "weak, some noise") and in S units
+  - settings as they change, and messages ("not on the Airspy HF+")
+
+  The radio's own audio dips under speech. Speech is short, and a new announcement cuts off
+  the old one. While tuning, the frequency is spoken once tuning stops, not at every step.
+  - Whose voice: the listener's own screen reader when one is running (NVDA, JAWS, or Orca
+    through speech-dispatcher on Linux), with its own voice and speed. Most blind computer
+    users have theirs set just so. Without one: the system's voice (SAPI on Windows,
+    speech-dispatcher or espeak-ng on Linux), or Piper (natural-sounding voices, offline; its
+    maintained version is GPL-3.0, as this radio is).
+  - Screen readers can't see this window today. Tk 8.6 (Ubuntu 22.04's, and radioconda's) shows
+    them none of its buttons or displays, so the radio has to speak for itself. Tk 9.1 adds
+    screen-reader support (`tk accessible`). Once Python and radioconda ship it, label every
+    control and display for it, so a screen reader can also find its way around the window.
+- [ ] Voice commands, at the level of Alexa, not an LLM. Things like "tune to 96.1 FM", "set
+  the mode to AM", "set the filter to 5 kHz", "what station is this", "read the RDS", "how's
+  the signal", "volume up", "store this as preset 3".
+  - Recognition: offline, held to the radio's own vocabulary. Vosk fits: Apache 2.0, small
+    models of about 50 MB, Windows and Linux, and it can be limited to a list of words and
+    phrases. That makes it far more accurate on commands than open dictation.
+  - Understanding: a small grammar that turns the words into an action. It has to handle:
+    - numbers as people say them: "ninety-six point one", "nine six one", "fifteen forty" on
+      AM, "one forty-six point nine four" on 2 m, "seven two hundred" on shortwave
+    - units, bands and modes, with their other names ("medium wave", "broadcast band")
+    - presets by number or by name
+
+    The commands come from the same table the keys use, so nothing exists only by voice.
+  - Listening: a push-to-talk key (one big key, a USB foot switch or a remote's button), not
+    always listening. The microphone would hear the radio's own audio, so the radio mutes while
+    the key is held. It answers in speech ("96.1 FM, stereo, strong signal"). A wake word
+    ("Radio, ...") can come later.
+  - A real tuning knob: a USB knob (the inexpensive volume knobs that act as a keyboard, or a
+    MIDI controller) turns the dial as on a radio, and the frequency is spoken when it stops.
+    For a radio, a knob may be the most natural control of all.
+  - The keys there are now stay, and say what they did.
+
+**Following the radio without hearing it** (deaf and hard-of-hearing listeners)
+
+- [ ] Captions. Speech-to-text on the demodulated audio, shown large in a captions window or
+  on the tuner's dot matrix (RadioText's row), a second or two behind. Talk radio, news, sports
+  and amateur contacts caption; music doesn't.
+  - Engines: Whisper-type models (faster-whisper, whisper.cpp: MIT licence, offline) are
+    accurate on broadcast speech but heavy, a small model beside FM's 78% of a core. Vosk's
+    larger models are lighter and less accurate. Measure both.
+- [ ] Music or speech. A detector (on the audio's rhythm and spectrum) so music isn't captioned
+  as nonsense. While music plays, show what it is instead:
+  - RDS RadioText already shows what many FM stations send, often the title and artist.
+    RadioText Plus (RT+) tags tell which is which: decode them and show them so.
+  - RadioDNS (ETSI TS 103 270) looks a station up from its RDS PI code and frequency, and
+    gives its logo, schedule and services from the station's own servers. It needs the
+    internet, and in North America it's patchy (some group owners, some NPR stations, 250-odd
+    stations through one provider in 2017). Use it where it works.
+  - Fingerprinting the audio, as music-recognition apps do, needs a commercial service with an
+    account, and sends clips of audio away. The open one (AcoustID) is for whole recordings,
+    not a snippet off the air. A last resort, if at all.
+- [ ] Alerts as text. NOAA Weather Radio's SAME header gives the alert's type, area and times
+  (a short data burst, the same header broadcast stations send in an Emergency Alert System
+  alert). Decode it and show it, with the 1050 Hz alert tone shown too, and speak it for blind
+  listeners. The display flashes for an alert no faster than WCAG allows. The narrowband FM
+  receiver already plays weather radio. This is header data only: nothing to license.
+- [ ] Listening with hearing loss: a speech lift (1 to 4 kHz) beside the tone controls, mono
+  on request, and a steady level (the loudness work already helps).
+
+**Done means used.** Tried by people who would use it (blind and deaf listeners, hams and
+shortwave listeners among them) before it's called finished.
 
 ## Phase 7: Amateur digital modes
 
