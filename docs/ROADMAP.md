@@ -139,22 +139,37 @@ the blanker row), and clicking Noise reduction switched static cut on.
   two neighbours, two notches; none when the filter is narrow or the neighbour goes) and
   tests/test_gnuradio.py (real GNU Radio: a 10.2 kHz station alone, no neighbour and no notch;
   a carrier at +10012 Hz, -40 dB, found at 10012.2 Hz and -41.1 dB, its whistle 49 dB down).
-  Again in December 2026, from the owner's 20 s recording of a C-QUAM station on 1650 kHz (filter
-  on AUTO at 10.2 kHz, narrowed to 6-7 kHz twice): the C/N held at 36 dB, so it wasn't the C/N
-  table; the neighbour reading was. Notes in the station's own program near 10 kHz (9.949,
-  9.961, 9.984 kHz), held a second or two, stood 10 dB over the spectrum around them, and
-  different notes added up to half the snapshots: a neighbour at -30 to -37 dB, on both sides at
-  once, holding the filter at 7 kHz 65% of the time. But every such line had its twin on the
-  other side of our carrier (the other sideband of the same note: within 7 dB, C-QUAM making
-  them uneven), the two rising and falling together (level correlation 0.87 to 1.00). The one
-  real carrier there (1640 kHz, 22 Hz off, about -44 dB) had none. Now a neighbour must be seen
-  at one pitch (within 8 Hz), and a line whose mirror image about our carrier is within 12 dB and
-  moves with it (correlation 0.7 or more, over 6 sightings or more) is the station's own
-  sideband. Two real neighbours on their exact frequencies are each other's mirror image too,
-  but steady, or fading each on its own: still found. On the recording: no neighbour, the filter
-  at 10.2 kHz from the moment it had opened after tuning (it was under 10 kHz 65% of the time).
-  tests/test_am_width.py adds the held note, notes one after another, and two mirrored real
-  neighbours, steady and fading.
+  Again in December 2026, from the owner's recordings of a C-QUAM station on 1650 kHz (filter
+  on AUTO at 10.2 kHz, narrowed to 6-7 kHz again and again). The C/N held at 36 dB, so it wasn't
+  the C/N table; the neighbour reading was. Notes in the station's own program near 10 kHz,
+  held a second or two, stood 10 dB over the spectrum around them, and different notes a few Hz
+  apart added up to half the snapshots of 2 s: a neighbour at -30 to -37 dB, on both sides at
+  once, holding the filter at 7 kHz 65% of the time (bells and brass). Every such line had its
+  twin on the other side of our carrier (the other sideband of the same note), the gap between
+  them steady to a tenth of a dB as the note died away. A first fix judged the twins by their
+  levels' correlation over 2 s; a second recording (Wonderful Christmastime: a synth whose notes
+  sit a few Hz apart, glide, and each have their own gap to their twin, C-QUAM making the
+  sidebands uneven) still narrowed it 6 to 34% of the time, whether judged step by step or note
+  by note. What tells them apart for sure is time: a carrier stays for hours at one pitch, a note
+  for a second or three. Simulated on the three recordings' sightings: seen at one pitch (within
+  4 Hz) in 60% of the snapshots of 6 s, never a neighbour, where half of 2 s was one up to 49%
+  of the time. So now:
+  - a neighbour (what narrows the filter): seen at one pitch, within 4 Hz (a real carrier 40 dB
+    down read within 1.6 to 1.9 Hz, std), in 60% of the snapshots of 6 s, so 3.6 s at least
+    (it was half of 2 s); it goes when that falls under a fifth
+  - its whistle notched sooner: at one pitch in half the snapshots of 2 s, as before (a 60 Hz
+    notch on a note of the station's own for a moment does no harm)
+  - and not the station's own sideband: over each run of sightings at one pitch, the line
+    moving 2 dB or more with the gap to its mirror image about our carrier holding within 0.5 dB
+    is the station's own, the gap wandering or no twin a carrier, a steady pair nothing; more
+    runs saying own than not, and it's no neighbour. Two real neighbours on their exact
+    frequencies are each other's mirror image too, but steady, or fading each on its own: still
+    found
+  On all three recordings: no neighbour, the filter at 10.2 kHz from the moment it has opened
+  after tuning (about 3 s). tests/test_am_width.py: the held note, notes one after another, two
+  mirrored real neighbours steady and fading, the whistle notched at 2 s and the neighbour found
+  at 4; tests/test_gnuradio.py's carriers 10 and 9 kHz away still found and notched. Its cost: a
+  real neighbour now narrows the filter about 2.5 s later than it did.
 
 - [ ] The Settings window: it has grown busy. Group and streamline it so the everyday settings
   are easy to find and the rarely touched ones are out of the way (owner, December 2026).

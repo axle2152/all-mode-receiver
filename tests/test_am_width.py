@@ -184,7 +184,8 @@ def station_width():
 
 def neighbours():
     """A station 10 kHz away, found by its carrier: a steady line standing 10 dB over the
-    spectrum around it, seen at one pitch in half the snapshots of 2 s. The station's own treble
+    spectrum around it, seen at one pitch in 60% of the snapshots of 6 s (its whistle notched
+    once seen in half of 2 s). The station's own treble
     there (broad, coming and going) is no neighbour, nor a note it plays near 10 kHz (its two
     sidebands rising and falling together), nor notes one after another; two real neighbours
     that are each other's mirror image still are. Its whistle notched at its own pitch, narrowly."""
@@ -212,11 +213,15 @@ def neighbours():
         (tb.adj_sides, tb.notch_on, tb.adj_db), ({}, False, -60.0))
     feed(psd([(10012.0, 1e3)], treble=True), 0.4)
     is_("a carrier at +10012 Hz, for 0.4 s: not yet", tb.adj_sides, {})
+    feed(psd([(10012.0, 1e3)], treble=True), 1.7)
+    is_("...for 2 s: its whistle notched (the filter not narrowed yet)",
+        (tb.adj_sides, tb.notch_on, len(tb.notch_hz), tb.notch_hz and abs(tb.notch_hz[0] - 10012) < 6),
+        ({}, True, 1, True))
     feed(psd([(10012.0, 1e3)], treble=True), 2.0)
     side = tb.adj_sides.get(1)
-    is_("...for 2 s: found, its whistle's pitch and level",
+    is_("...for 4 s: a neighbour, its whistle's pitch and level",
         (side is not None and abs(side[0] - 10012) < 6, side and round(side[1])), (True, -30))
-    is_("...and notched there", (tb.notch_on, len(tb.notch_hz), tb.notch_hz and abs(tb.notch_hz[0] - 10012) < 6),
+    is_("...and still notched there", (tb.notch_on, len(tb.notch_hz), tb.notch_hz and abs(tb.notch_hz[0] - 10012) < 6),
         (True, 1, True))
     b, a = tb._notch_taps(tb.notch_hz)
     H = lambda f: abs(np.polyval(b[::-1], np.exp(-2j * np.pi * f / tb.audio_rate))
@@ -226,13 +231,13 @@ def neighbours():
         (bool(20 * np.log10(H(w)) < -40), bool(20 * np.log10(H(w + 30)) > -4.5),
          bool(abs(20 * np.log10(H(w - 1000))) < 0.2), bool(abs(20 * np.log10(H(1000))) < 0.01)),
         (True, True, True, True))
-    feed(psd([(10012.0, 1e3), (-9985.0, 1e4)]), 2.5)
+    feed(psd([(10012.0, 1e3), (-9985.0, 1e4)]), 4.0)
     is_("neighbours both sides: two notches", (sorted(tb.adj_sides), len(tb.notch_hz)), ([-1, 1], 2))
     tb.bw = 8000.0
     tb._update_notch()
     is_("the filter narrowed to 8 kHz: no notch needed", tb.notch_on, False)
     tb.bw = 10200.0
-    feed(psd(treble=True), 3.0)
+    feed(psd(treble=True), 6.0)
     is_("the neighbours gone: no notch", (tb.adj_sides, tb.notch_on), ({}, False))
 
     # the owner's C-QUAM station on 1650 kHz (December 2026): notes near 10 kHz in its own program
@@ -245,20 +250,20 @@ def neighbours():
             t[0] += 0.085
     swell = lambda: 10 ** (rng.uniform(-0.4, 0.4))                    # the note's level, coming and going
     note = lambda f, g: [(f, 2e3 * g), (-f, 2e3 * g * 0.2)]          # both sidebands, 7 dB apart (C-QUAM)
-    feed_fn(lambda: psd(note(9949.0, swell()), treble=True), 3.0)
+    feed_fn(lambda: psd(note(9949.0, swell()), treble=True), 6.0)
     is_("a note the station holds at 9.95 kHz (both sidebands, moving together): no neighbour",
         tb.adj_sides, {})
-    feed(psd(treble=True), 3.0)
-    seq = [9949.0, 9984.0, 9925.0, 10031.0, 9961.0, 9949.0, 9984.0]
+    feed(psd(treble=True), 6.0)
+    seq = [9949.0, 9984.0, 9925.0, 10031.0, 9961.0, 9949.0, 9984.0, 9925.0, 10031.0, 9961.0, 9949.0, 9984.0]
     for f in seq:                                     # one side only, a new pitch every 0.5 s
         feed_fn(lambda f=f: psd([(-f, 2e3 * swell())], treble=True), 0.5)
     is_("notes one after another near 10 kHz, at different pitches: no neighbour", tb.adj_sides, {})
-    feed(psd(treble=True), 3.0)
-    feed(psd([(10000.0, 1e3), (-10000.0, 5e2)], treble=True), 2.5)
+    feed(psd(treble=True), 6.0)
+    feed(psd([(10000.0, 1e3), (-10000.0, 5e2)], treble=True), 4.0)
     is_("two stations on their exact frequencies, each the other's mirror image: both found",
         sorted(tb.adj_sides), [-1, 1])
-    feed(psd(treble=True), 3.0)
-    feed_fn(lambda: psd([(10000.0, 1e3 * swell()), (-10000.0, 5e2 * swell())], treble=True), 3.0)
+    feed(psd(treble=True), 6.0)
+    feed_fn(lambda: psd([(10000.0, 2e3 * swell()), (-10000.0, 3e3 * swell())], treble=True), 6.0)
     is_("...and fading each on its own, as at night: both found", sorted(tb.adj_sides), [-1, 1])
 
 def quiet():
@@ -343,7 +348,7 @@ def nine_khz():
             tb._neighbours(t[0], P, 1e6)
             t[0] += 0.085
     tb.bw = 9000.0
-    feed(line_psd([(9012.0, 1e3)]), 2.5)
+    feed(line_psd([(9012.0, 1e3)]), 4.0)
     side = tb.adj_sides.get(1)
     is_("a carrier at +9012 Hz: found, and notched there",
         (side is not None and abs(side[0] - 9012) < 6, tb.notch_on, tb.notch_hz and abs(tb.notch_hz[0] - 9012) < 6),
@@ -352,7 +357,7 @@ def nine_khz():
     tb._update_notch()
     is_("the filter at 8 kHz: under 8.5, no notch", tb.notch_on, False)
     tb.bw = 9000.0
-    feed(line_psd([(10012.0, 1e3)]), 3.0)
+    feed(line_psd([(10012.0, 1e3)]), 6.0)
     is_("a carrier 10 kHz away isn't a 9 kHz neighbour", tb.adj_sides, {})
 
     def psd(top, extra=()):
