@@ -102,7 +102,19 @@ class AMReceiver(ChannelReceiver):
     ADJ_AROUND_HZ    = (60.0, 400.0)
     ADJ_LINE_DB      = 10.0
     ADJ_WIN_S        = 2.0          # a neighbour counts once seen in ADJ_ON of the snapshots of the
-    ADJ_ON, ADJ_OFF  = 0.5, 0.2     # last ADJ_WIN_S, and stops counting when that falls under ADJ_OFF
+    ADJ_ON, ADJ_OFF  = 0.5, 0.2     # last ADJ_WIN_S, and stops counting when that falls under ADJ_OFF,
+    ADJ_SAME_HZ      = 8.0          # always at one pitch (a carrier doesn't move; notes one after another
+                                    # near 10 kHz did add up to a neighbour)
+    # ...and not the station's own sideband. A note the station plays near 10 kHz (held a second or
+    # two) is a line at both +f and -f, the two rising and falling together; a carrier 10 kHz away has
+    # no such twin. On the owner's C-QUAM station on 1650 kHz (December 2026) such notes read as
+    # neighbours at -30 to -37 dB, both sides, and held the filter at 7 kHz 65% of the time: their
+    # twins within 7 dB, their levels moving together (correlation 0.87 to 1.00). Two real neighbours
+    # can be twins too (stations on their exact frequencies are), but they don't move together
+    ADJ_TWIN_DB      = 12.0         # a twin: the mirror image about our carrier within this
+    ADJ_TWIN_CORR    = 0.7          # ...its level moving with the line's this closely
+    ADJ_TWIN_N       = 6            # ...over this many sightings at least
+    ADJ_STEADY_DB    = 0.3          # (a line steadier than this is a carrier, whatever its twin does)
     NOTCH_R          = 0.996        # each neighbour's whistle notched at its own measured pitch, about
                                     # 60 Hz wide (-3 dB) at 48 kHz (a fixed 10 kHz notch had to be 150 Hz
                                     # wide and still took a whistle 20 Hz off only 12 dB down); a
@@ -748,23 +760,43 @@ class AMReceiver(ChannelReceiver):
             k = int(m[np.argmax(P[m])])
             floor = float(np.median(P[self._adj_around[s]]))
             seen = bool(P[k] >= floor * 10 ** (self.ADJ_LINE_DB / 10)) and 0 < k < len(P) - 1
-            hz = db = 0.0
+            hz = db = lvl = twin = 0.0
             if seen:
                 a, b, c = np.log(P[k - 1] + 1e-30), np.log(P[k] + 1e-30), np.log(P[k + 1] + 1e-30)
                 d = 0.5 * (a - c) / (a - 2 * b + c) if (a - 2 * b + c) != 0 else 0.0
-                hz = fr[k] + d * (fr[1] - fr[0]) - self.carrier_hz     # re our carrier: the whistle
+                f = fr[k] + d * (fr[1] - fr[0])
+                hz = f - self.carrier_hz                 # re our carrier: the whistle
                 db = 10 * math.log10(max(P[k] - floor, 1e-30) / max(own, 1e-30))
-            hist = [h for h in self._adj_hist[s] if now - h[0] < self.ADJ_WIN_S] + [(now, seen, hz, db)]
+                lvl = 10 * math.log10(max(P[k], 1e-30) / max(own, 1e-30))
+                j = int(np.argmin(np.abs(fr - (self.carrier_hz - hz))))      # its mirror image
+                twin = 10 * math.log10(max(float(P[max(0, j - 1):j + 2].max()), 1e-30) / max(own, 1e-30))
+            hist = [h for h in self._adj_hist[s] if now - h[0] < self.ADJ_WIN_S] + [(now, seen, hz, db, lvl, twin)]
             self._adj_hist[s] = hist
-            frac = sum(h[1] for h in hist) / len(hist)
+            hits = [h for h in hist if h[1]]
+            if hits:                                     # one pitch: the sightings at the usual one
+                mid = float(np.median([h[2] for h in hits]))
+                hits = [h for h in hits if abs(h[2] - mid) <= self.ADJ_SAME_HZ]
+            frac = len(hits) / len(hist)
             span = hist[-1][0] - hist[0][0]
-            if (frac >= self.ADJ_ON and span >= self.ADJ_WIN_S / 2) or (s in self.adj_sides and frac >= self.ADJ_OFF):
-                hits = [h for h in hist if h[1]]
-                if hits:
-                    found[s] = (float(np.median([h[2] for h in hits])), float(np.median([h[3] for h in hits])))
+            if ((frac >= self.ADJ_ON and span >= self.ADJ_WIN_S / 2) or (s in self.adj_sides and frac >= self.ADJ_OFF)) \
+                    and hits and not self._own_sideband(hits):
+                found[s] = (float(np.median([h[2] for h in hits])), float(np.median([h[3] for h in hits])))
         self.adj_sides = found
         self.adj_db = max(db for _, db in found.values()) if found else -60.0
         self._update_notch()
+
+    def _own_sideband(self, hits):
+        """Whether a line near 10 kHz is the station's own sideband (ADJ_TWIN_*): its mirror image
+        about our carrier there too, rising and falling with it."""
+        if len(hits) < self.ADJ_TWIN_N:
+            return False
+        lvl = np.array([h[4] for h in hits])
+        twin = np.array([h[5] for h in hits])
+        if np.median(twin - lvl) < -self.ADJ_TWIN_DB:
+            return False                                 # no twin: a carrier
+        if np.std(lvl) < self.ADJ_STEADY_DB or np.std(twin) < self.ADJ_STEADY_DB:
+            return False                                 # steady: a carrier (two on exact frequencies)
+        return bool(np.corrcoef(lvl, twin)[0, 1] >= self.ADJ_TWIN_CORR)
 
     def _normal_bw(self):
         """Where the filter sits with the Wide key off."""

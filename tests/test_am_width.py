@@ -184,8 +184,10 @@ def station_width():
 
 def neighbours():
     """A station 10 kHz away, found by its carrier: a steady line standing 10 dB over the
-    spectrum around it, seen in half the snapshots of 2 s. The station's own treble there (broad,
-    coming and going) is no neighbour. Its whistle notched at its own pitch, narrowly."""
+    spectrum around it, seen at one pitch in half the snapshots of 2 s. The station's own treble
+    there (broad, coming and going) is no neighbour, nor a note it plays near 10 kHz (its two
+    sidebands rising and falling together), nor notes one after another; two real neighbours
+    that are each other's mirror image still are. Its whistle notched at its own pitch, narrowly."""
     print("\nNeighbours 10 kHz away, and the notch")
     tb = receiver(10200)
     fr = tb._fr
@@ -232,6 +234,32 @@ def neighbours():
     tb.bw = 10200.0
     feed(psd(treble=True), 3.0)
     is_("the neighbours gone: no notch", (tb.adj_sides, tb.notch_on), ({}, False))
+
+    # the owner's C-QUAM station on 1650 kHz (December 2026): notes near 10 kHz in its own program
+    # read as neighbours both sides and held the filter at 7 kHz
+    rng = np.random.default_rng(5)
+
+    def feed_fn(make, secs):
+        for _ in range(int(secs / 0.085)):
+            tb._neighbours(t[0], make(), 1e6)
+            t[0] += 0.085
+    swell = lambda: 10 ** (rng.uniform(-0.4, 0.4))                    # the note's level, coming and going
+    note = lambda f, g: [(f, 2e3 * g), (-f, 2e3 * g * 0.2)]          # both sidebands, 7 dB apart (C-QUAM)
+    feed_fn(lambda: psd(note(9949.0, swell()), treble=True), 3.0)
+    is_("a note the station holds at 9.95 kHz (both sidebands, moving together): no neighbour",
+        tb.adj_sides, {})
+    feed(psd(treble=True), 3.0)
+    seq = [9949.0, 9984.0, 9925.0, 10031.0, 9961.0, 9949.0, 9984.0]
+    for f in seq:                                     # one side only, a new pitch every 0.5 s
+        feed_fn(lambda f=f: psd([(-f, 2e3 * swell())], treble=True), 0.5)
+    is_("notes one after another near 10 kHz, at different pitches: no neighbour", tb.adj_sides, {})
+    feed(psd(treble=True), 3.0)
+    feed(psd([(10000.0, 1e3), (-10000.0, 5e2)], treble=True), 2.5)
+    is_("two stations on their exact frequencies, each the other's mirror image: both found",
+        sorted(tb.adj_sides), [-1, 1])
+    feed(psd(treble=True), 3.0)
+    feed_fn(lambda: psd([(10000.0, 1e3 * swell()), (-10000.0, 5e2 * swell())], treble=True), 3.0)
+    is_("...and fading each on its own, as at night: both found", sorted(tb.adj_sides), [-1, 1])
 
 def quiet():
     """The audio comes down as the C/N falls toward nothing there: 15 dB down at 3 dB C/N or
