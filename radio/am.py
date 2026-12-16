@@ -56,7 +56,7 @@ from gnuradio import gr, blocks, filter, analog
 from gnuradio.filter import firdes
 
 from . import meters as rx_meters
-from .blanker import BlankerBlock, GlitchGateBlock, describe
+from .blanker import BlankerBlock, GlitchGateBlock, GlitchGateCore, describe
 from .sync import SyncLevelBlock
 from .nr import NoiseReducerBlock
 from .hum import HumFinderBlock, HumFinderCore, notch_taps
@@ -426,7 +426,8 @@ class AMReceiver(ChannelReceiver):
         self.k_hilb = filter.fft_filter_fff(1, firdes.hilbert(self.KAHN_HILBERT_N, filter.window.WIN_BLACKMAN_HARRIS))
         c(k_out, self.k_hilb)
         dly = (self.KAHN_HILBERT_N - 1) // 2             # L+R and C-QUAM L-R wait for the Hilbert transformer
-        self.sum_dly = blocks.delay(gr.sizeof_float, dly)
+        # the impulse blanker's other half (below) hands L-R on its own hold later: L+R waits for it too
+        self.sum_dly = blocks.delay(gr.sizeof_float, dly + GlitchGateCore.hold_for(self.ch_rate))
         self.cq_dly = blocks.delay(gr.sizeof_float, dly)
         self.cq_k = blocks.multiply_const_ff(1.0)       # which decoder feeds the matrix
         self.kahn_k = blocks.multiply_const_ff(0.0)
@@ -436,8 +437,9 @@ class AMReceiver(ChannelReceiver):
         self.blend_k = blocks.multiply_const_ff(0.0)
         c(d_out, self.cq_dly, self.cq_k, (self.dec_sum, 0))
         c(self.k_hilb, self.kahn_k, (self.dec_sum, 1))
-        # the impulse blanker's other half: L-R muted for a moment around a carrier glitch.
-        # L-R comes dly samples behind the envelope and phase, so it sees each glitch coming
+        # the impulse blanker's other half: L-R patched across a blip where the carrier turns over,
+        # muted for a moment around a longer glitch. L-R comes dly samples behind the envelope and
+        # phase, so it sees each glitch coming
         self.glitch = GlitchGateBlock(self.ch_rate, dly)
         self.glitch.set_output_multiple(self.ch_rate // 100)
         c(self.dec_sum, (self.glitch, 0))
@@ -915,6 +917,7 @@ class AMReceiver(ChannelReceiver):
         kahn = self.stereo_system == 'kahn'
         self.cq_k.set_k(0.0 if kahn else 1.0)
         self.kahn_k.set_k(1.0 if kahn else 0.0)
+        self.glitch.core.cquam = not kahn               # what C-QUAM can send: its glitch test
         self.pilot_hz = 15 if kahn else 25
 
     def set_blankers(self, impulse, noise):
@@ -1015,7 +1018,9 @@ class AMReceiver(ChannelReceiver):
                 f"   carrier offset {self.carrier_hz:+6.1f} Hz\n"
                 f"Stereo   {'Kahn ISB' if self.stereo_system == 'kahn' else 'C-QUAM'} {st}   "
                 f"pilot {self.pilot_hz} Hz {100 * self.pilot_level:4.1f}% "
-                f"({self.pilot_ratio_db:+5.1f} dB)  blend {self.current_blend:4.2f}\n"
+                f"({self.pilot_ratio_db:+5.1f} dB)  blend {self.current_blend:4.2f}"
+                + (f"   carrier pinched off {self.glitch.core.patched.per_min / 60:.0f} a second, patched"
+                   if self.ib_on and self.glitch.core.patched.per_min >= 30 else '') + "\n"
                 f"Detector {self.detector}: {det}{rest}\n"
                 f"Clean-up {nr}   {hum}\n"
                 f"Clip     {self.clip_pct:6.3f} %   source: {src}"

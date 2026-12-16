@@ -39,9 +39,10 @@ prediction too (a straight line there would chop the stations 10 kHz either side
 BlankerCore is that arithmetic, numpy only (tests/test_blanker.py runs it without GNU Radio);
 BlankerBlock puts it in a flowgraph. blanker_check.py runs it over a recording from the dongle.
 
-GlitchGateCore / GlitchGateBlock mute the AM stereo difference signal for a moment around a
-glitch in the carrier (the envelope all but gone, or the phase further round than C-QUAM ever
-puts it), which tan(phase) would otherwise turn into a loud click in one channel.
+GlitchGateCore / GlitchGateBlock take the clicks out of the AM stereo difference signal where
+the carrier glitches (the phase where the station can't have put it), which tan(phase) would
+otherwise turn into a loud click in one channel: a blip of a few samples patched across, a
+longer glitch muted for a moment.
 """
 
 import collections
@@ -377,19 +378,34 @@ class BlankerCore:
 
 
 class GlitchGateCore:
-    """Mutes the AM stereo difference signal for a moment around a carrier glitch. process(lr,
-    env, ph): lr is the difference signal, `lead` samples behind env (the envelope over the
-    carrier) and ph (the carrier phase), so the gate closes before a glitch reaches it. No
-    delay of its own.
+    """Takes the clicks out of the AM stereo difference signal where the carrier glitches.
+    process(lr, env, ph): lr is the difference signal, `lead` samples behind env (the envelope
+    over the carrier) and ph (the carrier phase), so each glitch is seen coming. The output is
+    lr, `hold` samples later (HOLD_S): enough to see both sides of a short glitch.
 
-    A glitch: the envelope all but gone (over-modulation, a deep fade: the phase there is noise,
-    and it flips over as the envelope passes through nothing), or the phase further round than
-    C-QUAM ever puts it (a carrier phase hit, or the carrier lock thrown off). Either way
-    tan(phase) would turn it into a loud click in one channel."""
+    C-QUAM sends the envelope 1 + L + R and the phase atan((L - R) / (1 + L + R)), so L - R, the
+    envelope times tan(phase), can't be bigger than 2 - |envelope - 1| (L and R full scale at
+    most). A glitch is a sample the station can't have sent:
+      - the phase past 90 degrees: the carrier turned over. An over-modulating station pinches
+        its carrier off on negative peaks, and through the IF filter the phase swings round
+        for a sample or three; heavily processed stations do it many times a second
+      - (C-QUAM) L - R beyond what C-QUAM can send at that envelope, BOUND_MARGIN over: a phase
+        hit, the carrier lock thrown off, or noise where the envelope is all but gone
+    Deep troughs and the large phases that come with them are program: the phase rises toward
+    90 degrees as the envelope falls, with L - R the same. (The first version muted below a
+    tenth of the carrier and past 75 degrees, and on a real station chopped L - R 40 times a
+    second.)
+    What it does with them:
+      - short (SHORT_S at most, gaps of GAP samples joined): patched, the difference signal drawn
+        straight across from PAD samples before to PAD after. A blip of a sample or three
+        leaves no trace, where muting milliseconds around it chops the stereo
+      - longer (a fade, a phase hit): muted, from PRE_S before to POST_S after, on RAMP_S ramps.
+        These are the glitches counted (glitches, n_glitches), as they were; the patched ones
+        are counted apart (patched, n_patched): how often the station pinches off."""
 
-    ENV_MIN   = 0.1            # the envelope below a tenth of the carrier
-    PHASE_MAX = 1.3            # radians (75 degrees): C-QUAM needs about 1.1 for a full-scale
-                               # left or right alone; the decoder clips at 1.2 anyway
+    BOUND_MARGIN = 1.25
+    SHORT_S   = 0.0005
+    GAP, PAD  = 2, 2           # samples
     PRE_S, POST_S, RAMP_S = 0.001, 0.002, 0.0005
 
     def __init__(self, rate, lead, tau_s=15.0):
@@ -397,16 +413,37 @@ class GlitchGateCore:
         self.pre = max(1, int(round(self.PRE_S * rate)))
         self.post = max(1, int(round(self.POST_S * rate)))
         self.ramp = max(2, int(round(self.RAMP_S * rate)))
-        if self.pre + self.ramp > self.lead:
+        self.short = max(1, int(round(self.SHORT_S * rate)))
+        self.hold = self.hold_for(rate)                             # samples of delay
+        if self.pre + self.ramp > self.lead + self.hold:
             raise ValueError('the gate needs more lead than it has')
-        self._hist_n = self.lead + self.post + 2 * self.ramp
-        self._flags = np.zeros(self._hist_n, bool)
-        self._was_shut = False
+        # history kept, by difference-signal sample: a patch's left side, a mute's ramp and post,
+        # and a glitch's length (one longer than the window counts as long)
+        self._K = self.hold + self.post + 2 * self.ramp + 4 * self.short + 16
+        self._lr = np.zeros(self._K, np.float32)
+        self._fl = np.zeros(self._K + self.lead, bool)              # flags, by lr sample
         self.on = False
+        self.cquam = True              # False (Kahn ISB): only the carrier turning over counts
         self.counting = False          # set while the stereo is heard: only then is a glitch news
         self.glitches = EventRate(tau_s)
-        self.n_glitches = 0
+        self.patched = EventRate(tau_s)
+        self.n_glitches = self.n_patched = 0
         self._lock = threading.Lock()
+
+    @classmethod
+    def hold_for(cls, rate):
+        """How many samples late the gate hands the difference signal on, at this rate: enough to
+        see both sides of the longest glitch it patches."""
+        return max(1, int(round(cls.SHORT_S * rate))) + 2 * cls.PAD + cls.GAP + 2
+
+    def flags(self, env, ph):
+        """Which samples the station can't have sent (see the class's notes)."""
+        a = np.abs(ph)
+        bad = a > 0.5 * np.pi
+        if self.cquam:
+            room = self.BOUND_MARGIN * np.clip(2.0 - np.abs(env - 1.0), 0.05, None)
+            bad |= env * np.abs(np.tan(np.minimum(a, 1.5707))) > room
+        return bad
 
     def process(self, lr, env, ph):
         lr = np.asarray(lr, np.float32)
@@ -416,30 +453,69 @@ class GlitchGateCore:
         env = np.asarray(env, np.float32)
         ph = np.asarray(ph, np.float32)
         with self._lock:
-            new = ((env < self.ENV_MIN) | (np.abs(ph) > self.PHASE_MAX)) if self.on else np.zeros(n, bool)
-            fl = np.concatenate((self._flags, new))
-            self._flags = fl[-self._hist_n:]
-            H = self._hist_n
-            j0 = H - self.lead                   # lr[j] lines up with fl[j0 + j]
-            if not fl[j0 - self.post - self.ramp:j0 + n + self.pre + self.ramp].any():
-                self._was_shut = False
-                self.glitches.add(0, n / self.rate)
-                return lr
-            cs = np.concatenate(([0], np.cumsum(fl, dtype=np.int64)))
-            a = np.arange(j0 - self.ramp, j0 + n + self.ramp)
-            shut = (cs[np.minimum(a + self.pre + 1, len(fl))] - cs[np.maximum(a - self.post, 0)]) > 0
-            g = 1.0 - shut.astype(np.float32)
-            gate = np.convolve(g, np.ones(2 * self.ramp + 1) / (2 * self.ramp + 1), 'valid')[:n]
-            s = shut[self.ramp:self.ramp + n]
-            d = np.diff(np.concatenate(([1 if self._was_shut else 0], s.view(np.int8))))
-            new_events = int(np.sum(d == 1))
-            self._was_shut = bool(s[-1])
-            if self.counting:
-                self.n_glitches += new_events
-                self.glitches.add(new_events, n / self.rate)
-            else:
-                self.glitches.add(0, n / self.rate)
-            return (lr * gate).astype(np.float32)
+            return self._process(lr, env, ph, n)
+
+    def _process(self, lr, env, ph, n):
+        K, D = self._K, self.hold
+        new = self.flags(env, ph) if self.on else np.zeros(n, bool)
+        LR = np.concatenate((self._lr, lr))                         # lr samples s - K .. s + n
+        FL = np.concatenate((self._fl, new))                        # flags for s - K .. s + n + lead
+        o0 = K - D                                                  # out: lr samples s - D ..
+        dt = n / self.rate
+        if not FL.any():
+            out = LR[o0:o0 + n].copy()
+            self._keep(LR, FL)
+            self.glitches.add(0, dt)
+            self.patched.add(0, dt)
+            return out
+        # glitches: runs of flags, gaps of GAP or less joined; where each starts and ends (by
+        # position in FL, the same as in LR)
+        idx = np.flatnonzero(FL)
+        brk = np.flatnonzero(np.diff(idx) > self.GAP + 1)
+        starts = idx[np.concatenate(([0], brk + 1))]
+        ends = idx[np.concatenate((brk, [len(idx) - 1]))] + 1
+        # each glitch is dealt with in the one call whose output its patch would begin in
+        known = len(FL)                                             # flags known to here
+        long_fl = np.zeros(len(FL), bool)
+        n_patch = n_long = 0
+        w0, w1 = o0 + self.PAD, o0 + n + self.PAD
+        for a, b in zip(starts, ends):
+            is_long = (b - a > self.short or a == 0 or b + self.GAP + 1 >= known)
+            if is_long:
+                long_fl[a:b] = True
+                n_long += int(w0 <= a < w1)
+            elif w0 <= a < w1:
+                pa, pb = a - self.PAD, min(len(LR) - 1, b + self.PAD)
+                left, right = float(LR[pa - 1]), float(LR[pb])
+                w = (np.arange(1, pb - pa + 1) / (pb - pa + 1)).astype(np.float32)
+                LR[pa:pb] = left + (right - left) * w
+                n_patch += 1
+        # the long ones muted, as the first version muted every glitch: from PRE before to POST
+        # after, on ramps
+        gate = None
+        if long_fl.any():
+            cs = np.concatenate(([0], np.cumsum(long_fl, dtype=np.int64)))
+            a = np.arange(o0 - self.ramp, o0 + n + self.ramp)
+            lo = np.clip(a - self.post, 0, len(long_fl))
+            hi = np.clip(a + self.pre + 1, 0, len(long_fl))
+            shut = (cs[hi] - cs[lo]) > 0
+            if shut.any():
+                g = 1.0 - shut.astype(np.float32)
+                gate = np.convolve(g, np.ones(2 * self.ramp + 1) / (2 * self.ramp + 1), 'valid')[:n]
+        out = LR[o0:o0 + n].copy()
+        if gate is not None:
+            out = (out * gate).astype(np.float32)
+        self._keep(LR, FL)
+        if self.counting:
+            self.n_glitches += n_long
+            self.n_patched += n_patch
+        self.glitches.add(n_long if self.counting else 0, dt)
+        self.patched.add(n_patch if self.counting else 0, dt)
+        return out
+
+    def _keep(self, LR, FL):
+        self._lr = LR[-self._K:]
+        self._fl = FL[-(self._K + self.lead):]
 
 
 if gr is not None:
@@ -464,7 +540,8 @@ if gr is not None:
             return len(x)
 
     class GlitchGateBlock(gr.sync_block):
-        """(difference signal, envelope over carrier, carrier phase) -> gated difference."""
+        """(difference signal, envelope over carrier, carrier phase) -> the difference signal
+        patched and gated, `core.hold` samples late."""
 
         def __init__(self, rate, lead, **kw):
             gr.sync_block.__init__(self, name='glitch_gate',

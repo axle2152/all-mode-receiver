@@ -663,6 +663,26 @@ the monitor, and modes on the tuner.
     median miss. AM stereo: the difference signal muted for about 3 ms around a carrier glitch
     (the envelope under a tenth of the carrier, or the phase past 75 degrees, beyond anything
     C-QUAM sends), counted while the stereo plays.
+    Fixed December 2026, from the owner's recording of a C-QUAM station on 1650 kHz ("excessive
+    distortion in the L-R channel" with the impulse blanker on). The blanker itself never fired
+    (nothing over +300%); the glitch gate muted L-R 41 times a second and took 44% of its energy,
+    28% of the time changed. Those rules were wrong for a real, heavily processed station: its
+    troughs reach the last few percent of the carrier, and C-QUAM's phase rises toward 90 degrees
+    there as it should (L - R the envelope times tan(phase)). The gate now asks what C-QUAM can
+    send: L - R no bigger than 2 - |envelope - 1| (1.25 times that, with margin), and never the
+    phase past 90 degrees (the carrier turned over). The station pinches its carrier off about
+    90 times a second, and through the IF filter the phase swings round for a sample to three:
+    a blip that short is patched across (L - R drawn straight from 2 samples before to 2 after;
+    the gate hands L - R on 32 samples, 0.67 ms, later and L + R waits as long), and only a
+    glitch longer than 0.5 ms is muted as before. Kahn ISB: only the carrier turning over
+    counts. On the recording: L - R changed 1.2% of the time (it was 28%), its level within 6% of
+    the gate off (the old gate cut it 31%), its clicks smaller than with the gate off; nothing
+    muted. The AM readout's Stereo line shows how often the carrier pinches off ("carrier pinched
+    off 90 a second, patched"); the Advanced window's blanker meter still counts only the
+    glitches muted. PMDS was never touched: it hears the channel after the impulse blanker,
+    which patched nothing, and the gate is in the stereo difference alone. The decoder's own
+    limit on the phase (1.2 radians before the tangent) flattens real L - R in the deepest
+    troughs 0.3% of the time on this station: left as it is for now.
   - Advanced: the BLANKER lamp, impulses (and stereo glitches) a minute, the share of the time
     the noise blanker patches; on SSB and CW too now. Settings > Blankers serves both receivers.
   - blanker_check.py, the bench check: records 5 s of a noisy frequency, reports the stations,
@@ -677,7 +697,9 @@ the monitor, and modes on the tuner.
     impulse blanker 10 dB; the same with a local 30 dB stronger 200 kHz away; on USB the
     impulse blanker takes big pulses to the noise and leaves smaller ones to the noise blanker;
     a clean station, +125% peaks and a strong signal keyed on are untouched; over-modulation
-    glitches in AM stereo muted, the loudest click 11 dB down). The trace tool's --lift shows
+    glitches in AM stereo caught, the loudest click 11 dB down; a C-QUAM station with troughs to
+    -98% through the gate as it comes, within 0.03 dB, where the first gate cut its L-R by 13 to
+    17 dB). The trace tool's --lift shows
     the three blocks are all that changed in the AM and HF receivers. On the bench: to be heard
     again.
 - [x] Noise reduction for AM (December 2026): radio/nr.py, the hiss inside the station's width.

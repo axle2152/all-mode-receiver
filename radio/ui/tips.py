@@ -127,7 +127,9 @@ TIPS = dict(
     am_pilot="Strength of the stereo pilot tone that tells the receiver a station is in AM stereo: "
              "25 Hz for C-QUAM, 15 Hz for Kahn ISB.",
     am_ib="Impulse blanker: spikes per minute it patched (envelope spikes beyond +300%, which no legal "
-          "program reaches) plus carrier glitches it muted in the stereo difference while in stereo.",
+          "program reaches) plus carrier glitches it muted in the stereo difference while in stereo. "
+          "The tiny blips where a station pinches its carrier off are smoothed over, not counted here: "
+          "the readout's Stereo line says how often.",
     am_nb="Noise blanker: share of the time it's patching pulses. It raises its own threshold if this "
           "passes 1%, so it never eats the program.",
     hf_ib="Impulse blanker: pulses per minute it patched that stood far out of the band: static "
@@ -184,8 +186,9 @@ TIPS = dict(
              "Forcing one decodes with it whatever the station sends.",
     ib="Catches the huge peaks: static crashes and sparks far beyond anything a station sends. On AM "
        "and shortwave broadcasts that's the envelope over +300%, which no legal program reaches, "
-       "patched before the carrier lock sees it; with AM stereo it also mutes the stereo difference "
-       "for a moment when the carrier glitches. On SSB and CW it takes only pulses standing far out "
+       "patched before the carrier lock sees it; with AM stereo it also smooths over the blips where "
+       "a station pinches its carrier off, and mutes the stereo difference for a moment when the "
+       "carrier glitches for longer. On SSB and CW it takes only pulses standing far out "
        "of the band's noise. It never touches normal program, so it's on by default.",
     nb="For frequent smaller pulses: ignition, electric fences, power-line and switching-supply buzz. "
        "It finds them at the dongle's full bandwidth, where they're tallest, and patches them before "

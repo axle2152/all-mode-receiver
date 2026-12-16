@@ -21,7 +21,10 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   receivers (GNU Radio top blocks); `sync.py` the AM receiver's synchronous detection (its level,
   numpy, tested without GNU Radio, in a Python block); `blanker.py` the impulse and noise blankers AM and HF share
   (a numpy core, tested without GNU Radio, in a Python block; the noise blanker predicts the
-  band, so test it on a band with strong stations, not one station in noise); `nr.py` the AM
+  band, so test it on a band with strong stations, not one station in noise; its glitch gate for
+  AM stereo asks what C-QUAM can send, |L-R| no more than 2 - |envelope - 1|, so test it on a
+  heavily processed station too, whose troughs reach a few percent of the carrier with the
+  phase near 90 degrees, as is legitimate); `nr.py` the AM
   receiver's hiss reduction (told its noise from the C/N reading, numpy, tested without GNU
   Radio) and `hum.py` its hum filter (finds mains hum lines in L+R; the notches are GNU Radio
   biquads in `am.py`); `ui/bandplan.py` the bands, modes and filters behind the

@@ -161,8 +161,9 @@ so switching between them is instant.
 
 - **Impulse blanker**, on unless you turn it off: it catches static crashes and sparks far
   louder than any station sends and patches them out before the radio's filters can stretch
-  them into loud cracks. In AM stereo it also mutes the stereo channel for a moment when the
-  station's carrier glitches, instead of letting it click.
+  them into loud cracks. In AM stereo it also takes out the clicks where the station's carrier
+  glitches: the tiny blips where a loud station pinches its carrier off are smoothed over, and
+  a longer glitch mutes the stereo channel for a moment.
 - **Noise blanker**, off until you need it (LOW, MED or HIGH in Settings): for the steady rattle
   of car ignitions, electric fences, power lines and switching power supplies. It works across
   the dongle's whole bandwidth, where pulses stand out most. It learns what the stations there

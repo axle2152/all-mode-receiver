@@ -13,8 +13,8 @@ stations at full bandwidth; the noise blanker finds them in what its prediction 
 misses, and its patches carry the strong stations through, so the channel comes out 10 dB
 cleaner, while a band with no pulses is left exactly alone. A burst longer than a pulse and a
 signal keyed on are left alone, even across the flowgraph's chunks; set too keen on dense
-noise it backs itself off; and the stereo glitch gate mutes the difference signal around a
-carrier glitch only.
+noise it backs itself off; and the stereo glitch gate leaves what C-QUAM sends alone (deep
+troughs, big phases), patches a pinch-off across and mutes a longer glitch.
 """
 import math
 import os
@@ -276,47 +276,97 @@ def main():
     fs2, lead = 48_000, 512
     n = fs2
     t = np.arange(n) / fs2
-    lr_now = (0.3 * np.sin(2 * np.pi * 1100 * t)).astype(np.float32)
-    lr = np.concatenate((np.zeros(lead, np.float32), lr_now[:-lead]))   # lr runs `lead` behind
+
+    def gate_run(g, lr, env, ph):
+        """lr (running `lead` behind env and ph) through the gate, 10 ms at a time; what comes
+        out, put back in step with lr (the gate hands it on `hold` samples late)."""
+        out = np.concatenate([g.process(lr[i:i + 480], env[i:i + 480], ph[i:i + 480])
+                              for i in range(0, n, 480)])
+        return np.concatenate((out[g.hold:], np.zeros(g.hold, np.float32)))
+
+    def behind(x):
+        return np.concatenate((np.zeros(lead, np.float32), x[:-lead])).astype(np.float32)
+
+    def gate(on=True, counting=True, cquam=True):
+        g = GlitchGateCore(fs2, lead)
+        g.on, g.counting, g.cquam = on, counting, cquam
+        return g
+
+    def decode(env, ph):                               # the receiver's C-QUAM decoder
+        return (env * np.tan(np.clip(ph, -1.2, 1.2))).astype(np.float32)
+
     env = (1.0 + 0.5 * np.sin(2 * np.pi * 300 * t)).astype(np.float32)
     ph = (0.2 * np.sin(2 * np.pi * 1100 * t)).astype(np.float32)
-    g = GlitchGateCore(fs2, lead)
-    g.on, g.counting = True, True
-    out = np.concatenate([g.process(lr[i:i + 480], env[i:i + 480], ph[i:i + 480])
-                          for i in range(0, n, 480)])
-    check('no glitch: the difference signal passes exactly', np.array_equal(out, lr))
-    env2 = env.copy()
+    lr = behind(decode(env, ph))
+    g = gate()
+    out = gate_run(g, lr, env, ph)
+    check('no glitch: the difference signal passes exactly', np.array_equal(out[:-g.hold], lr[:-g.hold]),
+          f'{g.hold} samples late')
+
+    # a heavily processed C-QUAM station (the owner's 1650 kHz, December 2026): L + R down to
+    # -98% where the troughs line up, the phase near 90 degrees there with L - R as it should
+    # be. The first gate took every such trough for a glitch and chopped L - R 40 times a second.
+    left = 0.7 * np.sin(2 * np.pi * 1100 * t)
+    right = 0.28 * np.sin(2 * np.pi * 700 * t + 1.0)
+    env_p = (1.0 + left + right).astype(np.float32)
+    ph_p = np.arctan2(left - right, 1.0 + left + right).astype(np.float32)
+    lr_p = behind(decode(env_p, ph_p))
+    g = gate()
+    out = gate_run(g, lr_p, env_p, ph_p)
+    check('deep troughs and big phases, as C-QUAM sends them: untouched',
+          np.array_equal(out[:-g.hold], lr_p[:-g.hold]) and g.n_glitches == 0 and g.n_patched == 0,
+          f'envelope down to {env_p.min():.3f}, phase to {np.degrees(np.abs(ph_p).max()):.0f} deg; '
+          f'{g.n_patched} patched, {g.n_glitches} muted')
+
+    # the carrier pinched off: through the IF filter its phase swings round for a sample or two
+    env2, ph2 = env.copy(), ph.copy()
     k0 = 20_000
-    env2[k0:k0 + 24] = 0.02                            # the carrier all but gone for 0.5 ms
-    ph2 = ph.copy()
-    ph2[30_000:30_096] += 1.5                          # and a 2 ms phase hit
-    g = GlitchGateCore(fs2, lead)
-    g.on, g.counting = True, True
-    out = np.concatenate([g.process(lr[i:i + 480], env2[i:i + 480], ph2[i:i + 480])
-                          for i in range(0, n, 480)])
-    m = k0 + lead                                      # where the dip is in the lr stream
-    shut = np.abs(out[m - 20:m + 40]).max() < 1e-6
-    away = np.array_equal(out[:m - 200], lr[:m - 200]) and \
-        np.array_equal(out[m + 300:30_000 + lead - 200], lr[m + 300:30_000 + lead - 200]) and \
-        np.array_equal(out[30_096 + lead + 300:], lr[30_096 + lead + 300:])
-    hit = np.abs(out[30_000 + lead:30_096 + lead]).max() < 1e-6
-    check('a dip in the carrier: muted from just before it to just after', shut and away)
-    check('a phase hit (beyond what C-QUAM sends): muted', hit)
-    check('both glitches counted', g.n_glitches == 2, f'{g.n_glitches}')
-    edge = out[m - 60:m - 40]
-    check('the gate closes on a ramp (no click)', np.all(np.abs(edge) <= np.abs(lr[m - 60:m - 40]) + 1e-7)
+    env2[k0:k0 + 2] = 0.04
+    ph2[k0:k0 + 2] = (2.6, -2.9)
+    lr2 = behind(decode(env2, ph2))
+    g = gate()
+    out = gate_run(g, lr2, env2, ph2)
+    m = k0 + lead                                      # where it is in the lr stream
+    clean = behind(decode(env, ph))
+    near = np.abs(out[m - 4:m + 6] - clean[m - 4:m + 6]).max()
+    away = np.array_equal(out[:m - 2], lr2[:m - 2]) and np.array_equal(out[m + 4:-g.hold], lr2[m + 4:-g.hold])
+    check('a pinch-off (2 samples): patched across, nothing else touched', away and near < 0.05,
+          f'off the clean signal by {near:.3f} at most there')
+    check('... counted as patched, not as a glitch muted', g.n_patched == 1 and g.n_glitches == 0,
+          f'{g.n_patched} patched, {g.n_glitches} muted')
+
+    # a phase hit (2 ms, beyond what C-QUAM can send at that envelope)
+    ph3 = ph.copy()
+    ph3[30_000:30_096] += 1.5
+    lr3 = behind(decode(env, ph3))
+    g = gate()
+    out = gate_run(g, lr3, env, ph3)
+    m3 = 30_000 + lead
+    hit = np.abs(out[m3:m3 + 96]).max() < 1e-6
+    away = np.array_equal(out[:m3 - 200], lr3[:m3 - 200]) and np.array_equal(out[m3 + 300:-g.hold], lr3[m3 + 300:-g.hold])
+    check('a phase hit (2 ms): muted from just before it to just after', hit and away)
+    check('... counted', g.n_glitches == 1 and g.n_patched == 0, f'{g.n_glitches} muted, {g.n_patched} patched')
+    edge = out[m3 - 60:m3 - 40]
+    check('the gate closes on a ramp (no click)', np.all(np.abs(edge) <= np.abs(lr3[m3 - 60:m3 - 40]) + 1e-7)
           and np.abs(edge).max() > 0)
-    g = GlitchGateCore(fs2, lead)
-    g.on, g.counting = False, True
-    out = np.concatenate([g.process(lr[i:i + 480], env2[i:i + 480], ph2[i:i + 480])
-                          for i in range(0, n, 480)])
-    check('off: untouched', np.array_equal(out, lr) and g.n_glitches == 0)
-    g = GlitchGateCore(fs2, lead)
-    g.on, g.counting = True, False
-    out = np.concatenate([g.process(lr[i:i + 480], env2[i:i + 480], ph2[i:i + 480])
-                          for i in range(0, n, 480)])
+
+    ph4 = ph.copy()                                    # beyond C-QUAM's limits, short of 90 degrees
+    ph4[30_000:30_096] += 1.2
+    lr4 = behind(decode(env, ph4))
+    g = gate(cquam=False)                              # Kahn ISB: only the carrier turning over counts
+    out = gate_run(g, lr4, env, ph4)
+    g2 = gate()
+    gate_run(g2, lr4, env, ph4)
+    check("Kahn ISB: C-QUAM's limits don't apply", np.array_equal(out[:-g.hold], lr4[:-g.hold])
+          and g2.n_glitches == 1, f'C-QUAM: {g2.n_glitches} muted')
+    g = gate(on=False)
+    out = gate_run(g, lr3, env, ph3)
+    check('off: untouched (the same hold late)', np.array_equal(out[:-g.hold], lr3[:-g.hold])
+          and g.n_glitches == 0)
+    g = gate(counting=False)
+    out = gate_run(g, lr3, env, ph3)
     check('muted but not counted while the stereo is not heard', g.n_glitches == 0
-          and np.abs(out[m - 20:m + 40]).max() < 1e-6)
+          and np.abs(out[m3:m3 + 96]).max() < 1e-6)
 
     print()
     print('all passed' if not failed else f'{failed} FAILED')

@@ -16,8 +16,9 @@ ignition or an electric fence would; a silent sound card keeps what comes out:
     smaller than the local at full bandwidth, yet loud in the weak station's channel. The
     noise blanker, finding them in what its prediction of the band misses, takes them out,
     and leaves the band alone when there are none
-  - AM stereo: the stereo difference signal comes through the glitch gate unchanged, and
-    over-modulation (the carrier turned over) is muted and counted
+  - AM stereo: the stereo difference signal comes through the glitch gate unchanged, deep
+    troughs as C-QUAM sends them too, and over-modulation (the carrier turned over) is caught
+    and counted
   - HF (USB): the clicks with the blankers off and with the impulse blanker; pulses under the
     impulse line left to the noise blanker; a strong signal keyed on isn't taken for a pulse
   - the audio still reaches the sound card steadily
@@ -296,13 +297,27 @@ def main():
     check('in stereo, the difference signal through the gate unchanged',
           on1 and rx.stereo_indicator and abs(gate_on - gate_off) < 0.2,
           f'{gate_on - gate_off:+.2f} dB, stereo {rx.stereo_indicator}')
+    # a heavily processed station (the owner's 1650 kHz, December 2026): L + R down to -98% where
+    # the troughs line up, the phase near 90 degrees there, as C-QUAM sends it. The first gate
+    # took the troughs for glitches and chopped L - R 40 times a second.
+    left, right = 0.7 * np.sin(2 * np.pi * tone * t), 0.28 * np.sin(2 * np.pi * 700 * t + 1.0)
+    env_p = 1.0 + left + right
+    cq_p = 0.1 * env_p * np.exp(1j * (np.arctan2(left - right, env_p) + 0.04 * np.sin(2 * np.pi * 25 * t)))
+    rx, l5, r5, _ = play('AM', cq_p, n0, None, impulse=False, setup=stereo)
+    rx, l6, r6, _ = play('AM', cq_p, n0, None, impulse=True, setup=stereo)
+    d1 = tone_db(l6 - r6, tone) - tone_db(l5 - r5, tone)
+    d2 = tone_db(l6 - r6, 700) - tone_db(l5 - r5, 700)
+    check('deep troughs and big phases, as C-QUAM sends them: L-R as it comes',
+          abs(d1) < 0.3 and abs(d2) < 0.3 and rx.glitch.core.n_glitches == 0,
+          f'{d1:+.2f} / {d2:+.2f} dB, {rx.glitch.core.n_glitches} muted, {rx.glitch.core.n_patched} patched')
     dips = np.ones(len(t))
     for k in range(int(3.0 * FS), len(t) - FS // 2, FS // 4):  # from 3 s, 4 a second: the
         dips[k:k + 24] = -0.3 * np.sin(np.pi * np.arange(24) / 24)   # envelope driven through
     rx, l3, r3, st = play('AM', cq * dips, n0, None, impulse=True, setup=stereo)   # nothing
-    check('over-modulation (the carrier turned over for 0.5 ms): muted, counted',
-          rx.glitch.core.n_glitches >= 5 and st[2] > 10,
-          f'{rx.glitch.core.n_glitches} glitches, {st[2]:.0f} a minute')
+    g = rx.glitch.core
+    check('over-modulation (the carrier turned over for 0.5 ms): caught, counted',
+          g.n_glitches + g.n_patched >= 5 and st[2] + g.patched.per_min > 10,
+          f'{g.n_glitches} muted, {g.n_patched} patched, {st[2] + g.patched.per_min:.0f} a minute')
     rx, l4, r4, st = play('AM', cq * dips, n0, None, impulse=False, setup=stereo)
     d_on = peak_click_db(l3 - r3, tone, start=3.0)
     d_off = peak_click_db(l4 - r4, tone, start=3.0)
