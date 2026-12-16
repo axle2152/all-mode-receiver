@@ -38,7 +38,8 @@ from .settings import SettingsWindow
 from .tables import FREQ_ATTR, RX_CLASS, MENU_GROUPS, TUNER_BANDS
 from .theme import (
     ADV_KEY, BANDS_KEY, DIRECT_KEY, FINE_DN, FINE_UP, TUNER_BAND_KEYS, BANDS_H, BASE_H, BASE_W,
-    COLOR_PANEL, CRT_BOX, CRT_WIN, FILTER_DN, FILTER_UP, GROUP_KEYS, MENU_BOX, MENU_WIN, N_SOFT,
+    COLOR_DEFAULTS, COLOR_PANEL, CRT_BOX, CRT_WIN, FILTER_DN, FILTER_UP, GROUP_KEYS, MENU_BOX,
+    MENU_WIN, N_SOFT, PLAIN_FINISH, theme_colors, theme_plain,
     REV_KEY, SOFT_X0, SOFT_X1, SOFT_Y, SQL_DN, SQL_UP, TONE_KEY, ECHO_KEY, FINISHES, FREEZE_KEY,
     HOLD_KEY, IF_KEY, KEY_PX, LABEL_PX, LABEL_Y, LOWER_LABEL_Y, MEM_KEY, METER_KEY, MONITOR_KEY,
     MONO_KEY, MPX_KEY, PAD_GAP, PAD_PX, PAD_ROWS, PAD_W, PAD_X, PLAY_KEY, POWER_KEY, PPM_KEY,
@@ -61,6 +62,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         self.root, self.s = root, scale
         saved = self._load_settings()                   # the settings file (persist.SETTINGS), and
         self._apply_settings(saved, self._load_head_unit_settings())   # each setting's attribute
+        self.theme_tweaks['classic'] = saved.get('colors', {})         # (CLASSIC's: as before themes)
         if rf_gain is not None:                         # the command line's, over the file's
             self.rf_gain = rf_gain
         if agc is not None:
@@ -412,20 +414,21 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         self._mplate_item = mc.create_image(0, 0, anchor='nw')
         self._render_plates()
 
-        self.vfd = TunerVfd(s, self._colors_for('tuner'))
+        plain = self._plain_look()
+        self.vfd = TunerVfd(s, self._colors_for('tuner'), plain)
         self.vfd_item = c.create_image(round(VFD_BOX[0] * s), round(VFD_BOX[1] * s), anchor='nw')
         for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
             c.bind(seq, self._wheel)
         c.tag_bind(self.vfd_item, '<ButtonRelease-1>', self._vfd_click)
 
-        self.mvfd = MonitorVfd(s, self._colors_for('monitor'))
+        self.mvfd = MonitorVfd(s, self._colors_for('monitor'), plain)
         self.vfd.glow = self.mvfd.glow = self.glow
         self.mvfd_item = mc.create_image(round(VFD_BOX[0] * s), round(VFD_BOX[1] * s), anchor='nw')
         self.crt = Crt(s)
         self._crt_shown = None                          # the scope's frame on the screen now
-        self.crt.set_colors(self._colors_for('screen'))
+        self.crt.set_colors(self._colors_for('screen'), plain)
         self.crt_item = mc.create_image(round(CRT_BOX[0] * s), round(CRT_BOX[1] * s), anchor='nw')
-        self.menu = MenuVfd(s, self._colors_for('tuner'))
+        self.menu = MenuVfd(s, self._colors_for('tuner'), plain)
         self.menu.glow = self.glow
         self.menu_item = bc.create_image(round(MENU_BOX[0] * s), round(MENU_BOX[1] * s), anchor='nw')
         self._menu_shown = None
@@ -514,18 +517,41 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         self._refresh_vfd(force=True)
         self._refresh_menu(force=True)
 
+    @property
+    def colors(self):
+        """The colours changed on top of the theme in use (Settings > Colours' swatches), by key.
+        Each theme keeps its own (theme_tweaks); CLASSIC's are the settings file's 'colors'."""
+        return self.theme_tweaks.setdefault(self.color_theme, {})
+
+    @colors.setter
+    def colors(self, d):
+        self.theme_tweaks[self.color_theme] = d
+
     def _colors_for(self, panel):
-        return {k: v for k, v in self.colors.items() if COLOR_PANEL.get(k) == panel}
+        """A display's colours over the defaults: its theme's, and any changed on top of it."""
+        out = {k: v for k, v in theme_colors(self.color_theme).items()
+               if COLOR_PANEL[k] == panel and v and v != COLOR_DEFAULTS[k]}
+        out.update((k, v) for k, v in self.colors.items() if COLOR_PANEL.get(k) == panel)
+        return out
+
+    def _plain_look(self):
+        """The high-contrast theme: the displays plain, the panels black."""
+        return theme_plain(self.color_theme)
+
+    def _finish_now(self):
+        """The panels' finish: the high-contrast theme's black while it's chosen, else Settings'."""
+        return PLAIN_FINISH if self._plain_look() else self.finish
 
     def _render_plates(self):
         s = self.s
-        self._ink = FINISHES[self.finish]               # the printing, lips and wells for the finish
+        finish = self._finish_now()
+        self._ink = FINISHES[finish]                    # the printing, lips and wells for the finish
         W, H = round(BASE_W * s), round(BASE_H * s)
         for kind, item, canvas, bh, seed in (('tuner', self._plate_item, self.canvas, BASE_H, 11),
                                              ('bands', self._bplate_item, self.bcanvas, BANDS_H, 31),
                                              ('monitor', self._mplate_item, self.mcanvas, BASE_H, 23)):
             H = round(bh * s)
-            plate = panel_plate(self.finish, W, H, s, seed=seed).convert('RGBA')
+            plate = panel_plate(finish, W, H, s, seed=seed).convert('RGBA')
             art = Image.new('RGBA', (round(BASE_W * s * SS), round(bh * s * SS)), (0, 0, 0, 0))
             d = ImageDraw.Draw(art)
             {'tuner': self._draw_tuner_panel, 'bands': self._draw_menu_panel,

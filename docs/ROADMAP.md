@@ -8,12 +8,13 @@ sound as good as the signal allows, clean up what it can, play at a correct, con
 and have meters and visuals for casual listeners, broadcast people, and hams and shortwave
 listeners alike.
 
-**Next up:** Phase 6C is done but for the bench (the HackRF now, the Airspy HF+ once there's
-one). Then, in whatever order the owner picks: Phase 6D, a radio anyone can use (the glow fix
-and colour themes are the smallest start, then the radio speaking, then voice commands and
-captions); SCA on FM (Phase 6); and the rest of Phases 6 and 6B: noise reduction for SSB and
-CW, DCS for narrowband FM, and cancelling AM's neighbours either side. Phases 0 to 5 are done
-(regions and tuning steps in December 2026; the split layout for small screens is the one
+**Next up:** Phase 6C is done but for the bench (the HackRF works; the Airspy HF+ once there's
+one). Phase 6D, a radio anyone can use, has begun: colour themes, high contrast, colour-blind
+themes and the glow fix are in (December 2026). Next there: larger text in the Settings and
+Advanced windows, then the radio speaking, then voice commands and captions. Then, in whatever
+order the owner picks: SCA on FM (Phase 6), and the rest of Phases 6 and 6B: noise reduction for
+SSB and CW, DCS for narrowband FM, and cancelling AM's neighbours either side. Phases 0 to 5 are
+done (regions and tuning steps in December 2026; the split layout for small screens is the one
 left), and Phase 6's HF and narrowband FM receivers and blankers.
 
 ## Phase 0: Linux and the README (done)
@@ -1013,6 +1014,9 @@ what rates, which is most of what another SDR needs.
   - For the bench: the HackRF on FM, shortwave and 2 m, its rates and the amp left off; the
     tuner AGC's ceilings on it (`devices.AGC_MAX`, a first guess: FM 64 dB, the others 80); the
     Clip reading through the front end (its filters soften the rails). The HF+ once there's one.
+    On the bench (December 2026): the HackRF works fine, and on medium wave it's as weak as
+    expected (no preselector, 8 bits, poor below about 10 MHz), worse than the owner hoped. An
+    Airspy HF+ Discovery is on his list, and maybe Airspy's passive loop antenna (the YouLoop).
   - [ ] The HF+'s attenuator, LNA and AGC switch: SoapySDR (driver=airspyhf) has them where
     osmosdr hasn't. Its preselector and dynamic range are why to have one, so worth it once one
     is on the bench.
@@ -1042,37 +1046,51 @@ target worth taking:
 - text that can be enlarged
 - nothing that flashes more than 3 times a second
 
-Tests can check most of this on every theme.
+Tests can check most of this on every theme. The owner's aim (December 2026): meet or exceed the
+standards wherever it's possible, though nothing requires it.
 
 **Seeing the window** (low vision, colour blindness)
 
-- [ ] Colour themes in place of 49 swatches. Settings > Colours has a swatch for every lit
+- [x] Colour themes in place of 49 swatches. Settings > Colours had a swatch for every lit
   element of the three displays (25 on the tuner, 21 on the monitor, 3 on the scope screen):
-  too many to set by hand. A theme sets them all at once: the blue-green VFD of today, amber,
-  green, white, and the accessibility themes below. It's a table in `theme.py`, as the panel
-  finishes are (`FINISHES`). The swatches stay, under the themes, for anyone who wants to change
-  one colour: changing one makes the theme CUSTOM.
-- [ ] High contrast: white or yellow on black, with no unlit segments showing through, no glow,
-  and no glass texture or reflections. The panel is flat black with white printing (or the
-  reverse), and the meters are solid bars. A test measures each theme's colours against its
-  background (WCAG's 4.5 and 3 to 1).
-- [ ] Colour-blind friendly themes. The window's one meaning-by-colour today is the "hot"
-  orange-red (REC, OVER, L/R above 0 dBFS, MOD above 100%) against the blue-green phosphor.
-  Choose themes whose colours stay apart for the common red-green kinds of colour blindness
-  (deuteranopia, protanopia) and for blue-yellow (tritanopia). Whatever the theme, nothing is
-  told by colour alone: a hot zone also gets a scale mark or a word (OVER already is one).
-  Checked by simulating each kind on screenshots (the Machado 2009 matrices) and measuring the
-  difference that's left.
-- [ ] The glass glow washes colour out (the owner, December 2026: it blows out the colour and
-  makes things too bright). From the code: `vfd.py` adds the glow (a halo and two hazes) on top
-  of the lit elements themselves, not only around them. It then clips red, green and blue at
-  full each on its own, so a bright element's strongest colour hits the ceiling while the others
-  keep rising, and colours go pale toward white. Fix:
-  - put the glow around the elements rather than on them, or blend it as light through glass
-    adds (a "screen" blend, which never passes full)
-  - limit brightness by scaling all three together, so a colour keeps its hue
-  - check the scope screen's trace glow (`crt.py`) the same way
-  Proven by pixel comparison: with the glow at 0, unchanged.
+  too many to set by hand. Done (December 2026): a THEME row sets them all at once, CLASSIC (the
+  blue-green of before), AMBER, GREEN, BLUE, WHITE, COLOUR-SAFE and HIGH CONTRAST (`theme.THEMES`,
+  each from a few colours: lit, hot and the scope's three). The swatches stay under the themes
+  for anyone who wants to change one colour, and a colour changed on top of a theme is kept for
+  that theme alone, so trying another loses nothing (THEME'S under a display puts it back). The
+  settings file's `colors` stays CLASSIC's, as before themes, so an older copy still reads it.
+- [x] High contrast. Done (December 2026) as the HIGH CONTRAST theme: white, with warnings in
+  orange (white and yellow came too close for blue-yellow colour blindness), on dark glass with
+  nothing else on it. No unlit segments showing through, no reflections, no glow, and no mesh or
+  filament wires: the lit elements are flat, the meters solid bars. The panels go black with
+  white printing (a BLACK finish, chosen for you while the theme is, the Finish and Glass glow
+  settings set aside until another theme). Lit elements at 8.2 to 1 or better on the glass
+  (AAA asks 7), 15 to 1 as drawn. Still its own dark grey: the Settings and Advanced windows
+  (with the larger text below).
+- [x] Colour-blind friendly themes. The window's one meaning-by-colour is the "hot" colour (REC,
+  OVER, L/R above 0 dBFS, MOD above 100%) against the display's own. Done (December 2026):
+  `tests/test_themes.py` simulates the three kinds of colour blindness (Machado 2009, full
+  severity: protanopia, deuteranopia, tritanopia) and measures how far apart hot and lit stay
+  (CIELAB dE). Every theme keeps them apart by 20 or more for every kind (CLASSIC: 39 at its
+  closest), COLOUR-SAFE (sky blue and orange) by 92 or more, HIGH CONTRAST by 59. And nothing is
+  told by colour alone already: REC and OVER are words, and the bars' hot zones start at the
+  scale's 0 and 100.
+- [x] Contrast throughout (WCAG AA), done December 2026, checked by `tests/test_themes.py` for
+  every theme and finish where the window's reflection on the glass is brightest. Lit elements
+  4.5 to 1 or better on the glass, and 3 to 1 against their own unlit segments. The scope's
+  scale lines at 3 to 1 (CLASSIC's were 2.0: a little brighter now). The panels' printing at 4.5
+  to 1 where each plate is brightest, the softer notes included: they were 3.0 to 4.4, now a
+  little darker on silver and champagne and lighter on gunmetal and woodgrain.
+- [x] The glass glow washed colour out (the owner, December 2026: it blew out the colour and
+  made things too bright). The cause: every display clipped red, green and blue at full each on
+  its own, after adding the glow on top of the lit elements themselves (and each element's own
+  near glow took it past full even with the glow at 0). A bright element's strongest colour
+  stopped at the ceiling while the others kept rising, so teal went white, amber yellow and red
+  pink. Done: `art.light_image` eases a pixel past 200 toward full with its three colours
+  scaled together, so a colour keeps its hue at any glow; the tuner, monitor and Bands & Modes
+  displays and the scope screen all draw through it. On the lit elements at the default glow
+  (0.8): the colour's drift (of 1) teal 0.22 to 0.006, amber 0.28 to 0.05; pixels washed to two
+  colours at full, 74% to none. The halo around the elements is as it was. About 1 ms a frame.
 - [ ] Larger text everywhere. Settings > Panel > Size already scales the main window, but the
   Settings and Advanced windows' lettering is fixed at 8 and 9 points (31 places). It should
   follow the size, so those windows grow with it.
@@ -1109,8 +1127,9 @@ Tests can check most of this on every theme.
     - presets by number or by name
 
     The commands come from the same table the keys use, so nothing exists only by voice.
-  - Listening: a push-to-talk key (one big key, a USB foot switch or a remote's button), not
-    always listening. The microphone would hear the radio's own audio, so the radio mutes while
+  - Listening: a push-to-talk key, not always listening. The owner's idea (December 2026): the
+    spacebar, then a short chime, then the command. A USB foot switch or a remote's button
+    could do the same. The microphone would hear the radio's own audio, so the radio mutes while
     the key is held. It answers in speech ("96.1 FM, stereo, strong signal"). A wake word
     ("Radio, ...") can come later.
   - A real tuning knob: a USB knob (the inexpensive volume knobs that act as a keyboard, or a

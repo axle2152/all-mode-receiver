@@ -23,7 +23,7 @@ from .constants import (
     SSB_STEPS, _ASSET_DIR, UI_SIZES)
 from . import smeter
 from . import bandplan as BP
-from .theme import COLOR_DEFAULTS, FINISHES, PRESET_NAME_N
+from .theme import COLOR_DEFAULTS, FINISHES, PRESET_NAME_N, THEMES
 from .tables import FREQ_ATTR, MENU_GROUPS
 
 MISSING = object()                      # a check's answer for "not a value of this setting"
@@ -162,6 +162,18 @@ def _colors(w, v):
             if k in COLOR_DEFAULTS and isinstance(x, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', x)}
 
 
+def _theme_colors(w, v):
+    """The colours changed on top of each theme but CLASSIC (whose are 'colors', as before themes)."""
+    if not isinstance(v, dict):
+        return MISSING
+    out = {}
+    for name, x in v.items():
+        c = _colors(w, x) if name in THEMES and name != 'classic' else MISSING
+        if c is not MISSING and c:
+            out[name] = c
+    return out
+
+
 def _meter_view(w, v):
     if not isinstance(v, dict):
         return MISSING
@@ -248,7 +260,11 @@ SETTINGS = (
     _choice('am_nb', 'am_nb', 'off', ('off', 'low', 'med', 'high')),
     _plain('am_normal_hz', 'am_normal_hz', 8000, _am_normal_hz, int),
     _flag('am_auto_width', 'am_auto_width', True),
-    _plain('colors', 'colors', lambda w, s: {}, _colors, _sorted),
+    _choice('color_theme', 'color_theme', 'classic', THEMES),                # Settings > Colours
+    Setting('colors', None, None, _colors,                                   # CLASSIC's changed colours
+            lambda w: _sorted(w.theme_tweaks.get('classic', {}))),
+    _plain('theme_colors', 'theme_tweaks', lambda w, s: {}, _theme_colors,   # the other themes'
+           lambda d: {name: _sorted(c) for name, c in sorted(d.items()) if name != 'classic' and c}),
     _plain('meter_view', 'meter_view', lambda w, s: {'AM': 'Q', 'FM': 'Q'}, _meter_view, _sorted),   # 'S' or 'Q'
     _plain('smeter_cal', 'smeter_cal', lambda w, s: {}, _smeter_cal,         # input path -> {'db', 'mhz'}
            lambda d: {p: dict(c) for p, c in sorted(d.items())}),

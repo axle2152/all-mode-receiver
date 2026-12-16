@@ -192,8 +192,13 @@ so switching between them is instant.
   station's call letters, programme type (Country, News, Top 40...) and name above, its
   RadioText (song and artist, and the like) across the row below.
 - The look is yours to change: the panels' finish (brushed silver, dark gunmetal, champagne,
-  or walnut woodgrain like an early-80s video recorder), the colour of every lit element, the
-  glow of the glass, even hand-drawn digits for the frequency display.
+  walnut woodgrain like an early-80s video recorder, or black), a colour theme for every display
+  at once (the classic blue-green, amber, green, blue or white), the colour of any one lit
+  element on top of it, the glow of the glass, even hand-drawn digits for the frequency display.
+- Easy to read for everyone: every theme and finish meets the contrast that the WCAG
+  accessibility guidelines ask for. The COLOUR-SAFE theme (sky blue, with warnings in orange)
+  stays clear for every common kind of colour blindness. HIGH CONTRAST is white and orange on
+  black, with nothing else on the glass and the panels black.
 - It remembers your station, presets and settings.
 
 ### Recording and playing back
@@ -373,6 +378,7 @@ samples:
     python3 tests/test_am_width.py       # the AM filter follows the width settings and the Wide key
     python3 tests/test_addons.py         # add-ons plug in; a missing or broken one stays harmless
     python3 tests/test_display.py        # the frequency display reads every band right
+    python3 tests/test_themes.py         # the colour themes and finishes: contrast, colour blindness
     python3 tests/test_bandplan.py       # the bands, their usual modes, channels and repeater offsets
     python3 tests/test_agc.py            # the SSB/CW AGC: steady level, no overshoot, hang and decay
     python3 tests/test_nr.py             # AM hiss reduction: hiss down, tones and program kept

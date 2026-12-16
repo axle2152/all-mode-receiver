@@ -123,6 +123,7 @@ Run before every commit:
     python3 tests/test_am_width.py
     python3 tests/test_addons.py
     python3 tests/test_display.py
+    python3 tests/test_themes.py          # colour themes and finishes: WCAG contrast, colour blindness, glow
     python3 tests/test_bandplan.py
     python3 tests/test_agc.py
     python3 tests/test_blanker.py
@@ -175,6 +176,15 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 - The panels come in finishes (Settings > Panel > Finish: `theme.FINISHES`, the plates from
   `art.panel_plate`): draw printing, lips and wells in the finish's colours (`self._ink` in
   `app.py`), never in fixed ones, so they read on dark metal and woodgrain as on silver.
+  The HIGH CONTRAST theme puts the panels in black while it's chosen (`_finish_now()`).
+- The displays' colours come from a theme (Settings > Colours: `theme.THEMES`, expanded by
+  `theme_colors`), with any swatch changed on top of it kept per theme (`theme_tweaks`; the
+  `colors` property is the theme in use's; the settings file's `colors` stays CLASSIC's, as
+  before themes). The owner's aim is to meet or exceed the accessibility standards (WCAG 2 AA,
+  AAA for HIGH CONTRAST): a new colour, finish or printing has to pass `tests/test_themes.py`.
+  A display turns its light into pixels through `art.light_image`, which eases a bright pixel
+  toward full with its colour kept: never clip red, green and blue at 255 each on its own
+  (that washed every colour toward white under the glow).
 - The displays are drawn on whole pixels at 100% (the owner's wish: nothing soft at 1:1). The dot
   matrix's dots are 2 px, 3 px apart (`vfd.dot_grid`; other sizes snap down to whole pixels), a
   character 18 px: the tuner holds 31 a row, Bands & Modes 50 (five over each soft key, labels of

@@ -16,8 +16,8 @@ from .. import devices
 from .. import recorder as REC
 from .backend import RECEIVERS, band_has
 from .constants import AM_WIDTHS, N_CHANNELS, OUTPUT_DB_CHOICES, SSB_FINES, SSB_STEPS, UI_SIZES
-from .theme import (BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, FACE_FG, PRESET_NAME_N,
-                    FINISH_NAMES)
+from .theme import (BUTTON_SMALL, COLOR_ITEMS, COLOR_PANEL, FACE_FG, PRESET_NAME_N, FINISH_NAMES,
+                    THEME_NAMES, theme_colors)
 from .tips import TIPS
 from .widgets import SilverButton
 
@@ -340,11 +340,13 @@ class SettingsWindow:
         be.bind('<FocusOut>', lambda e: self._badge_changed())
         r = row(t, 'FINISH')
         self._finish_var = tk.StringVar(value=self.finish)
+        self._finish_btns = []
         for val, txt in FINISH_NAMES:
             w = tk.Radiobutton(r, text=txt, value=val, variable=self._finish_var, width=12,
                                command=self._finish_changed, **rb)
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['finish'])
+            self._finish_btns.append(w)
         r = row(t, 'SIZE')
         self._size_var = tk.StringVar(value=str(self.ui_size))
         for size in UI_SIZES:
@@ -401,7 +403,11 @@ class SettingsWindow:
                       highlightthickness=0, font=('Courier', 8), command=self._glow_changed)
         sc.pack(side=tk.LEFT)
         tips.bind(sc, TIPS['glow'])
+        self._glow_scale = sc
         tk.Label(r, text='%', **lab).pack(side=tk.LEFT)
+        self._plain_note = tk.Label(r, text='', font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P)
+        self._plain_note.pack(side=tk.LEFT, padx=(14, 0))
+        self._plain_controls()
         r = row(t, 'RDS LEVEL')
         self._rdss_var = tk.StringVar(value=self.rds_scale)
         for mo, txt in (('standard', 'IEC 62106'), ('stereo_tool', 'STEREO TOOL')):
@@ -487,8 +493,20 @@ class SettingsWindow:
 
 
     def _settings_colors(self, t, kit):
-        """Colours: a swatch for each of the displays' colours, by display."""
+        """Colours: a theme for every display at once, then a swatch for each of the displays'
+        colours, by display. A colour changed on top of a theme is kept for that theme."""
         tips, P, rb, cb, lab, row = kit
+        r = row(t, 'THEME')
+        self._theme_var = tk.StringVar(value=self.color_theme)
+        keys = tk.Frame(r, bg=P)
+        keys.pack(side=tk.LEFT)
+        for i, (val, txt) in enumerate(THEME_NAMES):
+            w = tk.Radiobutton(keys, text=txt, value=val, variable=self._theme_var, width=14,
+                               command=self._theme_changed, **rb)
+            w.grid(row=i // 4, column=i % 4, padx=1, pady=1)
+            tips.bind(w, TIPS['theme'])
+        self._theme_note = tk.Label(t, text='', font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P)
+        self._theme_note.pack(anchor='w', pady=(4, 0))
         cols = tk.Frame(t, bg=P)
         cols.pack(anchor='w', pady=(4, 0))
         self._swatches = {}
@@ -510,10 +528,12 @@ class SettingsWindow:
                     sw.bind(seq, lambda e, k=key: self._reset_color(k))
                 tips.bind(sw, TIPS['swatch'])
                 self._swatches[key] = (sw, tx, label)
-            tk.Button(col, text='DEFAULTS', font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', relief=tk.FLAT,
-                      activebackground='#3a3a3a', activeforeground='#ffffff',
-                      command=lambda pn=panel: self._reset_panel(pn)).pack(anchor='w', pady=(8, 0))
-        tk.Label(t, text='Click a swatch to choose its colour; right-click it for the default.',
+            b = tk.Button(col, text="THEME'S", font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', relief=tk.FLAT,
+                          activebackground='#3a3a3a', activeforeground='#ffffff',
+                          command=lambda pn=panel: self._reset_panel(pn))
+            b.pack(anchor='w', pady=(8, 0))
+            tips.bind(b, TIPS['theme_reset'])
+        tk.Label(t, text="Click a swatch to choose its colour; right-click it for the theme's.",
                  font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P).pack(anchor='w', pady=(10, 0))
         self._refresh_swatches()
 
@@ -683,17 +703,22 @@ class SettingsWindow:
         self._update_gain_label(self.rf_gain)
 
     def _swatch_colour(self, key):
-        if key == 'hold' and 'hold' not in self.colors:
-            return None
-        return self.colors.get(key) or COLOR_DEFAULTS[key]
+        """A colour as the displays show it: changed on top of the theme, else the theme's (None: the
+        peak-hold marker, which takes its bar's)."""
+        return self.colors.get(key) or theme_colors(self.color_theme)[key]
 
     def _refresh_swatches(self):
+        n = len(self.colors)
+        name = dict(THEME_NAMES)[self.color_theme]
+        self._theme_note.config(text='' if not n else
+                                f"{n} colour{'s' if n > 1 else ''} changed on top of {name}: THEME'S under a "
+                                f"display puts it back.")
         for key, (sw, tx, label) in self._swatches.items():
             sw.delete('all')
             c = self._swatch_colour(key)
             if c is None:                              # peak hold: takes the bar's colour
-                a = self.colors.get('lr') or COLOR_DEFAULTS['lr']
-                b = self.colors.get('lr_hot') or COLOR_DEFAULTS['lr_hot']
+                a = self._swatch_colour('lr')
+                b = self._swatch_colour('lr_hot')
                 sw.create_rectangle(0, 0, 17, 17, fill=a, outline='')
                 sw.create_rectangle(17, 0, 36, 17, fill=b, outline='')
                 tx.config(text=label + '  (same as bar)')
@@ -703,7 +728,7 @@ class SettingsWindow:
 
     def _pick_color(self, key, label):
         from tkinter import colorchooser
-        cur = self._swatch_colour(key) or self.colors.get('lr') or COLOR_DEFAULTS['lr']
+        cur = self._swatch_colour(key) or self._swatch_colour('lr')
         _, h = colorchooser.askcolor(color=cur, parent=self._set, title=f'Colour: {label}')
         if h:
             self.colors[key] = h.lower()
@@ -720,26 +745,54 @@ class SettingsWindow:
             self._colors_changed(panel)
 
     def _colors_changed(self, panel):
-        """Recolour the display a colour belongs to (cached, so it's quick)."""
+        """Recolour the display a colour belongs to."""
+        self._recolour((panel,))
+
+    def _recolour(self, panels, plain=None):
+        """Recolour displays (cached, so it's quick) and save. plain: the high-contrast look, when
+        the theme has changed it (None: as it is)."""
         self._refresh_swatches()
         for w in (self.root, self._set):
             w.config(cursor='watch')
         self.root.update_idletasks()
         try:
-            if panel == 'tuner':
-                self.vfd.set_colors(self._colors_for('tuner'))
-                self.menu.set_colors(self._colors_for('tuner'))
+            if 'tuner' in panels:
+                self.vfd.set_colors(self._colors_for('tuner'), plain)
+                self.menu.set_colors(self._colors_for('tuner'), plain)
                 self._refresh_vfd(force=True)
                 self._refresh_menu(force=True)
-            elif panel == 'monitor':
-                self.mvfd.set_colors(self._colors_for('monitor'))
+            if 'monitor' in panels:
+                self.mvfd.set_colors(self._colors_for('monitor'), plain)
                 self._mshown = None
-            else:
-                self.crt.set_colors(self._colors_for('screen'))
+            if 'screen' in panels:
+                self.crt.set_colors(self._colors_for('screen'), plain)
         finally:
             for w in (self.root, self._set):
                 w.config(cursor='')
         self._save_settings()
+
+    def _theme_changed(self):
+        """Settings > Colours > Theme: every display in it (with its own changed colours, if any),
+        and for HIGH CONTRAST the plain displays and the black panels."""
+        name = self._theme_var.get()
+        if name == self.color_theme:
+            return
+        was = self._plain_look()
+        self.color_theme = name
+        plain = self._plain_look()
+        self._recolour(('tuner', 'monitor', 'screen'), plain)
+        if plain != was:
+            self._render_plates()
+            self._plain_controls()
+
+    def _plain_controls(self):
+        """Settings > Panel's finish and glass glow: set aside while HIGH CONTRAST is the theme."""
+        plain = self._plain_look()
+        state = tk.DISABLED if plain else tk.NORMAL
+        for w in self._finish_btns:
+            w.config(state=state)
+        self._glow_scale.config(state=state)
+        self._plain_note.config(text='High contrast: black panels, no glow' if plain else '')
 
     def _override_changed(self):
         self.override = bool(self._ovr_var.get())

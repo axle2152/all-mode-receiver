@@ -7,7 +7,7 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .art import SEGMENTS, down2d, glass_layers, segment_polys
+from .art import SEGMENTS, down2d, glass_layers, light_image, segment_polys
 from .constants import (
     BLOOM_A1, BLOOM_A2, BLOOM_A3, BLOOM_R1, BLOOM_R2, BLOOM_R3, GLOW_DEFAULT, SIG_STEPS,
     _ASSET_DIR)
@@ -108,8 +108,9 @@ class VfdBase:
     BOX = VFD_BOX
     SEED = 3
 
-    def __init__(self, s, colors=None):
-        """colors: {group: '#rrggbb'} overrides of COLOR_DEFAULTS."""
+    def __init__(self, s, colors=None, plain=False):
+        """colors: {group: '#rrggbb'} overrides of COLOR_DEFAULTS; plain: the high-contrast look
+        (set_colors)."""
         self.s = s
         self.k = k = s * SS
         x0, y0, x1, y1 = self.BOX
@@ -148,23 +149,34 @@ class VfdBase:
             self._draw_element(gd, im, key)
         self._ghost_layers = {g: down2d(np.asarray(im, np.float32) / 255.0 * T) for g, (im, _) in masks.items()}
         self._base0 = down2d(self.tube * T[..., None] + A)
+        self._plain0 = None                             # the tube without reflections (made when first wanted)
 
         self.glow = GLOW_DEFAULT
+        self.plain = plain
         self._raw = {}
         self._scratch = Image.new('L', (self.W, self.H), 0)
         for key in self._all_keys():                    # the slow part, once
             self._raw_for(key)
         self.set_colors(colors)
 
-    def set_colors(self, colors):
-        """Apply {group: '#rrggbb'} overrides: cheap, everything is cached."""
+    def set_colors(self, colors, plain=None):
+        """Apply {group: '#rrggbb'} overrides: cheap, everything is cached. plain (True or False;
+        None keeps it as it is): the high-contrast look, the lit elements flat on dark glass and
+        nothing else (no unlit segments showing through, no reflections, no mesh, no glow)."""
+        if plain is not None:
+            self.plain = bool(plain)
         self.overrides = dict(colors or {})
         self._col = {g: rgb_of(c) for g, c in COLOR_DEFAULTS.items() if c}
         self._col.update({g: rgb_of(c) for g, c in self.overrides.items() if c})
-        base = self._base0.copy()
-        for g, layer in self._ghost_layers.items():
-            base += layer[..., None] * ghost_of(self._col.get(g, PHOSPHOR))
-        self.base = base
+        if self.plain:
+            if self._plain0 is None:
+                self._plain0 = down2d(self.tube * self.T[..., None])
+            self.base = self._plain0.copy()
+        else:
+            base = self._base0.copy()
+            for g, layer in self._ghost_layers.items():
+                base += layer[..., None] * ghost_of(self._col.get(g, PHOSPHOR))
+            self.base = base
         self._delta = {}
         for key in self._raw:
             self._delta[key] = self._delta_for(key)
@@ -174,6 +186,8 @@ class VfdBase:
         y, x, shape, under, cover = self._raw_for(key)
         if shape.size == 0:
             return (y, x, np.zeros((0, 0, 3), np.float32))
+        if self.plain:                                  # flat, as bright as the glass lets through
+            return (y, x, (cover[..., None] * self._colour(key) - under).astype(np.float32))
         ghost = ghost_of(self._col.get(self._group(key), PHOSPHOR))
         return (y, x, (shape[..., None] * self._colour(key) - under - cover[..., None] * ghost).astype(np.float32))
 
@@ -267,8 +281,8 @@ class VfdBase:
                     self._delta[key] = self._delta_for(key)
                 y, x, a = self._delta[key]
                 out[y:y + a.shape[0], x:x + a.shape[1]] += a
-            if self.glow > 0:                           # the light, scattered in the glass
-                light = Image.fromarray(np.clip(out - self.base, 0, 255).astype(np.uint8))
+            if self.glow > 0 and not self.plain:        # the light, scattered in the glass
+                light = light_image(out - self.base)    # (its colour kept, as the frame's is)
                 halo = np.asarray(light.filter(ImageFilter.GaussianBlur(BLOOM_R1 * self.s)), np.float32)
                 half = light.resize((max(1, self.w // 2), max(1, self.h // 2)), Image.BILINEAR)
                 wide = (BLOOM_A2 * np.asarray(half.filter(ImageFilter.GaussianBlur(BLOOM_R2 * self.s / 2)), np.float32)
@@ -276,7 +290,7 @@ class VfdBase:
                 wide = np.asarray(Image.fromarray(np.clip(wide, 0, 255).astype(np.uint8)).resize(
                     (self.w, self.h), Image.BILINEAR), np.float32)
                 out += self.glow * (BLOOM_A1 * halo + wide)
-        return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+        return light_image(out)
 
 
 def _cell_owner():

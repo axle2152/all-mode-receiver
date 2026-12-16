@@ -14,7 +14,7 @@ SS = 2                                # supersampling for drawn artwork
 
 PLATE_RGB  = (201, 201, 196)
 PRINT      = (43, 44, 47)
-PRINT_SOFT = (98, 99, 104)
+PRINT_SOFT = (74, 75, 79)              # softer notes: 4.5 to 1 on the plate at its brightest (WCAG AA)
 WELL       = (21, 22, 24)
 LIP        = (236, 236, 231)
 KEY_TOP, KEY_BOT = (72, 74, 79), (44, 45, 49)
@@ -26,17 +26,21 @@ REC_RED    = (214, 58, 46)                # the record key's dot
 
 # Panel finishes (Settings > Panel > Finish): the plate (None: woodgrain, art.wood_plate), the
 # printing on it and its softer notes, and each key well's lip and floor. Silver is the above.
+# The printing reads at 4.5 to 1 or better (WCAG AA for small text) where the plate is brightest,
+# the softer notes included (tests/test_themes.py); black is the high-contrast theme's panel.
 FINISHES = {
     'silver':    dict(plate=PLATE_RGB, print=PRINT, soft=PRINT_SOFT, lip=LIP, well=WELL),
-    'gunmetal':  dict(plate=(62, 63, 66), print=(218, 218, 212), soft=(156, 157, 158),
+    'gunmetal':  dict(plate=(62, 63, 66), print=(218, 218, 212), soft=(185, 186, 183),
                       lip=(104, 105, 108), well=(12, 12, 13)),
-    'champagne': dict(plate=(206, 193, 162), print=(48, 42, 33), soft=(110, 98, 80),
+    'champagne': dict(plate=(206, 193, 162), print=(48, 42, 33), soft=(78, 69, 56),
                       lip=(240, 232, 210), well=(22, 20, 17)),
-    'wood':      dict(plate=None, print=(238, 226, 198), soft=(196, 172, 136),
+    'wood':      dict(plate=None, print=(238, 226, 198), soft=(230, 216, 186),
                       lip=(146, 100, 62), well=(20, 13, 8)),
+    'black':     dict(plate=(16, 16, 17), print=(255, 255, 255), soft=(205, 205, 205),
+                      lip=(112, 112, 116), well=(0, 0, 0)),
 }
 FINISH_NAMES = (('silver', 'SILVER'), ('gunmetal', 'GUNMETAL'), ('champagne', 'CHAMPAGNE'),
-                ('wood', 'WOODGRAIN'))
+                ('wood', 'WOODGRAIN'), ('black', 'BLACK'))
 
 PHOSPHOR     = np.array((95, 243, 208), np.float32)    # VFD blue-green
 PHOSPHOR_HOT = np.array((255, 118, 84), np.float32)    # red-filtered segments
@@ -58,7 +62,6 @@ GLASS_SMOKE    = 0.93     # transmission of the smoked glass
 
 P31        = np.array((110, 255, 150), np.float32)     # CRT green
 CRT_BG     = np.array((5, 11, 8), np.float32)
-CRT_GRAT   = np.array((30, 74, 50), np.float32)        # scale illumination: lines
 CRT_TEXT   = np.array((125, 210, 160), np.float32)     # ... and lettering, kept readable
 
 # ---- Colours you can change in Settings. Every lit element of both VFDs and
@@ -88,11 +91,57 @@ COLOR_ITEMS = {
                 ('num_lra', 'Range', _PH), ('num_tp', 'True peak', _PH),
                 ('num_mod', 'Peak mod', _PH), ('num_pilot', 'Pilot', _PH),
                 ('num_labels', 'Readout labels', _PH), ('num_units', 'Readout units', _PH)),
-    'screen': (('crt_trace', 'Trace', '#6eff96'), ('crt_scale', 'Scale lines', '#1e4a32'),
+    'screen': (('crt_trace', 'Trace', '#6eff96'), ('crt_scale', 'Scale lines', '#2b6b48'),
                ('crt_text', 'Scale lettering', '#7dd2a0')),
 }
 COLOR_DEFAULTS = {k: d for items in COLOR_ITEMS.values() for k, _, d in items}
 COLOR_PANEL = {k: panel for panel, items in COLOR_ITEMS.items() for k, _, _ in items}
+
+# Colour themes (Settings > Colours): each sets every colour above at once, from a few: lit
+# (everything lit in the display's own colour), hot (what warns: REC, OVER, past 0 dBFS or 100%)
+# and the scope screen's three (crt_*). A swatch changed on top of a theme is kept for that theme.
+# CLASSIC is the defaults above. tests/test_themes.py holds every theme to WCAG's contrast (lit
+# colours 4.5 to 1 on the glass, the scope's scale lines 3 to 1) and keeps hot apart from lit
+# for the three kinds of colour blindness, simulated. COLOUR-SAFE is
+# sky blue and orange, apart for all three by a wide margin. HIGH CONTRAST (plain) is white and
+# orange with nothing else on the glass: no unlit segments showing through, no reflections, no
+# glow, no mesh, and the panel black (PLAIN_FINISH) while it's chosen.
+THEMES = {
+    'classic':  dict(lit=_PH, hot=_HOT, crt_trace='#6eff96', crt_scale='#2b6b48', crt_text='#7dd2a0'),
+    'amber':    dict(lit='#ffb030', hot='#ff5040', crt_trace='#ffb030', crt_scale='#7e5a1c',
+                     crt_text='#e0b070'),
+    'green':    dict(lit='#7cff5a', hot='#ff5a3c', crt_trace='#7cff5a', crt_scale='#306e2a',
+                     crt_text='#9ae08a'),
+    'blue':     dict(lit='#5aa8ff', hot='#ff6a4d', crt_trace='#7ac0ff', crt_scale='#30649a',
+                     crt_text='#9ac4ee'),
+    'white':    dict(lit='#e6eeff', hot='#ff6a4d', crt_trace='#eef3ff', crt_scale='#5a6270',
+                     crt_text='#d0d6e0'),
+    'safe':     dict(lit='#5ec2ff', hot='#ffa020', crt_trace='#5ec2ff', crt_scale='#30688c',
+                     crt_text='#a8d8f6'),
+    'contrast': dict(lit='#ffffff', hot='#ff9e00', crt_trace='#ffffff', crt_scale='#8c8c8c',
+                     crt_text='#ffffff', plain=True),
+}
+THEME_NAMES = (('classic', 'CLASSIC'), ('amber', 'AMBER'), ('green', 'GREEN'), ('blue', 'BLUE'),
+               ('white', 'WHITE'), ('safe', 'COLOUR-SAFE'), ('contrast', 'HIGH CONTRAST'))
+PLAIN_FINISH = 'black'
+
+
+def theme_colors(name):
+    """Every display colour of a theme: {key: '#rrggbb', or None for the peak-hold marker (the
+    bar's colour)}. CLASSIC's are COLOR_DEFAULTS."""
+    t = THEMES[name]
+    out = {}
+    for key, d in COLOR_DEFAULTS.items():
+        if key in t or COLOR_PANEL[key] == 'screen':
+            out[key] = t[key]
+        else:
+            out[key] = None if d is None else t['hot'] if d == _HOT else t['lit']
+    return out
+
+
+def theme_plain(name):
+    """Whether a theme is the plain, high-contrast look."""
+    return bool(THEMES[name].get('plain'))
 
 
 def rgb_of(hexcol):

@@ -123,12 +123,57 @@ def child(appdir, band, fonts, secs):
                         (key, [key] * 3, True, key):
                     problems.append(f'Settings: {text} gave finish {app.finish!r}, drew {drawn}, '
                                     f'saved {saved.get("finish")!r}')
+            theme_checks(find, drawn, problems)
         finally:
             A.panel_plate = plate
         app._toggle_settings()
         real_print('INFO Settings clicks:', 'ok' if not problems else '; '.join(problems))
         if band == 'FM':
             device_checks()
+
+    def theme_checks(find, drawn, problems):
+        """Settings > Colours > Theme: HIGH CONTRAST (every display plain, the panels black, the
+        finish and glow set aside), AMBER (a colour changed on top of it kept for it alone, the
+        settings file's 'colors' still CLASSIC's), back to CLASSIC."""
+        import json
+        import numpy as np
+        from radio.ui.theme import FINISHES, THEMES, rgb_of
+        load = lambda: json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
+        displays = lambda: (app.vfd.plain, app.menu.plain, app.mvfd.plain, app.crt.plain)
+        classic_before = dict(app.colors)
+        b = find(root, 'HIGH CONTRAST')
+        if b is None:
+            problems.append('Settings: no HIGH CONTRAST theme')
+            return
+        drawn.clear()
+        b.invoke()
+        got = (app.color_theme, displays(), drawn, app._ink is FINISHES['black'],
+               str(app._glow_scale.cget('state')), load().get('color_theme'))
+        if got != ('contrast', (True,) * 4, ['black'] * 3, True, 'disabled', 'contrast'):
+            problems.append(f'Settings: HIGH CONTRAST gave {got}')
+        drawn.clear()
+        find(root, 'AMBER').invoke()
+        amber = rgb_of(THEMES['amber']['lit'])
+        got = (app.color_theme, displays(), drawn, str(app._glow_scale.cget('state')),
+               np.array_equal(app.vfd._col['freq'], amber), np.array_equal(app.mvfd._col['lr'], amber))
+        if got != ('amber', (False,) * 4, [app.finish] * 3, 'normal', True, True):
+            problems.append(f'Settings: AMBER gave {got}')
+        app.colors['freq'] = '#123456'                  # (what the swatch's colour chooser does)
+        app._colors_changed('tuner')
+        saved = load()
+        if saved.get('theme_colors') != {'amber': {'freq': '#123456'}} or saved.get('colors') != classic_before:
+            problems.append(f"Settings: a colour changed on AMBER saved {saved.get('theme_colors')}, "
+                            f"CLASSIC's {saved.get('colors')}")
+        find(root, 'CLASSIC').invoke()
+        if app.colors != classic_before or tuple(app.vfd._col['freq']) == (0x12, 0x34, 0x56):
+            problems.append(f"Settings: back on CLASSIC its colours were {app.colors}")
+        find(root, 'AMBER').invoke()
+        if app.colors != {'freq': '#123456'}:
+            problems.append(f"Settings: AMBER's changed colour came back as {app.colors}")
+        app._reset_panel('tuner')
+        find(root, 'CLASSIC').invoke()
+        if load().get('theme_colors') or load().get('color_theme') != 'classic':
+            problems.append(f"Settings: after THEME'S and CLASSIC the file kept {load().get('theme_colors')}")
 
     def device_checks():
         """Settings > Device: the Airspy HF+ (its own gain; its gap refused), then the HackRF (the

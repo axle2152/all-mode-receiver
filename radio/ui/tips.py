@@ -216,8 +216,16 @@ TIPS = dict(
     pkmode="What PEAK MOD on the monitor shows. FREQUENT: peaks of frequent recurrence, the FCC's "
            "wording for the 100% limit (the highest level reached at least once a second over 10 s). "
            "HIGHEST: the single highest peak in the last 2 s.",
-    swatch="Click to choose this element's colour; right-click for its default. Unlit segments take a "
-           "faint tint of the same colour, like a coloured filter over a real VFD.",
+    swatch="Click to choose this element's colour; right-click for the theme's. Unlit segments take a "
+           "faint tint of the same colour, like a coloured filter over a real VFD. A colour you change "
+           "is kept for this theme: another theme has its own.",
+    theme="Every display's colours at once. CLASSIC: the blue-green of a vacuum fluorescent display. "
+          "AMBER, GREEN, BLUE and WHITE: other displays of the kind. COLOUR-SAFE: sky blue, with "
+          "warnings (REC, OVER, past 0 dB) in orange, apart for every common kind of colour "
+          "blindness. HIGH CONTRAST: white and orange on black, nothing else on the glass (no unlit "
+          "segments, reflections or glow), and the panels black with white printing. Every theme "
+          "meets the WCAG contrast guidelines.",
+    theme_reset="This display's colours back to the theme's.",
     rdsscale="How RDS injection is scaled. IEC 62106: the peak of the standard RDS waveform. "
              "STEREO TOOL: about 1.24 times that, which matches Stereo Tool's RDS level setting.",
     sw_blend="Blend toward mono when the signal gets noisy, like a car radio.",
@@ -276,9 +284,9 @@ TIPS = dict(
     recdir="Where recordings go: named for when, where and the mode (2026-12-08_190312_146.94MHz_NFM). "
            "An IQ recording's .json beside it says where it was tuned, for Play. OPEN shows the folder.",
     finish="The panels' finish: brushed silver; dark gunmetal; champagne, the warm brushed gold of a "
-           "lot of 70s and 80s hi-fi; or walnut woodgrain, the simulated wood of early-80s video "
-           "recorders. The printing changes with it to stay readable; the keys and displays stay "
-           "as they are.",
+           "lot of 70s and 80s hi-fi; walnut woodgrain, the simulated wood of early-80s video "
+           "recorders; or black. The printing changes with it to stay readable; the keys and displays "
+           "stay as they are. The HIGH CONTRAST colour theme makes the panels black while it's chosen.",
     prename="A name for this preset, shown on the tuner's text row while you're on it (station data "
             "from the station itself comes first). A repeater's call sign, a club's name.",
 )

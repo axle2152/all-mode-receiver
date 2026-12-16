@@ -6,7 +6,7 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .art import down2d, glass_layers
+from .art import down2d, glass_layers, light_image
 from .constants import GONIO_FILL, SCOPE_DECAY
 from .fonts import draw_text, font
 from .theme import COLOR_DEFAULTS, CRT_BG, CRT_BOX, CRT_LAB_PX, CRT_SMALL_PX, SS, rgb_of
@@ -36,12 +36,17 @@ class Crt:
         self.buf = np.zeros((self.h, self.w), np.float32)
         self._layers = {}                 # (on, mode, band): what doesn't change between frames
         self._last = None                 # ((on, mode, band), the frame) last drawn
+        self.plain = False                # the high-contrast look (set_colors)
         self.set_colors({})
         self.f_lab = font('vfd', CRT_LAB_PX * k)
         self.f_small = font('vfd', CRT_SMALL_PX * k)
         self._grat = {}
 
-    def set_colors(self, overrides):
+    def set_colors(self, overrides, plain=None):
+        """The trace's, scale's and lettering's colours ({key: '#rrggbb'} over the defaults). plain
+        (True or False; None keeps it): the high-contrast look, no reflections and no glow."""
+        if plain is not None:
+            self.plain = bool(plain)
         c = lambda g: rgb_of(overrides.get(g) or COLOR_DEFAULTS[g])
         self.trace, self.scale_col, self.text_col = c('crt_trace'), c('crt_scale'), c('crt_text')
         self._layers.clear()
@@ -57,7 +62,7 @@ class Crt:
             if on:
                 lines, letters = self.graticule(mode, band)
                 face = face + lines[..., None] * self.scale_col + letters[..., None] * self.text_col
-            self._layers[key] = (face * self.T + self.A, self.trace * self.T)
+            self._layers[key] = (face * self.T + (0 if self.plain else self.A), self.trace * self.T)
         return self._layers[key]
 
     # ---- the scale printed on the inside of the tube face
@@ -182,10 +187,13 @@ class Crt:
                             d.line([(xa, ya_), (xa, yb_)], fill=255, width=max(1, int(1.2 * k)))
                 self.buf += down2d(np.asarray(add, np.float32) / 255.0) * 1.8
         lvl = 1 - np.exp(-self.buf * 1.6)
-        glow = Image.fromarray((lvl * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.8 * self.s))
-        glow = np.asarray(glow, np.float32) / 255.0
         base, trace = self._layers_for(on, mode, band)
-        rgb = base + (lvl + glow * 0.55)[..., None] * trace
-        img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
+        if self.plain:
+            rgb = base + lvl[..., None] * trace
+        else:
+            glow = Image.fromarray((lvl * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.8 * self.s))
+            glow = np.asarray(glow, np.float32) / 255.0
+            rgb = base + (lvl + glow * 0.55)[..., None] * trace
+        img = light_image(rgb)
         self._last = (key, img)
         return img
