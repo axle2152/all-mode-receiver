@@ -961,6 +961,18 @@ item's GNU Radio test should score the same way.
   10.2 to 12.5 kHz, made up from 5.1 to 7.4. Tests: test_am_width.py (8 and 5 kHz stations, a
   width not yet measured, NARROW: off) and test_gnuradio.py (a 10.2 kHz station: 10.2 to 12.5
   kHz at about -4 dB re 5.1 to 7.4; nothing on an 8 kHz station).
+
+  Renamed the AM enhancer (December 2026, the owner: it fits better than "restore"), and with
+  the Wide key on, on a station that sends all of the Wide filter's 12 kHz (plenty in North
+  America do), it goes on from 12 to 15 kHz, made from 6 to 9 kHz the same way: one step of 3
+  kHz, the owner's call (two steps, 10.2 to 15, had sounded "a little chincy"). A station counts
+  as 12 kHz wide when the weaker of its two sides still stands 3 dB over the noise past it in the
+  Wide filter's outer kilohertz (11 to 12 kHz against 12.5 to 13.5, the channel filter's droop
+  there taken out), in 60% of the readings of 3 s, read only with the Wide key on, the station's
+  width set at 10.2 kHz and no neighbour 10 kHz away (its sidebands would fill both). The
+  settings file keeps its old key (am_restore). Tests: test_am_width.py (12 to 15 kHz with the
+  Wide key on a 12 kHz station, faded at 30 dB as before, 10.2 to 12.5 with it off; the 12 kHz
+  reading on a 10.2 and a 12 kHz station, with the Wide key off, and beside a neighbour).
 - [x] Bass as FM plays it (December 2026). Two first-order high-passes at 60 Hz (one against the
   carrier's DC, one for the stereo pilot) cut 40 Hz by 10 dB and 60 Hz by 6 dB, where the owner's
   Stereo Tool program runs 14 dB over the mids ("bass on AM is a bit weaker than FM"). Now one
@@ -1074,6 +1086,25 @@ what rates, which is most of what another SDR needs.
     osmosdr hasn't. Its preselector and dynamic range are why to have one, so worth it once one
     is on the bench.
   - [ ] Others as asked: Airspy R2 and Mini, SDRplay (through SoapySDR).
+- [x] The sound card's cushion, and samples the dongle drops said out loud (December 2026). The
+  owner heard more "aU" (the sound card running dry), loud pops now and then, and dropouts with
+  nothing in the terminal, on AM, with a transmit flowgraph running beside it. Measured here,
+  the owner's recordings through the real AM receiver and the real window (a sound card that
+  only timed what it was given): from before the code review to now the receiver's own
+  lumpiness was the same (about 80 ms with a steady feed; 160 to 200 ms with the dongle's own
+  136 ms lumps), its CPU lower, and no setting of a filter made a click (re-tuning GNU Radio's
+  narrow IIR notches leaves nothing to hear). But a sound card that starts with nothing in hand
+  fell 46 ms behind without the window and 65 to 89 ms behind with it, before the review as
+  now: runs dry, a click, and on a busier computer more often. So now every receiver hands the
+  sound card 0.2 s of silence the moment it starts (AUDIO_CUSHION_S: GNU Radio's delay block,
+  raised once running, hands on that many zeros at once and then keeps that far ahead), and the
+  sound card stayed 100 to 144 ms ahead with the window running, 125 ms without, where it
+  had run dry; it costs 0.2 s more delay, which the meters' sync to audio counts. And samples
+  the dongle drops (an RTL-SDR does so silently when the computer falls behind) are counted
+  against the clock and said in the terminal, each time 0.3 s more have gone missing, so a
+  dropout with nothing logged says so now. Tests: test_gnuradio.py (each receiver's sound card
+  0.2 s ahead, the meters waiting for it), test_watchdog.py (all samples arriving: nothing
+  said; 90%: said every 3 s or so; a recording playing behind: nothing said).
 
 ## Phase 6D: A radio anyone can use (accessibility)
 

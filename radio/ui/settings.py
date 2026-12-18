@@ -194,9 +194,9 @@ class SettingsWindow:
                 w.pack(side=tk.LEFT, padx=1)
                 tips.bind(w, TIPS['amdet'])
         if band_has('AM', 'am_restore'):
-            r = row(t, 'AM RESTORE')
+            r = row(t, 'AM ENHANCER')
             self._amrest_var = tk.BooleanVar(value=self.am_restore)
-            w = tk.Checkbutton(r, text='Restore highs: to 12.5 kHz on 10.2 kHz stations (clear signals)',
+            w = tk.Checkbutton(r, text='Treble above full-width stations: to 12.5 kHz, 15 with the Wide key',
                                variable=self._amrest_var, command=self._am_restore_changed, **cb)
             w.pack(side=tk.LEFT)
             tips.bind(w, TIPS['amrestore'])

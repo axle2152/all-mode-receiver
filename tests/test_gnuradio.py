@@ -189,6 +189,10 @@ def run(band, freq):
     check('samples to the sound card', abs(rate_out / tb.audio_rate - 1) < 0.1,
           f"{rate_out / 1e3:.1f}k a second (expected {tb.audio_rate / 1e3:.0f}k)")
     check('updates run without errors', not errors, errors[0] if errors else f"{int(secs / 0.02)} updates")
+    ahead, lag = tb._cushion_ahead(), tb.audio_lag()
+    check('the sound card a cushion ahead from the start', ahead == round(tb.AUDIO_CUSHION_S * tb.audio_rate)
+          and lag is not None and lag[0] >= tb.AUDIO_CUSHION_S,
+          f"{ahead} samples of silence ahead; the meters wait {lag[0] if lag else float('nan'):.2f} s for the sound")
     check('meters see the audio', bool(mon and mon['audio']['blocks']),
           f"{len(mon['audio']['blocks']) if mon else 0} loudness blocks")
     dbfs, gain = tb.signal_level()                 # the S-meter's input
@@ -447,7 +451,7 @@ def quiet_runs():
 
 
 def restore_runs():
-    """Restore highs on a 10.2 kHz station (45 dB C/N, AUTO width): 10.2 to 12.5 kHz, made up from
+    """The AM enhancer (once 'restore highs') on a 10.2 kHz station (45 dB C/N, AUTO width): 10.2 to 12.5 kHz, made up from
     5.1 to 7.4 kHz at -4 dB; the program below untouched; the audio flowing. On an 8 kHz station:
     nothing."""
     def run(on, width=10200):
@@ -475,7 +479,7 @@ def restore_runs():
         return dict(band=band, k=k, hi=db(10800, 12000), src=db(5700, 6900), main=db(1000, 4000),
                     rate=len(a) / took)
     on, off = run(True), run(False)
-    check('restore highs on: 10.2 to 12.5 kHz, all the way', on['band'] == (10200.0, 12500.0) and on['k'] == 1.0,
+    check('AM enhancer on: 10.2 to 12.5 kHz, all the way', on['band'] == (10200.0, 12500.0) and on['k'] == 1.0,
           f"{on['band']}, {100 * on['k']:.0f}%")
     check('  the band above at about -4 dB re the band it comes from', abs((on['hi'] - on['src']) + 4) < 2,
           f"{on['hi'] - on['src']:+.1f} dB")
@@ -769,7 +773,7 @@ def main():
     nine_khz_runs()
     print('AM: an empty frequency')
     quiet_runs()
-    print('AM: restore highs')
+    print('AM: the AM enhancer')
     restore_runs()
     print('AM: the low end')
     low_end()

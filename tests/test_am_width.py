@@ -277,20 +277,24 @@ def quiet():
     is_("audio level (dB) at C/N -9, 3, 7.5, 12, 40 dB", got, [-15.0, -15.0, -7.5, 0.0, 0.0])
 
 def restore():
-    """Restore highs: off unless chosen; only on a station that sends the full 10.2 kHz, measured,
-    through the full filter: 10.2 to 12.5 kHz; faded in between 25 and 35 dB C/N."""
-    print("\nRestore highs")
+    """The AM enhancer (once 'restore highs'): off unless chosen; only on a station that sends the
+    full 10.2 kHz, measured, through the full filter: 10.2 to 12.5 kHz; faded in between 25 and 35
+    dB C/N. With the Wide key on, on a station sending all of its 12 kHz: 12 to 15 kHz. And whether
+    a station sends all 12 kHz, read from the spectrum (Wide key on, no neighbour)."""
+    print("\nThe AM enhancer")
     got = []
-    for chosen, width, cnr, settled, wide, mode in (
-            (False, 10200, 40, True, False, 'auto'), (True, 10200, 40, True, False, 'auto'),
-            (True, 10200, 30, True, False, 'auto'), (True, 10200, 20, True, False, 'auto'),
-            (True, 8000, 40, True, False, 'auto'), (True, 5000, 40, True, False, 'auto'),
-            (True, 10200, 40, False, False, 'auto'), (True, 10200, 40, True, True, 'auto'),
-            (True, 10200, 40, True, False, 'wide'), (True, 8000, 40, True, False, 'wide'),
-            (True, 10200, 40, True, False, 'narrow')):
+    for chosen, width, cnr, settled, wide, mode, reach in (
+            (False, 10200, 40, True, False, 'auto', False), (True, 10200, 40, True, False, 'auto', False),
+            (True, 10200, 30, True, False, 'auto', False), (True, 10200, 20, True, False, 'auto', False),
+            (True, 8000, 40, True, False, 'auto', False), (True, 5000, 40, True, False, 'auto', False),
+            (True, 10200, 40, False, False, 'auto', False), (True, 10200, 40, True, True, 'auto', False),
+            (True, 10200, 40, True, False, 'wide', False), (True, 8000, 40, True, False, 'wide', False),
+            (True, 10200, 40, True, False, 'narrow', False), (True, 10200, 40, True, True, 'auto', True),
+            (True, 10200, 30, True, True, 'auto', True), (True, 10200, 40, True, False, 'auto', True)):
         tb = receiver(10200)
         tb._measure_edge = lambda now, P: None
-        tb.station_hz, tb.station_set = float(width), settled
+        tb._measure_reach = lambda now, P: None
+        tb.station_hz, tb.station_set, tb.station_reach = float(width), settled, reach
         tb.set_restore_highs(chosen)
         tb.set_if_mode(mode)
         if wide:
@@ -301,9 +305,43 @@ def restore():
     is_("10.2 kHz station, 40 dB C/N: 10.2-12.5 kHz, all the way", got[1], ((10200.0, 12500.0), 1.0))
     is_("...30 dB: half; 20 dB: off", (got[2][1], got[3][1]), (0.5, 0.0))
     is_("8 kHz and 5 kHz stations: off", (got[4][1], got[5][1]), (0.0, 0.0))
-    is_("width not measured yet: off; Wide key: off", (got[6][1], got[7][1]), (0.0, 0.0))
+    is_("width not measured yet: off; Wide key, the station 10.2 kHz: off", (got[6][1], got[7][1]), (0.0, 0.0))
     is_("IF Wide: on a 10.2 kHz station only; IF Narrow: off", (got[8], got[9][1], got[10][1]),
         (((10200.0, 12500.0), 1.0), 0.0, 0.0))
+    is_("Wide key, a station sending all 12 kHz: 12-15 kHz", got[11], ((12000.0, 15000.0), 1.0))
+    is_("...30 dB: half; Wide key off: 10.2-12.5 kHz as ever", (got[12][1], got[13]), (0.5, ((10200.0, 12500.0), 1.0)))
+
+    # whether a station sends all 12 kHz: its sidebands (both sides) out to 10.2 or to 12 kHz, in
+    # noise, through the channel filter as the receiver sees it
+    tb = receiver(10200)
+    fr = tb._fr
+    h2 = tb._dec2_h2(fr)
+
+    def station(top, neighbour=False):
+        P = np.ones(tb.CH_N) * 1.0
+        P[np.abs(fr) < top] += 40.0
+        if neighbour:
+            P[np.abs(fr - 10000.0) < 6000] += 40.0
+        return P * h2
+    t = [0.0]
+
+    def feed(make, secs, wide=True):
+        tb.wide = wide
+        for _ in range(int(secs / 0.085)):
+            tb._measure_reach(t[0], make())
+            t[0] += 0.085
+    tb.station_hz, tb.station_set = 10200.0, True
+    feed(lambda: station(10200.0), 4.0)
+    is_("a 10.2 kHz station, Wide key on: not 12 kHz", tb.station_reach, False)
+    feed(lambda: station(12000.0), 4.0)
+    is_("a station out to 12 kHz, Wide key on: 12 kHz", tb.station_reach, True)
+    tb._edge_reset()
+    tb.station_hz, tb.station_set = 10200.0, True
+    feed(lambda: station(12000.0), 4.0, wide=False)
+    is_("...with the Wide key off: not read", tb.station_reach, False)
+    tb.adj_sides = {1: (10000.0, -30.0)}
+    feed(lambda: station(10200.0, neighbour=True), 4.0)
+    is_("a neighbour 10 kHz away (its sidebands there): not read", tb.station_reach, False)
 
 def nine_khz():
     """Stations 9 kHz apart (set_channel_spacing(9000): medium wave outside the Americas, long wave):

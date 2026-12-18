@@ -160,6 +160,20 @@ class Receiver(gr.top_block):
     TONE_MAKEUP      = True   # attenuate only by the biggest boost (+ TONE_SAFETY_DB):
                               # flat tone plays at full level, +6 dB bass gives back 6 dB
     TONE_SAFETY_DB   = 1.0
+    # The sound card's cushion. A dongle hands over its samples in lumps (an RTL-SDR's are 136 ms at
+    # 960 ksps), so the sound comes out in lumps too; a sound card that starts with nothing in hand
+    # runs dry ("aU", a click, a gap) whenever a lump comes a little later than the one before,
+    # which a busy computer makes often (December 2026: the owner heard more of it, on AM, with a
+    # transmit flowgraph running beside it). So each receiver hands the sound card this much
+    # silence the moment it starts, and stays that far ahead: a lump has to come this much late
+    # before anything is heard. It adds as much delay (audio_lag counts it, for the meters)
+    AUDIO_CUSHION_S  = 0.2
+    # Samples the dongle gave that never reached the receiver (dropped when the computer falls
+    # behind, silently: an RTL-SDR says nothing): counted against the clock, and said in the
+    # terminal when DROP_REPORT_S more have gone missing (a lump either way is the dongle's rhythm)
+    DROP_REPORT_S    = 0.3
+    DROP_SETTLE_S    = 3.0    # counted from this long after the first samples
+    live = True               # a dongle, not a recording (radio/recorder.py's played() says False)
 
     def __init__(self, name):
         gr.top_block.__init__(self, name)
@@ -167,6 +181,7 @@ class Receiver(gr.top_block):
         self._got_samples = False             # any since start()
         self._n_in = 0                        # samples taken from the dongle, at last look
         self._flowing = False                 # start() has returned: see _counting()
+        self._drop = None                     # (time, samples in) counted from; the deficit said
         self.addons = []                      # add-ons running on this receiver
         self.station = {}                     # what they last reported (radio/addons.py)
         self._addons_again = False            # a retune's second reset is due (_update_addons)
@@ -347,7 +362,18 @@ class Receiver(gr.top_block):
             self._wb_seen = time.monotonic()
             self._got_samples = False
             self._n_in = 0
+            self._drop = None
+        n = int(round(self.AUDIO_CUSHION_S * self.audio_rate))
+        for ch in ('l', 'r'):                    # (once running: before, GNU Radio's delay hands on twice as
+            getattr(self, f"cushion_{ch}").set_dly(n)    # much, as its history and as its change)
         self._flowing = True
+
+    def _cushion_ahead(self):
+        """Samples of silence the sound card was handed ahead of the program (AUDIO_CUSHION_S). The
+        sound card's counter counts them as played, though none of the program is in them; and
+        they sit in its buffer, so what it plays trails by that much more (audio_lag adds both).
+        (After a recorder is joined GNU Radio's counters start again: then none is counted.)"""
+        return self.cushion_l.nitems_written(0) - self.cushion_l.nitems_read(0)
 
     def _watchdog(self, now, fresh=False):
         """Call from update_blend(). fresh: the receiver's own snapshot shows new samples.
@@ -361,6 +387,28 @@ class Receiver(gr.top_block):
         elif now - self._wb_seen > (self.STALL_S if self._got_samples else self.START_S):
             raise RuntimeError(f"no samples from the dongle for {now - self._wb_seen:.1f} s; "
                                f"{self._flow()}")
+        if self.live and self._got_samples and n_in is not None:
+            self._count_drops(now, n_in)
+
+    def _count_drops(self, now, n_in):
+        """Samples missing against the clock since the first ones (plus DROP_SETTLE_S): the dongle
+        dropped them, or they're still queued because the receiver fell behind. Said in the
+        terminal each time DROP_REPORT_S more are missing. (GNU Radio's counters start again
+        when a recorder is joined: so does the count.)"""
+        if self._drop is None or (self._drop[1] is not None and n_in < self._drop[1]):
+            self._drop = (now + self.DROP_SETTLE_S, None, 0.0)
+            return
+        t0, n0, said = self._drop
+        if n0 is None:
+            if now >= t0:
+                self._drop = (now, n_in, 0.0)
+            return
+        missing = ((now - t0) * self.samp_rate - (n_in - n0)) / self.samp_rate
+        if missing - said >= self.DROP_REPORT_S:
+            print(f"Samples missing: {1e3 * (missing - said):.0f} ms more of the dongle's never reached the "
+                  f"receiver ({missing:.1f} s in {now - t0:.0f} s): the computer is falling behind "
+                  f"(dropped, or queued)", flush=True)
+            self._drop = (t0, n0, missing)
 
     # ----------------------------------------------------------- tone controls
     # x + (gb-1)*LP(x) + (gt-1)*(x - LP'(x)) are exact first-order shelves; only gains
@@ -378,6 +426,7 @@ class Receiver(gr.top_block):
         setattr(self, f"tone_tre_k_{ch}", blocks.multiply_const_ff(0.0))
         setattr(self, f"tone_sum_{ch}", blocks.add_ff(1))
         setattr(self, f"headroom_{ch}", blocks.multiply_const_ff(headroom))
+        setattr(self, f"cushion_{ch}", blocks.delay(gr.sizeof_float, 0))   # AUDIO_CUSHION_S, from start()
 
     def _connect_tone(self, src, ch, idx):
         """src -> tone controls -> headroom -> sound card input idx."""
@@ -388,7 +437,7 @@ class Receiver(gr.top_block):
         c(src, (g("tone_tre_hp"), 0))
         c(src, g("tone_tre_lp"), (g("tone_tre_hp"), 1))
         c(g("tone_tre_hp"), g("tone_tre_k"), (g("tone_sum"), 2))
-        c(g("tone_sum"), g("headroom"), (self.audio_sink, idx))
+        c(g("tone_sum"), g("headroom"), g("cushion"), (self.audio_sink, idx))
 
     def set_tone(self, bass_db, treble_db):
         """Bass / treble in dB (+/-TONE_RANGE_DB). For a cut the shelf corner
@@ -500,18 +549,19 @@ class ChannelReceiver(Receiver):
     def audio_lag(self):
         """How far the sound card trails what this receiver measures, in seconds: (meters, front
         end), from the samples queued between the meters' tap (LAG_TAP) or the channel translator
-        and the audio sink."""
+        and the audio sink, and the cushion of silence ahead of them (AUDIO_CUSHION_S)."""
         with self._lock:                   # not mid-rewire (_reconnect)
             if not self._counting():
                 return None
             try:
-                played = self.audio_sink.nitems_read(0)
+                held = self._cushion_ahead()
+                played = self.audio_sink.nitems_read(0) - held      # (of the program: not the silence)
                 tap = getattr(self, self.LAG_TAP).nitems_written(0) * self.audio_rate / self.ch_rate
                 front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
             except Exception:
                 return None
-        r = float(self.audio_rate)
-        return max(0.0, tap - played) / r, max(0.0, front - played) / r
+        r = float(self.audio_rate)                      # queued in GNU Radio, then behind the cushion
+        return max(0.0, tap - played + held) / r, max(0.0, front - played + held) / r
 
     def snapshot(self, kind):
         if kind == 'iq':

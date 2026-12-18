@@ -198,7 +198,11 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
   136 ms transfers at 960 ksps; lumps much over AM's 64 ms leave the sound card short ("aU"
   under the window). Use plain FIR filters at a decimated rate in audio paths, and give a
   Python block 10 ms a call (`set_output_multiple`), or a plain FIR upstream has it called
-  hundreds of times a second. `test_nfm.py` and `test_hf.py` check the flow.
+  hundreds of times a second. `test_nfm.py` and `test_hf.py` check the flow. Every receiver
+  hands the sound card `AUDIO_CUSHION_S` (0.2 s) of silence the moment it starts (`cushion_l`,
+  `cushion_r`: GNU Radio delays raised once running; raised before `start()` they hand on twice
+  as much), so the dongle's lumps don't run it dry; `audio_lag` counts it. Samples the dongle
+  drops are said in the terminal (`_count_drops`; a recording's `live` is False).
 - The HackRF's RF amp: osmosdr's plain `set_gain(g)` on a HackRF *is* the amp (on at 14 dB or
   more). `DeviceSource` sets gain by stage name ('IF', 'BB') and the amp ('RF') only when
   Settings allows it; never call the plain one on a HackRF. The owner's amps are dead.

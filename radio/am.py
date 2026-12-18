@@ -262,6 +262,16 @@ class AMReceiver(ChannelReceiver):
     # Two steps sounded rough or tinny; the level learned from real program, -3.6 to -3.7 dB. Only
     # once the station's width is measured, and on a clear signal (it would copy hiss up)
     RESTORE_TOP_HZ   = 12500.0      # from the station's 10.2 kHz up to here
+    # ...and with the Wide key on (12 kHz), on a station that sends all of that (December 2026, the
+    # owner: plenty in North America do), from 12 kHz up to 15, made from 6 to 9 kHz the same way.
+    # A station counts as 12 kHz wide when the weaker side of it still stands EDGE_OVER over the
+    # noise past it in the Wide filter's outer kilohertz (11 to 12 kHz against 12.5 to 13.5, the
+    # channel filter's droop there taken out), in REACH_ON of the readings of REACH_WIN_S, with no
+    # neighbour 10 kHz away (its sidebands would fill both)
+    RESTORE_WIDE_TOP_HZ = 15000.0
+    REACH_HZ         = (11000.0, 12000.0)
+    REACH_FLOOR_HZ   = (12500.0, 13500.0)
+    REACH_WIN_S, REACH_ON, REACH_OFF = 3.0, 0.6, 0.2
     RESTORE_DB       = -4.0
     RESTORE_CNR_DB   = (25.0, 35.0)  # off at or below, full at or above
     RESTORE_TAPS     = 513          # the complex band-pass: fixed length, so the direct path's delay
@@ -870,6 +880,10 @@ class AMReceiver(ChannelReceiver):
                             for lo in np.arange(500.0, self.wide_hz + 500.0, self.EDGE_STEP_HZ)]
         self._edge_beyond = np.where((fpos >= self.edge_beyond_hz[0]) & (fpos < self.edge_beyond_hz[1]))[0]
         self._nr_beyond = self._edge_pos[self._edge_beyond]
+        band = lambda lo, hi: np.where((fpos >= lo + d) & (fpos < hi + d))[0]     # noqa: E731
+        self._reach, self._reach_floor = band(*self.REACH_HZ), band(*self.REACH_FLOOR_HZ)
+        self._reach_h2 = (float(np.mean(self._dec2_h2(fpos[self._reach]))),
+                          float(np.mean(self._dec2_h2(fpos[self._reach_floor]))))
         self._nr_h2_beyond = float(np.mean(self._dec2_h2(self._fr[self._nr_beyond])))
         self._adj_search = {s: np.where(np.abs(fr - s * hz) < self.ADJ_SEARCH_HZ)[0] for s in (-1, 1)}
         self._adj_around = {s: np.where((np.abs(fr - s * hz) >= self.ADJ_AROUND_HZ[0])
@@ -1071,9 +1085,9 @@ class AMReceiver(ChannelReceiver):
         """ADV text for AM."""
         st = 'STEREO' if self.stereo_indicator else ('pilot, blended to mono' if self.pilot_on else 'mono')
         bw = f'{self.bw / 1e3:4.1f} kHz' + (' + notch' if self.notch_on else '')
-        rest = (f"   restore highs {self.restore_band[0] / 1e3:.1f}-{self.restore_band[1] / 1e3:.1f} kHz"
+        rest = (f"   AM enhancer {self.restore_band[0] / 1e3:.1f}-{self.restore_band[1] / 1e3:.1f} kHz"
                 f" {100 * self._restore_k:.0f}%" if self.restore_on and self.restore_band and self._restore_k > 0
-                else '   restore highs waiting' if self.restore_on else '')
+                else '   AM enhancer waiting' if self.restore_on else '')
         adj = ', '.join(f"{'+' if sd > 0 else '-'}{self.spacing / 1e3:g} kHz {db:+.0f} dB (whistle {abs(hz):.0f} Hz)"
                         for sd, (hz, db) in sorted(self.adj_sides.items())) or 'none'
         mode = 'Wide key' if self.wide else self.if_mode
@@ -1140,6 +1154,22 @@ class AMReceiver(ChannelReceiver):
         """A new station: measure its width afresh."""
         self._edge_first, self._edge_wider = None, []
         self.station_hz, self.station_set, self.occupied_khz = None, False, None
+        self._reach_hist, self.station_reach = [], False
+
+    def _measure_reach(self, now, P):
+        """Whether a full-width station sends all of the Wide filter's 12 kHz (REACH_*): read only with
+        the Wide key on, the station's width set at 10.2 kHz, and no neighbour; held otherwise."""
+        if not (self.wide and self.spacing == self.SPACING_HZ and self.station_set
+                and (self.station_hz or 0.0) >= self.AM_WIDE_HZ and not self.adj_sides):
+            return
+        fold = np.minimum(P[self._edge_pos], P[self.CH_N - self._edge_pos])    # the weaker side
+        top = float(np.mean(fold[self._reach])) / self._reach_h2[0]
+        floor = float(np.mean(fold[self._reach_floor])) / self._reach_h2[1]
+        hist = [h for h in self._reach_hist if now - h[0] < self.REACH_WIN_S] + [(now, top >= self.EDGE_OVER * floor)]
+        self._reach_hist = hist
+        share = sum(h[1] for h in hist) / len(hist)
+        if hist[-1][0] - hist[0][0] >= self.REACH_WIN_S / 2:
+            self.station_reach = share >= (self.REACH_OFF if self.station_reach else self.REACH_ON)
 
     def _snap(self, edge):
         """A measured edge (Hz) to the width a station uses: the 500 Hz grid, 10.2 kHz on top (9 at
@@ -1329,21 +1359,26 @@ class AMReceiver(ChannelReceiver):
         return [complex(v) for v in h]
 
     def _restore(self, dt):
-        """Restore highs: whether, and how much (RESTORE_*); 10.2 kHz stations only (10 kHz spacing)."""
+        """The AM enhancer (once 'restore highs'): whether, and how much (RESTORE_*); 10.2 kHz stations
+        only (10 kHz spacing): to 12.5 kHz, or with the Wide key on a station sending all 12 kHz
+        (station_reach), to 15."""
         wide = self.AM_WIDE_HZ
-        on = (self.restore_on and self.spacing == self.SPACING_HZ and self.station_set and (self.station_hz or 0.0) >= wide
-              and self.bw >= wide and not self.wide and self._cnr_slow is not None)
+        full = (self.restore_on and self.spacing == self.SPACING_HZ and self.station_set
+                and (self.station_hz or 0.0) >= wide and self._cnr_slow is not None)
+        reach = full and self.wide and self.station_reach and self.bw >= self.xwide_hz
+        on = full and ((self.bw >= wide and not self.wide) or reach)
         frac = 0.0
         if on:
             lo, hi = self.RESTORE_CNR_DB
             frac = min(max((self._cnr_slow - lo) / (hi - lo), 0.0), 1.0)
-            band = (wide, self.RESTORE_TOP_HZ)
+            edge = self.xwide_hz if reach else wide
+            band = (edge, self.RESTORE_WIDE_TOP_HZ if reach else self.RESTORE_TOP_HZ)
             if self.restore_band != band:
                 self.restore_band = band               # the band under it, shifted up by half the width
-                taps = self._restore_taps(wide / 2, wide / 2 + band[1] - band[0])
+                taps = self._restore_taps(edge / 2, edge / 2 + band[1] - band[0])
                 for ch in ('l', 'r'):
                     getattr(self, f"rbp_{ch}").set_taps(taps)
-                    getattr(self, f"rrot_{ch}").set_phase_inc(2 * math.pi * (wide / 2) / self.audio_rate)
+                    getattr(self, f"rrot_{ch}").set_phase_inc(2 * math.pi * (edge / 2) / self.audio_rate)
         k = self._restore_k + (1 - math.exp(-max(dt, 0.0) / 0.3)) * (frac - self._restore_k)
         if abs(frac - k) < 2e-3:
             k = frac
@@ -1394,6 +1429,7 @@ class AMReceiver(ChannelReceiver):
                 self._neighbours(now, P, own)
             if self._n0_hz and now >= self._blank_until:
                 self._measure_edge(now, P)
+                self._measure_reach(now, P)
                 self._nr_floor(P)
             self.locked = bool(self.pll.lock_detector()) if hasattr(self.pll, 'lock_detector') else True
 

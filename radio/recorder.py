@@ -63,6 +63,7 @@ def played(cls, path, meta):
     """Receiver class cls with a recording in place of the dongle (its _make_source, the one
     place the dongle is opened, as the tests stand in a pretend one)."""
     class Played(cls):
+        live = False                        # paced by the clock here: nothing to drop (receiver.py)
         def _make_source(self, args):
             return PlaybackSource(path, meta, self.samp_rate)
     Played.__name__ = cls.__name__

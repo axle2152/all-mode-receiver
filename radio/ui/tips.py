@@ -95,12 +95,14 @@ TIPS = dict(
            "own treble doesn't count). Each one's whistle is notched out at its own pitch while the "
            "filter is open wide enough to hear it; a strong one also narrows the filter, against its "
            "splatter. 'none': no carrier there.",
-    amrestore="Restore highs: on a station that sends the full 10.2 kHz, makes up treble above it, to "
-              "12.5 kHz, from the program just below (5.1 to 7.4 kHz). The timing and loudness are the "
-              "program's own; the fine detail is invented, so it's an effect, not a repair: some music "
-              "suits it, some sounds grainy. Narrower stations are left alone. Only once the radio has "
-              "measured the station's width, through the full filter, and only on a clear signal (it "
-              "would copy hiss up too): it fades in between 25 and 35 dB of signal quality.",
+    amrestore="AM enhancer: on a station that sends the full 10.2 kHz, makes up treble above it, to "
+              "12.5 kHz, from the program just below (5.1 to 7.4 kHz). With the Wide key on, on a station "
+              "that sends all of the Wide filter's 12 kHz, from 12 to 15 kHz, made from 6 to 9 kHz. The "
+              "timing and loudness are the program's own; the fine detail is invented, so it's an effect, "
+              "not a repair: some music suits it, some sounds grainy. Narrower stations are left alone. "
+              "Only once the radio has measured the station's width, through the full filter, and only on "
+              "a clear signal (it would copy hiss up too): it fades in between 25 and 35 dB of signal "
+              "quality.",
     amhum="Hum filter: a dongle powered from a laptop's charger, or sharing a USB port with mains "
           "gear, can hum on every station (120, 240, 360 Hz in North America; 100, 200, 300 Hz where "
           "the mains is 50 Hz). The radio listens for those steady lines, exactly where the mains puts "

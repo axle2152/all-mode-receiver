@@ -7,7 +7,8 @@ test_watchdog.py - does each receiver tell a lost dongle from a quiet one?
 Runs the AM and FM receivers against the GNU Radio stand-in (tests/standin) on a pretend
 clock, so it needs neither GNU Radio nor a dongle and takes a second or two. The tuner calls
 it 'Dongle lost' after 5 errors in a row from update_blend(); each case says when that may
-happen, if at all.
+happen, if at all. And samples the dongle drops (the computer falling behind) are said in the
+terminal, as they go missing, never when they all arrive.
 """
 import os
 import sys
@@ -63,6 +64,28 @@ def run(make, open_s=0.0, first=0.0, stop=None, vary=False):
         tb.stop()
 
 
+def drops(make, share, live=True):
+    """The messages about samples that never reached the receiver, the pretend dongle handing
+    over share of its 960 ksps, for RUN_S."""
+    import contextlib
+    import io
+    SIM.reset()
+    SIM.fake_clock = True
+    SIM.first_after, SIM.stop_after, SIM.vary = 0.0, None, True
+    tb = make()
+    SIM.rate = share * tb.samp_rate
+    tb.live = live
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        tb.start()
+        t0 = SIM.t
+        while SIM.t - t0 < RUN_S:
+            tb.update_blend()
+            SIM.t += STEP
+        tb.stop()
+    return [line for line in out.getvalue().splitlines() if line.startswith('Samples missing')]
+
+
 def main():
     failed = 0
     for band, make in (("AM", lambda: radio.am.AMReceiver(freq=1080e3)),
@@ -74,6 +97,15 @@ def main():
             got = 'no alarm' if t is None else f'Dongle lost at {t:.1f} s'
             want = 'no alarm' if window is None else f'Dongle lost at {window[0]:.1f}-{window[1]:.1f} s'
             print(f"  {'ok  ' if ok else 'FAIL'} {name:42s} {got}" + ('' if ok else f'  (wanted {want})'))
+            failed += not ok
+        # samples the dongle dropped (the computer fell behind): said in the terminal, as it
+        # happens, never when they all arrive or a recording plays
+        for name, share, live, want in (("every sample arriving: nothing said", 1.0, True, (0, 0)),
+                                        ("90% arriving: said, about every 3 s", 0.9, True, (3, 5)),
+                                        ("a recording playing behind: nothing said", 0.9, False, (0, 0))):
+            said = drops(make, share, live)
+            ok = want[0] <= len(said) <= want[1]
+            print(f"  {'ok  ' if ok else 'FAIL'} {name:42s} {len(said)} times" + ('' if ok else f'  (wanted {want})'))
             failed += not ok
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0

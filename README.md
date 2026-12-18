@@ -106,9 +106,10 @@ It also shows how many data groups arrive each second and how many are lost.
   only 2 Hz wide, too narrow to hear. It needs about 12 seconds to find them, and keeps them
   from station to station. Running the laptop on its battery, or giving the dongle a powered
   USB hub away from the charger, cures the cause.
-- **Restore highs** (off unless you turn it on, in Settings). On a station that sends the
+- **AM enhancer** (off unless you turn it on, in Settings). On a station that sends the
   full 10.2 kHz of audio, it adds a little more sparkle above that, up to 12.5 kHz, made up
-  from the sound just below. The rhythm and loudness of the made-up treble come from the
+  from the sound just below. With the Wide key on, on a station that sends all 12 kHz the
+  Wide filter lets through, it goes on up to 15 kHz. The rhythm and loudness of the made-up treble come from the
   program itself, but the fine detail is invented, so think of it as an effect, like the fake
   stereo of old radios, rather than a repair: some music suits it, some sounds grainy. It only
   works on a clear signal (on a weak one it would just add hiss) and leaves narrower stations
@@ -409,6 +410,13 @@ reason in the terminal. To see what's going on without the window, close the tun
 
 It runs the receiver for 10 seconds with sound and 10 seconds without, prints how many samples
 each stage moved every second, and says which part stopped. Paste what it prints into the chat.
+
+If the sound drops out or clicks, the terminal says which end it was. "aU" is the sound card
+running dry for a moment; the radio hands it a fifth of a second of sound in hand when it
+starts, so it only happens when the computer falls well behind. "Samples missing" means the
+dongle's samples never reached the radio: the computer couldn't keep up and the dongle dropped
+them (an RTL-SDR says nothing itself). Either way the cure is less for the computer to do at
+once, a transmit flowgraph running beside it included.
 
 If the noise blanker doesn't seem to help on a noisy frequency, close the tuner and run
 

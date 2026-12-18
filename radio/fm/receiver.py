@@ -1329,19 +1329,21 @@ class FMStereoReceiver(Receiver):
         """How far the sound card trails what this receiver measures, in seconds:
         (meters, front end). The samples GNU Radio has queued between the meter
         tap (de-emphasis) or the channel filter and the audio sink, plus the fixed
-        delays after the tap (noise reducer, treble path). The sound card's own
-        buffer, or Bluetooth, isn't included. None if the counters aren't there."""
+        delays after the tap (noise reducer, treble path), and the cushion of
+        silence ahead of them (AUDIO_CUSHION_S). The sound card's own buffer
+        otherwise, or Bluetooth, isn't included. None if the counters aren't there."""
         with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
             if not self._counting():
                 return None
             try:
-                played = self.audio_sink.nitems_read(0)
+                held = self._cushion_ahead()
+                played = self.audio_sink.nitems_read(0) - held      # (of the program: not the silence)
                 to_audio = self.audio_rate / self.mpx_rate
                 tap = self.deemph_l.nitems_written(0) * to_audio
                 front = self.rf_filter.nitems_written(0) * to_audio
             except Exception:
                 return None
-        fixed = self.NR_FFT + getattr(self, '_tr_delay', 0) * to_audio
+        fixed = self.NR_FFT + getattr(self, '_tr_delay', 0) * to_audio + held    # and behind the cushion
         r = float(self.audio_rate)
         return max(0.0, tap - played + fixed) / r, max(0.0, front - played + fixed) / r
 

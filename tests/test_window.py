@@ -893,14 +893,14 @@ def child(appdir, band, fonts, secs):
                     hf.append(f'Settings > AM detector: window {app.am_detector}, saved {saved.get("am_detector")}')
                 app._amdet_var.set('auto')
                 app._am_detector_changed()
-            rest_b = find(root, 'Restore highs: to 12.5 kHz on 10.2 kHz stations (clear signals)')
+            rest_b = find(root, 'Treble above full-width stations: to 12.5 kHz, 15 with the Wide key')
             if rest_b is None:
-                hf.append('Settings: no AM RESTORE row')
+                hf.append('Settings: no AM ENHANCER row')
             else:
                 rest_b.invoke()
                 saved = json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
                 if (app.am_restore, saved.get('am_restore')) != (True, True):
-                    hf.append(f'Settings > Restore highs: window {app.am_restore}, saved {saved.get("am_restore")}')
+                    hf.append(f'Settings > AM enhancer: window {app.am_restore}, saved {saved.get("am_restore")}')
                 rest_b.invoke()
             app._toggle_settings()
             press(kb['MW'])                            # the filter on AM: 8 kHz, 10.2, Wide (and no further)
