@@ -39,7 +39,8 @@ STATION_DEFAULTS = {
 def _entry_points():
     try:
         return list(metadata.entry_points(group=GROUP))
-    except Exception:
+    except Exception as e:                  # no add-ons, and the reason in the terminal
+        print(f"Add-ons not looked for: {type(e).__name__}: {e}")
         return []
 
 

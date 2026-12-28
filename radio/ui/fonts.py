@@ -30,6 +30,7 @@ FONT_ROLES = {                           # Windows first, then Linux (DejaVu, Li
                ('DejaVuSans-Bold.ttf', None)],
 }
 _font_cache = {}
+_var_said = set()                    # (font, style) a variable font couldn't give, said once
 
 # Nimbus Sans (URW's Helvetica) for every printed label, key cap and the
 # nameplate. Found by each font file's own family and style names, since the
@@ -120,8 +121,10 @@ def font(role, px):
             if var:
                 try:
                     f.set_variation_by_name(var)
-                except Exception:
-                    pass
+                except (OSError, ValueError) as e:      # not a variable font here, or an old FreeType
+                    if (name, var) not in _var_said:
+                        _var_said.add((name, var))
+                        print(f"Font {name}: no {var} style ({type(e).__name__}: {e}); its usual style used")
             break
         except OSError:
             f = None

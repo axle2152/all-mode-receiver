@@ -8,16 +8,20 @@ import subprocess
 import sys
 import time
 import tkinter as tk
+from collections import namedtuple
 
 from . import bandplan as BP
 from . import fonts
+from .. import devices
 from .. import recorder as REC
 from .backend import RECEIVERS, band_has
 from .constants import AM_WIDTHS, N_CHANNELS, OUTPUT_DB_CHOICES, SSB_FINES, SSB_STEPS, UI_SIZES
-from .theme import (BUTTON_SMALL, COLOR_DEFAULTS, COLOR_ITEMS, COLOR_PANEL, DOT_FIELDS, FACE_FG,
-                    FINISH_NAMES)
+from .theme import (BUTTON_SMALL, COLOR_ITEMS, COLOR_PANEL, FACE_FG, PRESET_NAME_N, FINISH_NAMES,
+                    THEME_NAMES, theme_colors)
 from .tips import TIPS
 from .widgets import SilverButton
+
+_Kit = namedtuple('_Kit', 'tips P rb cb lab row')   # what the Settings tabs' rows are made of
 
 
 class SettingsWindow:
@@ -28,6 +32,8 @@ class SettingsWindow:
     # ------------------------------------------------------------------
 
     def _build_settings(self):
+        """The Settings window: its tabs in a bar, each tab built by a method of its own
+        (_settings_reception ... _settings_colors), all of them in the one cell, sized for the largest."""
         win = tk.Toplevel(self.root)
         win.withdraw()
         win.title('Settings')
@@ -35,12 +41,8 @@ class SettingsWindow:
         win.resizable(False, False)
         win.protocol('WM_DELETE_WINDOW', self._toggle_settings)
         self._set, self._set_visible = win, False
-        tips, P = self._tips, '#1a1a1a'
-        rb = dict(indicatoron=False, font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', selectcolor='#004422',
-                  activebackground='#004422', activeforeground='#ffffff', relief=tk.FLAT)
-        cb = dict(font=fonts.FACE_FONT, fg='#cfcfcf', bg=P, selectcolor='#2a2a2a',
-                  activebackground=P, activeforeground='#ffffff', highlightthickness=0, bd=0)
-        lab = dict(font=fonts.FACE_FONT, fg=FACE_FG, bg=P)
+        kit = self._settings_kit()
+        P, rb = kit.P, kit.rb
 
         bar = tk.Frame(win, bg=P)
         bar.pack(fill=tk.X, padx=10, pady=(10, 8))
@@ -57,19 +59,55 @@ class SettingsWindow:
                     f.grid_remove()
             self._rec_info()
             self._presets_refresh()
-        for name, text in (('reception', 'RECEPTION'), ('panel', 'PANEL'), ('recorder', 'RECORDER'),
-                           ('presets', 'PRESETS'), ('colors', 'COLOURS')):
+        for name, text in (('reception', 'RECEPTION'), ('device', 'DEVICE'), ('panel', 'PANEL'),
+                           ('recorder', 'RECORDER'), ('presets', 'PRESETS'), ('colors', 'COLOURS')):
             tk.Radiobutton(bar, text=text, value=name, variable=self._tab_var, width=12, command=show,
                            **rb).pack(side=tk.LEFT, padx=1)
             f = tk.Frame(body, bg=P)
             f.grid(row=0, column=0, sticky='nw')
             tabs[name] = f
-        row = lambda parent, title: (lambda fr: (fr.pack(fill=tk.X, pady=(6, 0)),
-                                                 tk.Label(fr, text=title, width=18, anchor='w', **lab).pack(side=tk.LEFT),
-                                                 fr)[2])(tk.Frame(parent, bg=P))
+        for name, build in (('reception', self._settings_reception), ('device', self._settings_device),
+                            ('panel', self._settings_panel), ('recorder', self._settings_recorder),
+                            ('presets', self._settings_presets), ('colors', self._settings_colors)):
+            build(tabs[name], kit)
 
-        # ---- reception
-        t = tabs['reception']
+        # every tab in the same cell, the cell sized for the largest
+        win.update_idletasks()
+        body.grid_columnconfigure(0, minsize=max(f.winfo_reqwidth() for f in tabs.values()))
+        body.grid_rowconfigure(0, minsize=max(f.winfo_reqheight() for f in tabs.values()))
+        show()
+
+
+    def _settings_kit(self):
+        """What the tabs' rows are made of: the tips, the background, the radio-key, check-box and
+        label styles, and row(parent, title), a row with its title on the left. Made when the window
+        is built (fonts.FACE_FONT is set at start-up)."""
+        tips, P = self._tips, '#1a1a1a'
+        rb = dict(indicatoron=False, font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', selectcolor='#004422',
+                  activebackground='#004422', activeforeground='#ffffff', relief=tk.FLAT)
+        cb = dict(font=fonts.FACE_FONT, fg='#cfcfcf', bg=P, selectcolor='#2a2a2a',
+                  activebackground=P, activeforeground='#ffffff', highlightthickness=0, bd=0)
+        lab = dict(font=fonts.FACE_FONT, fg=FACE_FG, bg=P)
+
+        def row(parent, title):
+            fr = tk.Frame(parent, bg=P)
+            fr.pack(fill=tk.X, pady=(6, 0))
+            tk.Label(fr, text=title, width=18, anchor='w', **lab).pack(side=tk.LEFT)
+            return fr
+        return _Kit(tips, P, rb, cb, lab, row)
+
+
+    def _settings_reception(self, t, kit):
+        """Reception: the helpers, tuning, AM's rows, then the squelch, the tuner's gain and the S-meter."""
+        self._settings_helpers(t, kit)
+        self._settings_tuning(t, kit)
+        self._settings_am(t, kit)
+        self._settings_dongle(t, kit)
+
+
+    def _settings_helpers(self, t, kit):
+        """Reception: FM's helpers, its echo canceller and bandwidth, and AM's de-emphasis."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'HELPERS')
         self._blend_var = tk.BooleanVar(value=self.blend_on)
         self._hicut_var = tk.BooleanVar(value=self.hicut_on)
@@ -102,6 +140,11 @@ class SettingsWindow:
                            command=self._nrsc_changed, **cb)
         w.pack(side=tk.LEFT)
         tips.bind(w, TIPS['nrsc'])
+
+
+    def _settings_tuning(self, t, kit):
+        """Reception: band limits, the region, and SSB and CW's tuning steps."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'BAND LIMITS')
         self._ovr_var = tk.BooleanVar(value=self.override)
         w = tk.Checkbutton(r, text='Override: tune anywhere the dongle reaches', variable=self._ovr_var,
@@ -129,6 +172,12 @@ class SettingsWindow:
                                        command=lambda a=attr, x=var: self._ssb_tuning_changed(a, x.get()))
                     w.pack(side=tk.LEFT, padx=1)
                     tips.bind(w, TIPS[tip])
+
+
+    def _settings_am(self, t, kit):
+        """Reception: AM stereo, the detector, restoring the highs, the clean-up, the blankers
+        (shortwave, SSB and CW have them too) and the width."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'AM STEREO')
         self._ams_var = tk.StringVar(value=self.am_stereo)
         for val, caption in (('auto', 'AUTO'), ('cquam', 'C-QUAM'), ('kahn', 'KAHN ISB')):
@@ -145,9 +194,9 @@ class SettingsWindow:
                 w.pack(side=tk.LEFT, padx=1)
                 tips.bind(w, TIPS['amdet'])
         if band_has('AM', 'am_restore'):
-            r = row(t, 'AM RESTORE')
+            r = row(t, 'AM ENHANCER')
             self._amrest_var = tk.BooleanVar(value=self.am_restore)
-            w = tk.Checkbutton(r, text='Restore highs: to 12.5 kHz on 10.2 kHz stations (clear signals)',
+            w = tk.Checkbutton(r, text='Treble above full-width stations: to 12.5 kHz, 15 with the Wide key',
                                variable=self._amrest_var, command=self._am_restore_changed, **cb)
             w.pack(side=tk.LEFT)
             tips.bind(w, TIPS['amrestore'])
@@ -195,6 +244,11 @@ class SettingsWindow:
         w = tk.Checkbutton(r, text='AUTO', variable=self._amauto_var, command=self._am_width_changed, **cb)
         w.pack(side=tk.LEFT, padx=(14, 0))
         tips.bind(w, TIPS['amauto'])
+
+
+    def _settings_dongle(self, t, kit):
+        """Reception: narrow FM's squelch level, the tuner's gain, and S-meter calibration."""
+        tips, P, rb, cb, lab, row = kit
         r = row(t, 'SQUELCH')
         self._sql_var = tk.IntVar(value=int(self.squelch_level))
         for lv in range(1, 10):
@@ -210,12 +264,13 @@ class SettingsWindow:
         self.agc_btn.pack(side=tk.LEFT, padx=(0, 8))
         self._style_agc_btn()
         self.gain_var = tk.DoubleVar(value=self.rf_gain)
-        tk.Scale(r, variable=self.gain_var, from_=0, to=49.6, resolution=0.1, showvalue=False,
-                 orient=tk.HORIZONTAL, length=220, bg=P, fg='#555555', troughcolor='#2a2a2a',
-                 highlightthickness=0, command=self._on_gain_change).pack(side=tk.LEFT)
+        self._gain_scale = tk.Scale(r, variable=self.gain_var, from_=0, to=49.6, resolution=0.1,
+                                    showvalue=False, orient=tk.HORIZONTAL, length=220, bg=P, fg='#555555',
+                                    troughcolor='#2a2a2a', highlightthickness=0, command=self._on_gain_change)
+        self._gain_scale.pack(side=tk.LEFT)
         self.gain_label = tk.Label(r, text='', font=('Courier', 9), fg='#7fbfb3', bg=P, width=11, anchor='w')
         self.gain_label.pack(side=tk.LEFT, padx=(6, 0))
-        self._update_gain_label(self.rf_gain)
+        self._gain_controls()
         r = row(t, 'S-METER')
         w = tk.Label(r, text='Signal of known strength', **lab)
         w.pack(side=tk.LEFT)
@@ -236,9 +291,47 @@ class SettingsWindow:
         self._cal_label = tk.Label(r, text='', font=('Courier', 8), fg='#6f8f8a', bg=P, anchor='w')
         self._cal_label.pack(side=tk.LEFT)
 
-        # ---- panel
-        t = tabs['panel']
-        r = row(t, 'NAMEPLATE')
+
+    def _settings_device(self, t, kit):
+        """Device: the radio the samples come from, and the HackRF's rate and RF amp."""
+        tips, P, rb, cb, lab, row = kit
+        r = row(t, 'DEVICE')
+        self._device_var = tk.StringVar(value=self.device)
+        for dev in devices.KINDS:
+            w = tk.Radiobutton(r, text=devices.NAMES[dev].upper(), value=dev, variable=self._device_var,
+                               width=14, command=self._device_changed, **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['device'])
+        r = row(t, 'HACKRF RATE')
+        self._hackrf_rate_var = tk.DoubleVar(value=self.hackrf_rate)
+        for rate in devices.HACKRF_RATES:
+            w = tk.Radiobutton(r, text=f'{rate / 1e6:g} MSPS', value=rate, variable=self._hackrf_rate_var,
+                               width=9, command=self._hackrf_changed, **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['hackrf_rate'])
+        r = row(t, 'HACKRF RF AMP')
+        self._hackrf_amp_var = tk.BooleanVar(value=self.hackrf_amp)
+        for val, txt in ((False, 'OFF'), (True, 'ALLOWED')):
+            w = tk.Radiobutton(r, text=txt, value=val, variable=self._hackrf_amp_var, width=9,
+                               command=self._hackrf_changed, **rb)
+            w.pack(side=tk.LEFT, padx=1)
+            tips.bind(w, TIPS['hackrf_amp'])
+        for i, line in enumerate((
+                'Changing the device restarts the radio, from a gain that suits it.',
+                'HackRF: 2 Msps is plenty here; 4 or 8 if a strong station shows up again beside a weak one.',
+                "Its RF amp: leave it OFF if yours has died (off, the signal goes around it).",
+                "Below 10 MHz the HackRF is weak: medium wave is better on an RTL-SDR or the Airspy HF+.",
+                "Airspy HF+: 0 to 31 MHz and 64 to 260 MHz. It sets its own gain, so the S-meter can't be "
+                "calibrated on it.")):
+            tk.Label(t, text=line, font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P).pack(
+                anchor='w', pady=(10 if i == 0 else 0, 0))
+
+
+    def _settings_panel(self, t, kit):
+        """Panel: the title, finish and size, which units show, channel bands, the output level, and
+        the meters' peak mod, sync to audio, glass glow and RDS level."""
+        tips, P, rb, cb, lab, row = kit
+        r = row(t, 'WINDOW TITLE')
         self._badge_var = tk.StringVar(value=self.badge)
         be = tk.Entry(r, textvariable=self._badge_var, width=24, bg='#2a2a2a', fg='#cfcfcf',
                       insertbackground='#cfcfcf', relief=tk.FLAT)
@@ -247,11 +340,13 @@ class SettingsWindow:
         be.bind('<FocusOut>', lambda e: self._badge_changed())
         r = row(t, 'FINISH')
         self._finish_var = tk.StringVar(value=self.finish)
+        self._finish_btns = []
         for val, txt in FINISH_NAMES:
             w = tk.Radiobutton(r, text=txt, value=val, variable=self._finish_var, width=12,
                                command=self._finish_changed, **rb)
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['finish'])
+            self._finish_btns.append(w)
         r = row(t, 'SIZE')
         self._size_var = tk.StringVar(value=str(self.ui_size))
         for size in UI_SIZES:
@@ -308,7 +403,11 @@ class SettingsWindow:
                       highlightthickness=0, font=('Courier', 8), command=self._glow_changed)
         sc.pack(side=tk.LEFT)
         tips.bind(sc, TIPS['glow'])
+        self._glow_scale = sc
         tk.Label(r, text='%', **lab).pack(side=tk.LEFT)
+        self._plain_note = tk.Label(r, text='', font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P)
+        self._plain_note.pack(side=tk.LEFT, padx=(14, 0))
+        self._plain_controls()
         r = row(t, 'RDS LEVEL')
         self._rdss_var = tk.StringVar(value=self.rds_scale)
         for mo, txt in (('standard', 'IEC 62106'), ('stereo_tool', 'STEREO TOOL')):
@@ -317,8 +416,11 @@ class SettingsWindow:
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['rdsscale'])
 
-        # ---- recorder (the keys are on the Monitor unit)
-        t = tabs['recorder']
+
+    def _settings_recorder(self, t, kit):
+        """Recorder: what Rec records, the audio format and the folder (the keys are on the
+        tuner, under Power)."""
+        tips, P, rb, cb, lab, row = kit
         note = dict(font=('Courier', 8), fg='#6f8f8a', bg=P, anchor='w')
         r = row(t, 'REC RECORDS')
         self._recwhat_var = tk.StringVar(value=self.rec_what)
@@ -352,7 +454,7 @@ class SettingsWindow:
         r = row(t, '')
         self._recinfo_label = tk.Label(r, text='', **note)
         self._recinfo_label.pack(side=tk.LEFT)
-        for i, line in enumerate(('Rec, Play and Stop are on the Monitor unit; R on the keyboard is Rec.',
+        for i, line in enumerate(('Rec, Play and Stop are on the tuner, under Power; R on the keyboard is Rec.',
                                   'A recording stops by itself before the disk fills.',
                                   'IQ is everything the dongle hears, for Play later; tuning is held while '
                                   'it records.',
@@ -361,13 +463,15 @@ class SettingsWindow:
                 anchor='w', pady=(10 if i == 0 else 0, 0))
         self._rec_info()
 
-        # ---- preset names
-        t = tabs['presets']
+
+    def _settings_presets(self, t, kit):
+        """Presets: a name for each of the band's 24 (a repeater's call sign, say)."""
+        tips, P, rb, cb, lab, row = kit
         self._pre_title = tk.Label(t, text='', anchor='w', **lab)
         self._pre_title.pack(anchor='w', pady=(6, 4))
         grid = tk.Frame(t, bg=P)
         grid.pack(anchor='w')
-        name_n = DOT_FIELDS[2][2]
+        name_n = PRESET_NAME_N
         self._pre_rows, self._pre_shown = [], None
         for i in range(N_CHANNELS):
             col, rw = divmod(i, (N_CHANNELS + 1) // 2)
@@ -387,8 +491,22 @@ class SettingsWindow:
                          "the name while you're on it.", font=(fonts.UI_FAMILY, 8), fg='#6f8f8a',
                  bg=P).pack(anchor='w', pady=(10, 0))
 
-        # ---- colours
-        t = tabs['colors']
+
+    def _settings_colors(self, t, kit):
+        """Colours: a theme for every display at once, then a swatch for each of the displays'
+        colours, by display. A colour changed on top of a theme is kept for that theme."""
+        tips, P, rb, cb, lab, row = kit
+        r = row(t, 'THEME')
+        self._theme_var = tk.StringVar(value=self.color_theme)
+        keys = tk.Frame(r, bg=P)
+        keys.pack(side=tk.LEFT)
+        for i, (val, txt) in enumerate(THEME_NAMES):
+            w = tk.Radiobutton(keys, text=txt, value=val, variable=self._theme_var, width=14,
+                               command=self._theme_changed, **rb)
+            w.grid(row=i // 4, column=i % 4, padx=1, pady=1)
+            tips.bind(w, TIPS['theme'])
+        self._theme_note = tk.Label(t, text='', font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P)
+        self._theme_note.pack(anchor='w', pady=(4, 0))
         cols = tk.Frame(t, bg=P)
         cols.pack(anchor='w', pady=(4, 0))
         self._swatches = {}
@@ -410,18 +528,14 @@ class SettingsWindow:
                     sw.bind(seq, lambda e, k=key: self._reset_color(k))
                 tips.bind(sw, TIPS['swatch'])
                 self._swatches[key] = (sw, tx, label)
-            tk.Button(col, text='DEFAULTS', font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', relief=tk.FLAT,
-                      activebackground='#3a3a3a', activeforeground='#ffffff',
-                      command=lambda pn=panel: self._reset_panel(pn)).pack(anchor='w', pady=(8, 0))
-        tk.Label(t, text='Click a swatch to choose its colour; right-click it for the default.',
+            b = tk.Button(col, text="THEME'S", font=fonts.FACE_FONT, fg='#cfcfcf', bg='#2a2a2a', relief=tk.FLAT,
+                          activebackground='#3a3a3a', activeforeground='#ffffff',
+                          command=lambda pn=panel: self._reset_panel(pn))
+            b.pack(anchor='w', pady=(8, 0))
+            tips.bind(b, TIPS['theme_reset'])
+        tk.Label(t, text="Click a swatch to choose its colour; right-click it for the theme's.",
                  font=(fonts.UI_FAMILY, 8), fg='#6f8f8a', bg=P).pack(anchor='w', pady=(10, 0))
         self._refresh_swatches()
-
-        # every tab in the same cell, the cell sized for the largest
-        win.update_idletasks()
-        body.grid_columnconfigure(0, minsize=max(f.winfo_reqwidth() for f in tabs.values()))
-        body.grid_rowconfigure(0, minsize=max(f.winfo_reqheight() for f in tabs.values()))
-        show()
 
     # ---- the recorder
     def _rec_what_changed(self):
@@ -449,8 +563,8 @@ class SettingsWindow:
             return
         hours = lambda rate: max(0, free - REC.reserve_bytes(rate)) / rate / 3600
         self._recinfo_label.config(
-            text=f'{free / 1e9:.1f} GB free: about {hours(2 * 960e3):.1f} h of IQ ({hours(2 * 2.4e6):.1f} h on '
-                 f'FM), {hours(REC.audio_bytes_per_s("mp3", 48000)):,.0f} h of MP3')
+            text=f'{free / 1e9:.1f} GB free: about {hours(2 * 960e3):.1f} h of IQ, '
+                 f'{hours(REC.audio_bytes_per_s("mp3", 48000)):,.0f} h of MP3')
 
     def _rec_folder_pick(self):
         from tkinter import filedialog
@@ -589,17 +703,22 @@ class SettingsWindow:
         self._update_gain_label(self.rf_gain)
 
     def _swatch_colour(self, key):
-        if key == 'hold' and 'hold' not in self.colors:
-            return None
-        return self.colors.get(key) or COLOR_DEFAULTS[key]
+        """A colour as the displays show it: changed on top of the theme, else the theme's (None: the
+        peak-hold marker, which takes its bar's)."""
+        return self.colors.get(key) or theme_colors(self.color_theme)[key]
 
     def _refresh_swatches(self):
+        n = len(self.colors)
+        name = dict(THEME_NAMES)[self.color_theme]
+        self._theme_note.config(text='' if not n else
+                                f"{n} colour{'s' if n > 1 else ''} changed on top of {name}: THEME'S under a "
+                                f"display puts it back.")
         for key, (sw, tx, label) in self._swatches.items():
             sw.delete('all')
             c = self._swatch_colour(key)
             if c is None:                              # peak hold: takes the bar's colour
-                a = self.colors.get('lr') or COLOR_DEFAULTS['lr']
-                b = self.colors.get('lr_hot') or COLOR_DEFAULTS['lr_hot']
+                a = self._swatch_colour('lr')
+                b = self._swatch_colour('lr_hot')
                 sw.create_rectangle(0, 0, 17, 17, fill=a, outline='')
                 sw.create_rectangle(17, 0, 36, 17, fill=b, outline='')
                 tx.config(text=label + '  (same as bar)')
@@ -609,7 +728,7 @@ class SettingsWindow:
 
     def _pick_color(self, key, label):
         from tkinter import colorchooser
-        cur = self._swatch_colour(key) or self.colors.get('lr') or COLOR_DEFAULTS['lr']
+        cur = self._swatch_colour(key) or self._swatch_colour('lr')
         _, h = colorchooser.askcolor(color=cur, parent=self._set, title=f'Colour: {label}')
         if h:
             self.colors[key] = h.lower()
@@ -626,26 +745,54 @@ class SettingsWindow:
             self._colors_changed(panel)
 
     def _colors_changed(self, panel):
-        """Recolour the display a colour belongs to (cached, so it's quick)."""
+        """Recolour the display a colour belongs to."""
+        self._recolour((panel,))
+
+    def _recolour(self, panels, plain=None):
+        """Recolour displays (cached, so it's quick) and save. plain: the high-contrast look, when
+        the theme has changed it (None: as it is)."""
         self._refresh_swatches()
         for w in (self.root, self._set):
             w.config(cursor='watch')
         self.root.update_idletasks()
         try:
-            if panel == 'tuner':
-                self.vfd.set_colors(self._colors_for('tuner'))
-                self.menu.set_colors(self._colors_for('tuner'))
+            if 'tuner' in panels:
+                self.vfd.set_colors(self._colors_for('tuner'), plain)
+                self.menu.set_colors(self._colors_for('tuner'), plain)
                 self._refresh_vfd(force=True)
                 self._refresh_menu(force=True)
-            elif panel == 'monitor':
-                self.mvfd.set_colors(self._colors_for('monitor'))
+            if 'monitor' in panels:
+                self.mvfd.set_colors(self._colors_for('monitor'), plain)
                 self._mshown = None
-            else:
-                self.crt.set_colors(self._colors_for('screen'))
+            if 'screen' in panels:
+                self.crt.set_colors(self._colors_for('screen'), plain)
         finally:
             for w in (self.root, self._set):
                 w.config(cursor='')
         self._save_settings()
+
+    def _theme_changed(self):
+        """Settings > Colours > Theme: every display in it (with its own changed colours, if any),
+        and for HIGH CONTRAST the plain displays and the black panels."""
+        name = self._theme_var.get()
+        if name == self.color_theme:
+            return
+        was = self._plain_look()
+        self.color_theme = name
+        plain = self._plain_look()
+        self._recolour(('tuner', 'monitor', 'screen'), plain)
+        if plain != was:
+            self._render_plates()
+            self._plain_controls()
+
+    def _plain_controls(self):
+        """Settings > Panel's finish and glass glow: set aside while HIGH CONTRAST is the theme."""
+        plain = self._plain_look()
+        state = tk.DISABLED if plain else tk.NORMAL
+        for w in self._finish_btns:
+            w.config(state=state)
+        self._glow_scale.config(state=state)
+        self._plain_note.config(text='High contrast: black panels, no glow' if plain else '')
 
     def _override_changed(self):
         self.override = bool(self._ovr_var.get())
@@ -753,10 +900,10 @@ class SettingsWindow:
             self._save_settings()
 
     def _badge_changed(self):
+        """Settings > Panel > Window title (the tuner's nameplate once; the panel has none now)."""
         t = self._badge_var.get().strip()[:24]
         if t != self.badge:
             self.badge = t
-            self._render_plates()
             self._update_title()
             self._save_settings()
 
@@ -795,4 +942,55 @@ class SettingsWindow:
         self.agc_btn.set_tint('green' if self.agc_on else None)
 
     def _update_gain_label(self, gain):
+        if self.device in devices.OWN_GAIN:
+            self.gain_label.config(text='ITS OWN AGC')
+            return
         self.gain_label.config(text=f"{'AGC' if self.agc_on else 'MAN'} {gain:4.1f} dB")
+
+    def _gain_controls(self):
+        """The tuner gain's slider over the device's range; nothing to set on one that sets its own."""
+        top = {'rtl': 49.6, 'hackrf': max(devices.hackrf_gains(self.hackrf_amp))}.get(self.device, 0.0)
+        own = self.device in devices.OWN_GAIN
+        self._gain_scale.configure(to=top, state=tk.DISABLED if own else tk.NORMAL)
+        self.gain_var.set(min(self.rf_gain, top))
+        self._update_gain_label(self.rf_gain)
+
+    # ---- the device (radio/devices.py)
+    def _device_changed(self):
+        """Settings > Device: the radio restarts on it, from its own starting gain; tuned where it
+        can't go, on FM (every device has it)."""
+        dev = self._device_var.get()
+        if dev == self.device:
+            return
+        if self._iq_locked():
+            self._device_var.set(self.device)
+            return
+        self.device, self.rf_gain = dev, devices.START_GAIN[dev]
+        self._gain_controls()
+        if not devices.covers(dev, self.freq):
+            if self.power_on:
+                self._band_key('FM')
+            else:
+                self.band, self.bandkey, self.freq = 'FM', 'FM', self.fm_freq
+        self._device_restart()
+        self._save_settings()
+
+    def _hackrf_changed(self):
+        """Settings > Device > HackRF: its rate, or its RF amp allowed or not."""
+        rate, amp = float(self._hackrf_rate_var.get()), bool(self._hackrf_amp_var.get())
+        if (rate, amp) == (self.hackrf_rate, self.hackrf_amp):
+            return
+        if self.device == 'hackrf' and self._iq_locked():
+            self._hackrf_rate_var.set(self.hackrf_rate)
+            self._hackrf_amp_var.set(self.hackrf_amp)
+            return
+        self.hackrf_rate, self.hackrf_amp = rate, amp
+        if self.device == 'hackrf':
+            self._gain_controls()
+            self._device_restart()
+        self._save_settings()
+
+    def _device_restart(self):
+        """The receiver opened again on the device as set (the backend's loop reopens it)."""
+        if self.power_on and self.tb is not None:
+            self._restart_req, self._pending_mode = True, (self.band,) + self._source_for(self.band, self.freq)

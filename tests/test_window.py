@@ -63,7 +63,9 @@ def child(appdir, band, fonts, secs):
     def tee(*a, **k):
         log.append(' '.join(str(x) for x in a))
         real_print(*a, **k)
-    A.print = tee
+    from radio.ui import bands_unit, display, monitor_unit, persist, recording, tuning
+    for m in (A, bands_unit, display, monitor_unit, persist, recording, tuning):   # what the window prints
+        m.print = tee
     root = tk.Tk()
     done, t_start = {}, time.monotonic()
 
@@ -121,10 +123,89 @@ def child(appdir, band, fonts, secs):
                         (key, [key] * 3, True, key):
                     problems.append(f'Settings: {text} gave finish {app.finish!r}, drew {drawn}, '
                                     f'saved {saved.get("finish")!r}')
+            theme_checks(find, drawn, problems)
         finally:
             A.panel_plate = plate
         app._toggle_settings()
         real_print('INFO Settings clicks:', 'ok' if not problems else '; '.join(problems))
+        if band == 'FM':
+            device_checks()
+
+    def theme_checks(find, drawn, problems):
+        """Settings > Colours > Theme: HIGH CONTRAST (every display plain, the panels black, the
+        finish and glow set aside), AMBER (a colour changed on top of it kept for it alone, the
+        settings file's 'colors' still CLASSIC's), back to CLASSIC."""
+        import json
+        import numpy as np
+        from radio.ui.theme import FINISHES, THEMES, rgb_of
+        load = lambda: json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
+        displays = lambda: (app.vfd.plain, app.menu.plain, app.mvfd.plain, app.crt.plain)
+        classic_before = dict(app.colors)
+        b = find(root, 'HIGH CONTRAST')
+        if b is None:
+            problems.append('Settings: no HIGH CONTRAST theme')
+            return
+        drawn.clear()
+        b.invoke()
+        got = (app.color_theme, displays(), drawn, app._ink is FINISHES['black'],
+               str(app._glow_scale.cget('state')), load().get('color_theme'))
+        if got != ('contrast', (True,) * 4, ['black'] * 3, True, 'disabled', 'contrast'):
+            problems.append(f'Settings: HIGH CONTRAST gave {got}')
+        drawn.clear()
+        find(root, 'AMBER').invoke()
+        amber = rgb_of(THEMES['amber']['lit'])
+        got = (app.color_theme, displays(), drawn, str(app._glow_scale.cget('state')),
+               np.array_equal(app.vfd._col['freq'], amber), np.array_equal(app.mvfd._col['lr'], amber))
+        if got != ('amber', (False,) * 4, [app.finish] * 3, 'normal', True, True):
+            problems.append(f'Settings: AMBER gave {got}')
+        app.colors['freq'] = '#123456'                  # (what the swatch's colour chooser does)
+        app._colors_changed('tuner')
+        saved = load()
+        if saved.get('theme_colors') != {'amber': {'freq': '#123456'}} or saved.get('colors') != classic_before:
+            problems.append(f"Settings: a colour changed on AMBER saved {saved.get('theme_colors')}, "
+                            f"CLASSIC's {saved.get('colors')}")
+        find(root, 'CLASSIC').invoke()
+        if app.colors != classic_before or tuple(app.vfd._col['freq']) == (0x12, 0x34, 0x56):
+            problems.append(f"Settings: back on CLASSIC its colours were {app.colors}")
+        find(root, 'AMBER').invoke()
+        if app.colors != {'freq': '#123456'}:
+            problems.append(f"Settings: AMBER's changed colour came back as {app.colors}")
+        app._reset_panel('tuner')
+        find(root, 'CLASSIC').invoke()
+        if load().get('theme_colors') or load().get('color_theme') != 'classic':
+            problems.append(f"Settings: after THEME'S and CLASSIC the file kept {load().get('theme_colors')}")
+
+    def device_checks():
+        """Settings > Device: the Airspy HF+ (its own gain; its gap refused), then the HackRF (the
+        receiver reopened on it), then back to the RTL-SDR."""
+        from radio import devices
+        dc = []
+        app._device_var.set('airspyhf')
+        app._device_changed()
+        msg = lambda: app._dm_msg[0] if app._dm_msg else ''
+        if (app.device, app.rf_gain, app.gain_label.cget('text')) != ('airspyhf', 0.0, 'ITS OWN AGC') \
+                or str(app._gain_scale.cget('state')) != 'disabled':
+            dc.append(f'Airspy: device {app.device}, gain {app.rf_gain}, {app.gain_label.cget("text")!r}')
+        if not app._restart_req or 'airspyhf=0' not in app._pending_mode[2]:
+            dc.append(f'Airspy: the receiver not reopened on it ({app._restart_req}, {app._pending_mode})')
+        f0 = app.freq
+        if app._band_key('HAM6') or app.freq != f0 or msg() != 'NOT ON THE AIRSPY HF+':
+            dc.append(f'Airspy: 6 m (in its gap) not refused ({app.freq}, {msg()!r})')
+        app._device_var.set('hackrf')
+        app._device_changed()
+
+        def on_hackrf(t0):
+            tb = app.tb
+            if (tb is None or app._restart_req or tb.device != 'hackrf') and time.monotonic() - t0 < 8:
+                return root.after(200, lambda: on_hackrf(t0))
+            if tb is None or tb.device != 'hackrf' or 'hackrf=0' not in app._run_mode[2] \
+                    or app.rf_gain != devices.START_GAIN['hackrf']:
+                dc.append(f'HackRF: receiver on {tb and tb.device}, {app._run_mode}, gain {app.rf_gain}')
+            app._device_var.set('rtl')
+            app._device_changed()
+            problems.extend(dc)
+            real_print('INFO Settings > Device:', 'ok' if not dc else '; '.join(dc))
+        root.after(200, lambda: on_hackrf(time.monotonic()))
 
     def meter_checks():
         """The signal meter: S switches it to S units (UNCAL until calibrated), CALIBRATE in
@@ -200,19 +281,23 @@ def child(appdir, band, fonts, secs):
     def addon_checks():
         """The pretend add-on's station data on the dot matrix and in Advanced; alert; key I."""
         now = time.monotonic()
-        call, ps, rt = app._rds_fields(app.tb, now)
-        loop = 'Testing one two three' + ' ' * 4          # longer than its field: it scrolls
-        if (call.strip(), ps.strip()) != ('WAAA', 'TESTING') or not rt.strip() or rt not in loop + loop:
-            problems.append(f'add-on: dot matrix shows {(call, ps, rt)!r}')
+        fields, centre, rt = app._rds_fields(app.tb, now)   # call, programme type, name; RadioText below
+        if fields is None or (fields[0].strip(), fields[2].strip()) != ('WAAA', 'TESTING') or centre \
+                or rt != 'Testing one two three':
+            problems.append(f'add-on: dot matrix shows {(fields, centre, rt)!r}')
+        st = app._vfd_state()                            # RadioText on the second row, whole
+        if st['line2'] != 'Testing one two three' or st['top']:
+            problems.append(f"add-on: rows {st['rds']!r} {st['top']!r} / {st['line2']!r}")
         # out of sync: the station's data held through a dropout, then the band; back with sync
         from types import SimpleNamespace
         lost = SimpleNamespace(rds_synced=False, rds_pi=0x54A8, rds_ps='TESTING', rds_rt='', rds_call='WAAA',
-                               addons=[object()], station={}, addon_stereo=None, stereo_indicator=False)
+                               rds_pty=None, addons=[object()], station={}, addon_stereo=None,
+                               stereo_indicator=False, stereo_system='')
         app._sync_seen_t = now
-        held, gone = app._rds_fields(lost, now + 25)[1].strip(), app._rds_fields(lost, now + 31)
+        held, gone = app._rds_fields(lost, now + 25)[0][2].strip(), app._rds_fields(lost, now + 31)
         lost.rds_synced = True
-        back = app._rds_fields(lost, now + 32)[1].strip()
-        if (held, gone, back) != ('TESTING', ('', '', ''), 'TESTING'):
+        back = app._rds_fields(lost, now + 32)[0][2].strip()
+        if (held, gone, back) != ('TESTING', (None, '', ''), 'TESTING'):
             problems.append(f'add-on out of sync: held {held!r}, after 31 s {gone!r}, back {back!r}')
         app._toggle_advanced()
         root.update()
@@ -223,7 +308,7 @@ def child(appdir, band, fonts, secs):
             problems.append(f'add-on: Advanced shows {app._ps_var.get()!r} / {app._rdsd_var.get()!r}')
         app.tb.station['alert'] = 2
         t0 = float(int(time.monotonic()) + 1)          # a whole second: the first half shows ALERT
-        shown = {app._rds_fields(app.tb, t)[1].strip() for t in (t0, t0 + 0.5)}
+        shown = {app._rds_fields(app.tb, t)[0][2].strip() for t in (t0, t0 + 0.5)}
         if shown != {'ALERT', ''}:
             problems.append(f'add-on: alert blinks {shown!r}')
         app.tb.station['alert'] = 0
@@ -572,11 +657,11 @@ def child(appdir, band, fonts, secs):
             press(kb['MW'])
             app._dm_msg = None                          # the DIRECT SAMPLING message takes the row a while
             st, rows = app._vfd_state(), app._menu_state()['rows']
-            if st['rds'][2] != 'MEDIUM WAVE' or st['line2'] or 'AM' not in st['legends'] \
+            if st['top'] != 'MEDIUM WAVE' or st['line2'] or 'AM' not in st['legends'] \
                     or not rows[0].startswith('MEDIUM WAVE') or 'FILTER' not in rows[0] \
                     or not rows[2].startswith('FILTER') or not rows[1].startswith('BROADCAST') \
                     or '530-1710 kHz' not in rows[1]:
-                mine.append(f"MW text {st['rds']!r} / {st['line2']!r}, unit {rows[:3]!r}")
+                mine.append(f"MW text {st['top']!r} / {st['line2']!r}, unit {rows[:3]!r}")
             app._toggle_bands()
             if not app._vfd_state()['line2'].startswith('AM  FILTER'):
                 mine.append(f"unit hidden: tuner's second row {app._vfd_state()['line2']!r}")
@@ -808,14 +893,14 @@ def child(appdir, band, fonts, secs):
                     hf.append(f'Settings > AM detector: window {app.am_detector}, saved {saved.get("am_detector")}')
                 app._amdet_var.set('auto')
                 app._am_detector_changed()
-            rest_b = find(root, 'Restore highs: to 12.5 kHz on 10.2 kHz stations (clear signals)')
+            rest_b = find(root, 'Treble above full-width stations: to 12.5 kHz, 15 with the Wide key')
             if rest_b is None:
-                hf.append('Settings: no AM RESTORE row')
+                hf.append('Settings: no AM ENHANCER row')
             else:
                 rest_b.invoke()
                 saved = json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json')))
                 if (app.am_restore, saved.get('am_restore')) != (True, True):
-                    hf.append(f'Settings > Restore highs: window {app.am_restore}, saved {saved.get("am_restore")}')
+                    hf.append(f'Settings > AM enhancer: window {app.am_restore}, saved {saved.get("am_restore")}')
                 rest_b.invoke()
             app._toggle_settings()
             press(kb['MW'])                            # the filter on AM: 8 kHz, 10.2, Wide (and no further)
@@ -890,7 +975,7 @@ def child(appdir, band, fonts, secs):
         import numpy as np
         from collections import namedtuple
         rc = []
-        usage = A.shutil.disk_usage
+        usage = shutil.disk_usage
         Usage = namedtuple('Usage', 'total used free')
         app.rec_folder = os.path.join(appdir, 'recordings')
         rec_key, stop_key = (key_for(f) for f in (app._rec_key, app._stop_key))
@@ -931,14 +1016,14 @@ def child(appdir, band, fonts, secs):
             app._step(+1, manual=True)
             if app.freq != f0 or 'STOP IT TO TUNE' not in msg() or app._band_key('FM' if band == 'AM' else 'MW'):
                 rc.append(f'IQ recording: tuning not held ({app.freq} from {f0}, {msg()!r})')
-            A.shutil.disk_usage = lambda p: Usage(1 << 40, 0, 600 << 20)   # 600 MB left
+            shutil.disk_usage = lambda p: Usage(1 << 40, 0, 600 << 20)   # 600 MB left
             app._rec_tick(time.monotonic() + 5)
             if app._rec is not None or 'DISK NEARLY FULL' not in msg():
                 rc.append(f'disk nearly full: still recording ({msg()!r})')
             rec_press()
             if app._rec is not None or msg() != 'REC: DISK NEARLY FULL':
                 rc.append(f'disk nearly full: Rec started ({msg()!r})')
-            A.shutil.disk_usage = usage
+            shutil.disk_usage = usage
             app.rec_what = 'audio'                      # audio: carries on across a change of band
             rec_press()
             r = app._rec
@@ -969,8 +1054,8 @@ def child(appdir, band, fonts, secs):
                 rc.append(f'preset name: read {c}, written {c and app._channel_text(c)!r}')
             lst = app._band_presets()
             lst[0] = {'band': app.band, 'freq': app._out_freq(), 'mode': app.mode, 'name': 'Club net'}
-            if app._text_lines(app.tb, ('', '', ''))[0] != ('', '', 'CLUB NET'):
-                rc.append(f'preset name: tuner shows {app._text_lines(app.tb, ("", "", ""))[0]}')
+            if app._text_lines(app.tb, (None, '', ''))[1] != 'CLUB NET':     # centred on the top row
+                rc.append(f'preset name: tuner shows {app._text_lines(app.tb, (None, "", ""))}')
             app._toggle_settings()
             app._tab_var.set('presets')
             app._presets_refresh()
@@ -1029,7 +1114,7 @@ def child(appdir, band, fonts, secs):
             rec_end()
 
         def rec_end():
-            A.shutil.disk_usage = usage
+            shutil.disk_usage = usage
             problems.extend(rc)
             real_print('INFO recorder and preset names:', 'ok' if not rc else '; '.join(rc))
             done['keys'] = True
@@ -1039,7 +1124,7 @@ def child(appdir, band, fonts, secs):
         tb, now = app.tb, time.monotonic()
         if tb.addon_stereo != 'TEST' or not tb.stereo_indicator:
             problems.append(f'stereo add-on: in use {tb.addon_stereo!r}, STEREO {tb.stereo_indicator}')
-        if app._rds_fields(tb, now)[2].strip() != 'TEST STEREO':
+        if app._rds_fields(tb, now)[1] != 'TEST STEREO':
             problems.append(f'stereo add-on: dot matrix shows {app._rds_fields(tb, now)!r}')
         app._toggle_advanced()
         root.update()

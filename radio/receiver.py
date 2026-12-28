@@ -4,7 +4,9 @@ radio/receiver.py - what every receiver shares
 Receiver is the base of the AM and FM receivers (and the modes still to come):
 
   dongle input   _make_source() and _make_audio_sink(), the one place the dongle and the
-                 sound card are opened, so tests (and later recordings) can stand in
+                 sound card are opened, so tests (and recordings) can stand in. Another device
+                 than an RTL-SDR (a HackRF, an Airspy HF+: radio/devices.py) stands in there too,
+                 handing on what an RTL would
   watchdog       no samples from the dongle for STALL_S (START_S just after start()) raises
                  from update_blend(), so the tuner can reconnect. Samples are counted at the
                  receiver's first block, so a steady signal can't look like a lost dongle.
@@ -27,12 +29,25 @@ from gnuradio import gr, blocks, filter, audio
 import osmosdr
 
 from . import addons as _addons
+from . import devices
 
 
 # R82xx tuner gain steps (dB), when the dongle doesn't list its own
 R82XX_GAINS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9,
                25.4, 28.0, 29.7, 32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5,
                48.0, 49.6]
+
+
+def _gain_table(src, device):
+    """The tuner's gain steps (dB): what the dongle lists (the R82xx's if it lists too few), or
+    another device's own table (radio/devices.py: one step, 0, for one that sets its own)."""
+    try:
+        vals = list(src.get_gain_range().values())
+    except Exception:
+        vals = []
+    if len(vals) >= 5 or device != 'rtl':
+        return sorted(set(round(v, 1) for v in vals))
+    return list(R82XX_GAINS)
 
 
 class TunerGain:
@@ -49,15 +64,18 @@ class TunerGain:
     AGC_MAX_DB       = 40.2
     AGC_SETTLE_S     = 0.25
 
+    def signal_level(self):
+        """(passband dBFS, tuner gain dB): no tuner with direct sampling, an unknown gain on a
+        device that sets its own."""
+        return self.channel_dbfs, (None if self.own_gain else 0.0 if self.direct else self.gain_db)
+
     def _gain_setup(self, rf_gain, agc, direct):
         self.direct = bool(direct)
-        self.agc_enabled = bool(agc) and not self.direct
+        self.agc_enabled = bool(agc) and not self.direct and not self.own_gain
         self.src.set_gain_mode(False, 0)                # this receiver's own AGC, or manual
-        try:
-            vals = list(self.src.get_gain_range().values())
-        except Exception:
-            vals = []
-        self.gains = sorted(set(round(v, 1) for v in vals)) if len(vals) >= 5 else list(R82XX_GAINS)
+        if self.device != 'rtl':                        # another device's table runs higher
+            self.AGC_MAX_DB = devices.agc_max(self.device, self.BAND, self.AGC_MAX_DB)
+        self.gains = _gain_table(self.src, self.device)
         self._gain_idx = int(np.argmin([abs(g - float(rf_gain)) for g in self.gains]))
         self.gain_db = 0.0 if self.direct else self.gains[self._gain_idx]
         if not self.direct:
@@ -74,7 +92,7 @@ class TunerGain:
 
     def set_agc(self, on):
         with self._lock:
-            self.agc_enabled = bool(on) and not self.direct
+            self.agc_enabled = bool(on) and not self.direct and not self.own_gain
             self._agc_clean_t = time.monotonic()
 
     def _agc(self, now):
@@ -142,6 +160,20 @@ class Receiver(gr.top_block):
     TONE_MAKEUP      = True   # attenuate only by the biggest boost (+ TONE_SAFETY_DB):
                               # flat tone plays at full level, +6 dB bass gives back 6 dB
     TONE_SAFETY_DB   = 1.0
+    # The sound card's cushion. A dongle hands over its samples in lumps (an RTL-SDR's are 136 ms at
+    # 960 ksps), so the sound comes out in lumps too; a sound card that starts with nothing in hand
+    # runs dry ("aU", a click, a gap) whenever a lump comes a little later than the one before,
+    # which a busy computer makes often (December 2026: the owner heard more of it, on AM, with a
+    # transmit flowgraph running beside it). So each receiver hands the sound card this much
+    # silence the moment it starts, and stays that far ahead: a lump has to come this much late
+    # before anything is heard. It adds as much delay (audio_lag counts it, for the meters)
+    AUDIO_CUSHION_S  = 0.2
+    # Samples the dongle gave that never reached the receiver (dropped when the computer falls
+    # behind, silently: an RTL-SDR says nothing): counted against the clock, and said in the
+    # terminal when DROP_REPORT_S more have gone missing (a lump either way is the dongle's rhythm)
+    DROP_REPORT_S    = 0.3
+    DROP_SETTLE_S    = 3.0    # counted from this long after the first samples
+    live = True               # a dongle, not a recording (radio/recorder.py's played() says False)
 
     def __init__(self, name):
         gr.top_block.__init__(self, name)
@@ -149,22 +181,44 @@ class Receiver(gr.top_block):
         self._got_samples = False             # any since start()
         self._n_in = 0                        # samples taken from the dongle, at last look
         self._flowing = False                 # start() has returned: see _counting()
+        self._drop = None                     # (time, samples in) counted from; the deficit said
         self.addons = []                      # add-ons running on this receiver
         self.station = {}                     # what they last reported (radio/addons.py)
         self._addons_again = False            # a retune's second reset is due (_update_addons)
         self._blank_until = 0.0               # a receiver's tuning blank ends (its own set_freq)
         self._iq_rec = self._audio_feed = None  # recordings in progress (radio/recorder.py)
 
+    # What the window reads from any receiver. One without the thing keeps it at this, its "none"
+    # (no carrier lock, no AM stereo system, no AM stereo pilot, no meters); one that has it sets
+    # its own.
+    # ch_rate: the 48 kHz channel the AM family works in (FM's composite is at mpx_rate).
+    locked = False
+    stereo_system = ''
+    pilot_on = False
+    # The device the samples come from (radio/devices.py), and whether it sets its own gain (then
+    # never known); an RTL-SDR's receivers keep these as they are.
+    device = 'rtl'
+    own_gain = False
+    ch_rate = 48000
+    audio_meter = mod_meter = None      # the meters' taps (radio/meters.py), for monitor()
+
     def has(self, feature):
         return feature in self.FEATURES
+
+    def cnr_since_tune(self):
+        """The carrier-to-noise readings since the last retune (seek judges a station on them)."""
+        with self._lock:
+            return list(self._tune_cnr)
+
+    def monitor(self):
+        """Meter readings since the last call (mod in percent), or None."""
+        if self.audio_meter is None:
+            return None
+        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
 
     # ------------------------------------------------- the rest of the interface
     def audio_lag(self):
         """(meters, front end) seconds the sound card trails the measurements, or None."""
-        return None
-
-    def monitor(self):
-        """Meter readings since the last call (see radio/meters.py), or None."""
         return None
 
     @property
@@ -256,7 +310,15 @@ class Receiver(gr.top_block):
 
     # -------------------------------------------------- hardware (tests replace these)
     def _make_source(self, args):
-        return osmosdr.source(args=args)
+        return self._open_device(args, lambda a: osmosdr.source(args=a))
+
+    def _open_device(self, args, opener):
+        """The device the arguments name, opened with opener (osmosdr's source; a test's pretend
+        one): an RTL-SDR as it is, another through radio/devices.py."""
+        dev = devices.kind(args)
+        if dev != 'rtl':
+            self.device, self.own_gain = dev, dev in devices.OWN_GAIN
+        return devices.open_source(args, self.samp_rate, opener)
 
     def _make_audio_sink(self, rate, device):
         return audio.sink(rate, device, True)
@@ -300,7 +362,18 @@ class Receiver(gr.top_block):
             self._wb_seen = time.monotonic()
             self._got_samples = False
             self._n_in = 0
+            self._drop = None
+        n = int(round(self.AUDIO_CUSHION_S * self.audio_rate))
+        for ch in ('l', 'r'):                    # (once running: before, GNU Radio's delay hands on twice as
+            getattr(self, f"cushion_{ch}").set_dly(n)    # much, as its history and as its change)
         self._flowing = True
+
+    def _cushion_ahead(self):
+        """Samples of silence the sound card was handed ahead of the program (AUDIO_CUSHION_S). The
+        sound card's counter counts them as played, though none of the program is in them; and
+        they sit in its buffer, so what it plays trails by that much more (audio_lag adds both).
+        (After a recorder is joined GNU Radio's counters start again: then none is counted.)"""
+        return self.cushion_l.nitems_written(0) - self.cushion_l.nitems_read(0)
 
     def _watchdog(self, now, fresh=False):
         """Call from update_blend(). fresh: the receiver's own snapshot shows new samples.
@@ -314,6 +387,28 @@ class Receiver(gr.top_block):
         elif now - self._wb_seen > (self.STALL_S if self._got_samples else self.START_S):
             raise RuntimeError(f"no samples from the dongle for {now - self._wb_seen:.1f} s; "
                                f"{self._flow()}")
+        if self.live and self._got_samples and n_in is not None:
+            self._count_drops(now, n_in)
+
+    def _count_drops(self, now, n_in):
+        """Samples missing against the clock since the first ones (plus DROP_SETTLE_S): the dongle
+        dropped them, or they're still queued because the receiver fell behind. Said in the
+        terminal each time DROP_REPORT_S more are missing. (GNU Radio's counters start again
+        when a recorder is joined: so does the count.)"""
+        if self._drop is None or (self._drop[1] is not None and n_in < self._drop[1]):
+            self._drop = (now + self.DROP_SETTLE_S, None, 0.0)
+            return
+        t0, n0, said = self._drop
+        if n0 is None:
+            if now >= t0:
+                self._drop = (now, n_in, 0.0)
+            return
+        missing = ((now - t0) * self.samp_rate - (n_in - n0)) / self.samp_rate
+        if missing - said >= self.DROP_REPORT_S:
+            print(f"Samples missing: {1e3 * (missing - said):.0f} ms more of the dongle's never reached the "
+                  f"receiver ({missing:.1f} s in {now - t0:.0f} s): the computer is falling behind "
+                  f"(dropped, or queued)", flush=True)
+            self._drop = (t0, n0, missing)
 
     # ----------------------------------------------------------- tone controls
     # x + (gb-1)*LP(x) + (gt-1)*(x - LP'(x)) are exact first-order shelves; only gains
@@ -331,6 +426,7 @@ class Receiver(gr.top_block):
         setattr(self, f"tone_tre_k_{ch}", blocks.multiply_const_ff(0.0))
         setattr(self, f"tone_sum_{ch}", blocks.add_ff(1))
         setattr(self, f"headroom_{ch}", blocks.multiply_const_ff(headroom))
+        setattr(self, f"cushion_{ch}", blocks.delay(gr.sizeof_float, 0))   # AUDIO_CUSHION_S, from start()
 
     def _connect_tone(self, src, ch, idx):
         """src -> tone controls -> headroom -> sound card input idx."""
@@ -341,7 +437,7 @@ class Receiver(gr.top_block):
         c(src, (g("tone_tre_hp"), 0))
         c(src, g("tone_tre_lp"), (g("tone_tre_hp"), 1))
         c(g("tone_tre_hp"), g("tone_tre_k"), (g("tone_sum"), 2))
-        c(g("tone_sum"), g("headroom"), (self.audio_sink, idx))
+        c(g("tone_sum"), g("headroom"), g("cushion"), (self.audio_sink, idx))
 
     def set_tone(self, bass_db, treble_db):
         """Bass / treble in dB (+/-TONE_RANGE_DB). For a cut the shelf corner
@@ -427,3 +523,57 @@ class Receiver(gr.top_block):
 
     def _addons_readout(self):
         return ''.join('\n' + a.readout() for a in self.addons if a.readout())
+
+
+class ChannelReceiver(Receiver):
+    """The receivers that take 960 ksps from the dongle and work on a 48 kHz channel cut out of it by a
+    frequency-translating filter (self.xlate): AM, HF (SSB, CW, sync AM) and narrow FM. They share
+    the volume and mute (through their own _apply_gain), how far the sound card trails their
+    measurements, their snapshots and the C/N kept for seek. Each names the block its meters tap
+    (LAG_TAP: audio-rate samples) and the one its 'pre' and 'post' snapshot shows (SNAP_DETAIL)."""
+    LAG_TAP = SNAP_DETAIL = None
+
+    def set_mute(self, muted):
+        with self._lock:
+            self._muted = bool(muted)
+            self._apply_gain()
+
+    def set_output_gain(self, left, right):
+        with self._lock:
+            self._out_gain = (max(0.0, float(left)), max(0.0, float(right)))
+            self._apply_gain()
+
+    def _dongle_block(self):
+        return self.xlate
+
+    def audio_lag(self):
+        """How far the sound card trails what this receiver measures, in seconds: (meters, front
+        end), from the samples queued between the meters' tap (LAG_TAP) or the channel translator
+        and the audio sink, and the cushion of silence ahead of them (AUDIO_CUSHION_S)."""
+        with self._lock:                   # not mid-rewire (_reconnect)
+            if not self._counting():
+                return None
+            try:
+                held = self._cushion_ahead()
+                played = self.audio_sink.nitems_read(0) - held      # (of the program: not the silence)
+                tap = getattr(self, self.LAG_TAP).nitems_written(0) * self.audio_rate / self.ch_rate
+                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
+            except Exception:
+                return None
+        r = float(self.audio_rate)                      # queued in GNU Radio, then behind the cushion
+        return max(0.0, tap - played + held) / r, max(0.0, front - played + held) / r
+
+    def snapshot(self, kind):
+        if kind == 'iq':
+            return np.asarray(self.snap_ch.level(), dtype=np.complex64)
+        if kind in ('pre', 'post'):
+            return np.asarray(getattr(self, self.SNAP_DETAIL).level(), dtype=np.complex64)
+        if kind == 'mpx':
+            return np.asarray(self.snap_aud.level(), dtype=np.float32)
+        return np.zeros(0, np.complex64)
+
+    def _note_cnr(self, q):
+        """A C/N reading for seek (cnr_since_tune): the last 100 to 200 kept."""
+        self._tune_cnr.append(q)
+        if len(self._tune_cnr) > 200:
+            del self._tune_cnr[:100]

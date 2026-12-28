@@ -17,9 +17,19 @@ Tuner (top unit)
     Power           latching; off mutes at once and frees the dongle after 60 s
     Bands           latching: shows or hides the Bands & Modes unit
     Monitor         latching: shows or hides the monitor unit
+    Rec             (Recorder, under Power) records what Settings > Recorder says:
+                    AUDIO (what you hear, MP3 with pip install lameenc, else WAV; it
+                    carries on when you change band), IQ (what the dongle sends, for
+                    Play; tuning is held while it records) or BOTH, into recordings/
+                    beside this file. Pressed again, or Stop: the recording ends (a
+                    quick double click counts as one press). It stops by itself
+                    before the disk is down to 1 GB.
+    Play            plays an IQ recording in place of the dongle (.cs8 made here, or
+                    rtl_sdr's .cu8), tuned where it was made; tune around inside it
+                    as on the air. Stop: the dongle again.
     Advanced        the Advanced window (diagnostics); down while it's open
     Settings        reception (FM helpers, AM stereo, blankers, filters, squelch,
-                    gain, S-meter), panel (nameplate, finish, size, monitor), the recorder,
+                    gain, S-meter), panel (window title, finish, size, monitor), the recorder,
                     preset names and display colours; down while it's open
     Tuning down/up  tap: one channel (100 Hz on SSB and CW). Hold: search to the next
                     station. Either key stops a search that is running.
@@ -52,10 +62,13 @@ Tuner (top unit)
                     STEREO = the back end's stereo indicator; TONE = tone squelch on;
                     REC = recording; PLAY = an IQ recording playing in place of the
                     dongle.
-                    The text: the station's own data (RDS, RBDS, PMDS) and its
-                    programme type, else the band; the station's data stays through a
-                    dropout and goes once it has been out of sync for 30 s. (The mode and filter are on the
-                    Bands & Modes display; with that unit hidden, the second row.)
+                    The text: the station's own data (RDS, RBDS, PMDS): its call
+                    letters, programme type and name on the top row, its RadioText
+                    below. Else the band (a preset's name, or C-QUAM STEREO) centred on
+                    the top row. The station's data stays through a dropout and goes
+                    once it has been out of sync for 30 s. (The mode and filter are on
+                    the Bands & Modes display; with that unit hidden, the second row
+                    shows them when there's no RadioText.)
                     The bar shows signal quality (POOR / FAIR / GOOD, from the
                     carrier-to-noise) or signal strength in S units (S1 to S9, then
                     +20 to +60; S9 = -73 dBm below 30 MHz, -93 dBm above). S units,
@@ -151,15 +164,6 @@ Monitor (bottom unit)
     Screen          goniometer and phase correlation on the left; on the right
                     the channel before/after the equalizer (IF), the composite
                     spectrum (MPX) or the multipath echo profile (Echo)
-    Rec             records what Settings > Recorder says: AUDIO (what you hear, MP3
-                    with pip install lameenc, else WAV; it carries on when you change
-                    band), IQ (what the dongle sends, for Play; tuning is held while it
-                    records) or BOTH, into recordings/ beside this file. Pressed again,
-                    or Stop: the recording ends (a quick double click counts as one press). It stops by itself before the disk
-                    is down to 1 GB.
-    Play            plays an IQ recording in place of the dongle (.cs8 made here, or
-                    rtl_sdr's .cu8), tuned where it was made; tune around inside it
-                    as on the air. Stop: the dongle again.
 
 Keyboard: Left / Right tune, Shift+Left / Right search, 0 to 9 presets, M memory,
 F / A band (FM, AM), O mono, W the next filter, P power, D or Enter direct frequency entry,

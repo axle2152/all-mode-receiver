@@ -41,6 +41,15 @@ TIPS = dict(
     lamp_sql="A station is opening the squelch.",
     lamp_tone="A CTCSS (PL) tone is heard.",
     lamp_tsq="Tone squelch is on: the speaker plays only while its tone is heard.",
+    device="The radio the samples come from: an RTL-SDR, a HackRF One or an Airspy HF+. Changing it "
+           "restarts the radio, from a gain that suits the device.",
+    hackrf_rate="How fast the HackRF samples. 2 Msps is plenty for anything this radio plays and costs "
+                "least; 4 or 8 if a strong station's image turns up on a weak one (the HackRF's "
+                "narrowest filter is 1.75 MHz, so close to 2 Msps that a station 1.5 MHz away can fold "
+                "back). Higher rates take more of the computer's effort.",
+    hackrf_amp="The HackRF's RF amplifier (+14 dB). OFF: never switched on (the signal goes around it, "
+               "so a HackRF whose amp has died still receives). ALLOWED: the gain control may use it for "
+               "weak signals, at the very top of its range. Strong signals overload it.",
     region="Where you listen. The bands follow its plans: medium wave in 10 kHz steps in the Americas, "
            "9 kHz elsewhere; FM's band, steps and de-emphasis (Japan's 76-95 MHz); the amateur bands and "
            "repeater offsets; the airband's channels (8.33 kHz in Europe); marine channel numbers; CB, "
@@ -66,14 +75,14 @@ TIPS = dict(
              "read 30 dB or more.",
     echo="Distortion from the signal arriving by more than one path, bouncing off buildings and hills. "
          "It makes FM sound harsh and splattery, and a plain SDR can only play it back as-is.",
-    eqfix="The echo canceller learns the reflections and subtracts them, the way a car radio's DSP "
-          "tuner does. This is how much cleaner it makes the signal. It switches itself in only "
-          "when there are echoes to fix.",
+    eqfix="The echo canceller works out the reflections 500 times a second and takes them back out, "
+          "quickly enough for a moving car. This is how much noise it removes from the sound. It "
+          "switches itself in only when that helps.",
     nr="Removes hiss between words and notes on weak stations, using the empty parts of the FM "
        "signal to measure the noise. It stays out of the way on strong stations.",
-    static="When the signal briefly drops out, trims the treble and stereo for a few milliseconds so "
-           "the crackle doesn't come through. Quick bursts of multipath (picket fencing) pull just the "
-           "stereo, where that noise is loudest.",
+    static="Rebuilds the sound where a brief dropout made it click, then turns down whatever is "
+           "mostly static, pitch by pitch, moment by moment, in the stereo first, where it's loudest. "
+           "This is how much it's taking off the top end.",
     stereo="How much stereo separation is let through. Weak signals blend toward mono to stay quiet, "
            "like a car radio. 100% is full stereo.",
     treble="On noisy signals the highs roll off gently, where most of the hiss lives. 100% is full treble.",
@@ -86,12 +95,14 @@ TIPS = dict(
            "own treble doesn't count). Each one's whistle is notched out at its own pitch while the "
            "filter is open wide enough to hear it; a strong one also narrows the filter, against its "
            "splatter. 'none': no carrier there.",
-    amrestore="Restore highs: on a station that sends the full 10.2 kHz, makes up treble above it, to "
-              "12.5 kHz, from the program just below (5.1 to 7.4 kHz). The timing and loudness are the "
-              "program's own; the fine detail is invented, so it's an effect, not a repair: some music "
-              "suits it, some sounds grainy. Narrower stations are left alone. Only once the radio has "
-              "measured the station's width, through the full filter, and only on a clear signal (it "
-              "would copy hiss up too): it fades in between 25 and 35 dB of signal quality.",
+    amrestore="AM enhancer: on a station that sends the full 10.2 kHz, makes up treble above it, to "
+              "12.5 kHz, from the program just below (5.1 to 7.4 kHz). With the Wide key on, on a station "
+              "that sends all of the Wide filter's 12 kHz, from 12 to 15 kHz, made from 6 to 9 kHz. The "
+              "timing and loudness are the program's own; the fine detail is invented, so it's an effect, "
+              "not a repair: some music suits it, some sounds grainy. Narrower stations are left alone. "
+              "Only once the radio has measured the station's width, through the full filter, and only on "
+              "a clear signal (it would copy hiss up too): it fades in between 25 and 35 dB of signal "
+              "quality.",
     amhum="Hum filter: a dongle powered from a laptop's charger, or sharing a USB port with mains "
           "gear, can hum on every station (120, 240, 360 Hz in North America; 100, 200, 300 Hz where "
           "the mains is 50 Hz). The radio listens for those steady lines, exactly where the mains puts "
@@ -118,7 +129,9 @@ TIPS = dict(
     am_pilot="Strength of the stereo pilot tone that tells the receiver a station is in AM stereo: "
              "25 Hz for C-QUAM, 15 Hz for Kahn ISB.",
     am_ib="Impulse blanker: spikes per minute it patched (envelope spikes beyond +300%, which no legal "
-          "program reaches) plus carrier glitches it muted in the stereo difference while in stereo.",
+          "program reaches) plus carrier glitches it muted in the stereo difference while in stereo. "
+          "The tiny blips where a station pinches its carrier off are smoothed over, not counted here: "
+          "the readout's Stereo line says how often.",
     am_nb="Noise blanker: share of the time it's patching pulses. It raises its own threshold if this "
           "passes 1%, so it never eats the program.",
     hf_ib="Impulse blanker: pulses per minute it patched that stood far out of the band: static "
@@ -144,7 +157,7 @@ TIPS = dict(
     ifeq="The channel spectrum as received (amber) and after the echo canceller (cyan). Multipath "
          "carves notches and ripple into a station; the equalizer flattens them. Grey is the "
          "equalizer's own response, on the scale at the right: the correction it is applying.",
-    echoprof="The reflections the equalizer has learned, worked out from its taps: each spike is an "
+    echoprof="The reflections the equalizer is undoing, worked out from its taps: each spike is an "
              "echo, plotted by how late it arrives. Every microsecond of delay is about 1,000 feet "
              "(0.19 mile) of extra path, so this shows how far away the reflecting hills or "
              "buildings are.",
@@ -175,8 +188,9 @@ TIPS = dict(
              "Forcing one decodes with it whatever the station sends.",
     ib="Catches the huge peaks: static crashes and sparks far beyond anything a station sends. On AM "
        "and shortwave broadcasts that's the envelope over +300%, which no legal program reaches, "
-       "patched before the carrier lock sees it; with AM stereo it also mutes the stereo difference "
-       "for a moment when the carrier glitches. On SSB and CW it takes only pulses standing far out "
+       "patched before the carrier lock sees it; with AM stereo it also smooths over the blips where "
+       "a station pinches its carrier off, and mutes the stereo difference for a moment when the "
+       "carrier glitches for longer. On SSB and CW it takes only pulses standing far out "
        "of the band's noise. It never touches normal program, so it's on by default.",
     nb="For frequent smaller pulses: ignition, electric fences, power-line and switching-supply buzz. "
        "It finds them at the dongle's full bandwidth, where they're tallest, and patches them before "
@@ -207,15 +221,24 @@ TIPS = dict(
     pkmode="What PEAK MOD on the monitor shows. FREQUENT: peaks of frequent recurrence, the FCC's "
            "wording for the 100% limit (the highest level reached at least once a second over 10 s). "
            "HIGHEST: the single highest peak in the last 2 s.",
-    swatch="Click to choose this element's colour; right-click for its default. Unlit segments take a "
-           "faint tint of the same colour, like a coloured filter over a real VFD.",
+    swatch="Click to choose this element's colour; right-click for the theme's. Unlit segments take a "
+           "faint tint of the same colour, like a coloured filter over a real VFD. A colour you change "
+           "is kept for this theme: another theme has its own.",
+    theme="Every display's colours at once. CLASSIC: the blue-green of a vacuum fluorescent display. "
+          "AMBER, GREEN, BLUE and WHITE: other displays of the kind. COLOUR-SAFE: sky blue, with "
+          "warnings (REC, OVER, past 0 dB) in orange, apart for every common kind of colour "
+          "blindness. HIGH CONTRAST: white and orange on black, nothing else on the glass (no unlit "
+          "segments, reflections or glow), and the panels black with white printing. Every theme "
+          "meets the WCAG contrast guidelines.",
+    theme_reset="This display's colours back to the theme's.",
     rdsscale="How RDS injection is scaled. IEC 62106: the peak of the standard RDS waveform. "
              "STEREO TOOL: about 1.24 times that, which matches Stereo Tool's RDS level setting.",
     sw_blend="Blend toward mono when the signal gets noisy, like a car radio.",
     sw_hicut="Roll off the treble when the signal gets noisy.",
     sw_nr="Spectral noise reduction on weak stations.",
-    sw_static="Trim treble and stereo during brief dropouts, and stereo during multipath bursts.",
-    sw_eq="Echo canceller (adaptive equalizer). AUTO uses it only when it measurably helps.",
+    sw_static="Repair the clicks of brief dropouts and turn static down wherever it outweighs the sound.",
+    sw_eq="Echo canceller (adaptive equalizer). AUTO uses it only when it measurably helps. OFF also "
+          "stops it learning, which saves a good share of the computer's effort on FM.",
     sw_bw="Broadcast FM's filter. AUTO narrows it only on weak stations, and never on loud music; "
           "WIDE leaves the whole channel open; NARROW holds it at \u00b135 kHz, for a weak station "
           "beside a strong one. This isn't narrowband FM (ham, NOAA weather), which will be a mode of "
@@ -235,7 +258,7 @@ TIPS = dict(
     lamp_rds="RDS data (station name, song text) is being decoded.",
     lamp_echo="The echo canceller is in use.",
     lamp_nr="Noise reduction is removing hiss.",
-    lamp_static="Static cut is trimming a dropout or a multipath burst.",
+    lamp_static="Static cut is taking static out.",
     lamp_mp="Echoes (multipath) detected on this station.",
     lamp_agc="Automatic gain control is setting the tuner gain.",
     lamp_clip="The tuner is overloading. AGC will back the gain off.",
@@ -266,9 +289,9 @@ TIPS = dict(
     recdir="Where recordings go: named for when, where and the mode (2026-12-08_190312_146.94MHz_NFM). "
            "An IQ recording's .json beside it says where it was tuned, for Play. OPEN shows the folder.",
     finish="The panels' finish: brushed silver; dark gunmetal; champagne, the warm brushed gold of a "
-           "lot of 70s and 80s hi-fi; or walnut woodgrain, the simulated wood of early-80s video "
-           "recorders. The printing changes with it to stay readable; the keys and displays stay "
-           "as they are.",
+           "lot of 70s and 80s hi-fi; walnut woodgrain, the simulated wood of early-80s video "
+           "recorders; or black. The printing changes with it to stay readable; the keys and displays "
+           "stay as they are. The HIGH CONTRAST colour theme makes the panels black while it's chosen.",
     prename="A name for this preset, shown on the tuner's text row while you're on it (station data "
             "from the station itself comes first). A repeater's call sign, a club's name.",
 )

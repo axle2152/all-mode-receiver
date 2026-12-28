@@ -105,7 +105,7 @@ with no window and no sound. It says whether the add-on is installed in that Pyt
 every second what it measures: signal quality, anything that looks like a 19 kHz pilot, peak
 deviation, the 15.734 kHz pilot's level and frequency, and whether it's playing BTSC. Then it
 says what it found and what to check. `--record 3` also saves 3 seconds of the radio signal
-(`btsc_check.cs8`, about 14 MB) for playing back with `--replay`.
+(`btsc_check.cs8`, about 6 MB) for playing back with `--replay`.
 
 With the reference transmitter, channel 6 with colour bars and test tones:
 

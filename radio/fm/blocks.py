@@ -1,64 +1,110 @@
 """
 radio/fm/blocks.py - the FM receiver's own GNU Radio blocks
 ===========================================================
-_DipControl (static cut) and _NoiseReducer (spectral noise reduction).
+_EchoBlock (the echo canceller, echo.py), _StaticBlock (static cut, static.py) and _NoiseReducer
+(spectral noise reduction).
 """
 import math
 
 import numpy as np
 from gnuradio import gr
 
+from .echo import EchoCanceller
+from .helper import Helper
+from .static import StaticRemover
 
-class _DipControl(gr.sync_block):
-    """Static cut at a 2 kHz control rate (a plain loop is cheap).
-    Inputs: the ultrasonic-noise ratio, and fast (2 ms) averages of |z|^2 and |z|^4
-    on the channel being demodulated. Outputs: the top-end cut depth, driven by
-    ultrasonic noise as before, and the stereo pull: twice that, or the fast
-    multipath reading, whichever is more. FM has a constant envelope, so a quick
-    ripple on it is echo or noise whatever the program is doing, and the fast
-    circle CNR catches picket-fence bursts too short for the blend to follow.
-    It only takes away what the blend curve says this instant can't carry beyond
-    what the (slow) blend already removed, so a steady fair station isn't pulled twice."""
 
-    def __init__(self, rate, attack_ms, release_ms, on_db, full_db, stereo_x, mono_db, full_st_db,
-                 margin_db):
-        gr.sync_block.__init__(self, "dip_control", [np.float32] * 3, [np.float32] * 2)
-        self.aa = 1 - math.exp(-1000.0 / (rate * attack_ms))
-        self.ar = 1 - math.exp(-1000.0 / (rate * release_ms))
-        self.on, self.full, self.x = on_db, full_db, stereo_x
-        self.mono_db, self.full_st_db, self.margin = mono_db, full_st_db, margin_db
-        self.enabled, self.multipath = True, True
-        self.blend = 1.0                               # the slow blend, set by update_blend()
-        self.g, self.h = 0.0, 0.0
-        self.activity, self.mp_activity = 0.0, 0.0
+class _EchoBlock(gr.sync_block):
+    """The echo canceller (echo.py, in a helper process) in the flowgraph: channel IQ in, what is
+    demodulated out. Its settings and readings are plain attributes."""
+
+    def __init__(self, rate):
+        gr.sync_block.__init__(self, "fm_echo", [np.complex64], [np.complex64])
+        self.latency = EchoCanceller.MAIN + 3 * EchoCanceller.HOP // 2
+        self.set_output_multiple(5 * EchoCanceller.HOP)     # whole hops: 10 ms a call
+        self.helper = Helper('echo', 5 * EchoCanceller.HOP)
+        self.mode, self.allowed = 'auto', True
+        self._past = np.zeros(self.latency, np.complex64)
+
+    @property
+    def mix(self):
+        """0 raw .. 1 echo-cancelled."""
+        return self.helper.state.get('mix', 0.0) if not self.helper.failed else 0.0
+
+    @property
+    def wanted(self):
+        return bool(self.helper.state.get('want')) and not self.helper.failed
+
+    @property
+    def gain_db(self):
+        """What it takes off the noise in the composite's empty stretches (dB)."""
+        return self.helper.state.get('gain_db', 0.0)
+
+    @property
+    def taps(self):
+        t = self.helper.state.get('taps')
+        if not t:
+            return np.array([1 + 0j, 0j, 0j, 0j], np.complex64)
+        return np.array(t[0], np.float32) + 1j * np.array(t[1], np.float32)
+
+    def restart(self):
+        self.helper.restart = True
 
     def work(self, input_items, output_items):
-        r, m2, m4 = input_items
-        o, os_ = output_items
-        d = np.clip((10 * np.log10(np.maximum(r, 1e-9)) - self.on) / (self.full - self.on), 0.0, 1.0)
-        if self.multipath:
-            sq = np.sqrt(np.maximum(2 * m2 * m2 - m4, 0.0))
-            q = 10 * np.log10(np.maximum(sq, 1e-15) / np.maximum(m2 - sq, 1e-15)) + self.margin
-            t = np.clip((q - self.mono_db) / (self.full_st_db - self.mono_db), 0.0, 1.0)
-            t = t * t * (3.0 - 2.0 * t)                # the blend curve, this instant
-            b = self.blend
-            e = np.clip(1.0 - t / b, 0.0, 1.0) if b > 0.02 else np.zeros_like(d)
-        else:
-            e = np.zeros_like(d)
-        if not self.enabled:
-            d[:] = 0.0
-            e[:] = 0.0
-        g, h, aa, ar, x = self.g, self.h, self.aa, self.ar, self.x
-        for i in range(len(d)):
-            g += (aa if d[i] > g else ar) * (d[i] - g)
-            h += (aa if e[i] > h else ar) * (e[i] - h)
-            o[i] = g
-            os_[i] = max(min(1.0, x * g), h)
-        self.g, self.h = g, h
-        if len(o):
-            self.activity = 0.9 * self.activity + 0.1 * float(np.mean(os_[:len(o)]))
-            self.mp_activity = 0.9 * self.mp_activity + 0.1 * h
-        return len(o)
+        n = len(output_items[0])
+        z = input_items[0][:n]
+        raw = np.concatenate([self._past, z])
+        self._past = raw[n:].copy()
+        self.helper.settings = dict(mode=self.mode, allowed=self.allowed)
+        y = self.helper.process(z)
+        output_items[0][:] = raw[:n] if y is None else np.frombuffer(y, np.complex64)
+        return n
+
+
+class _StaticBlock(gr.sync_block):
+    """Static cut (static.py, in a helper process) in the flowgraph. In: what is demodulated, and
+    the composite from it. Out: the composite without its static, and as it was, lined up."""
+
+    def __init__(self, rate):
+        gr.sync_block.__init__(self, "fm_static", [np.complex64, np.float32], [np.float32] * 2)
+        c = StaticRemover
+        self.latency = c.N - c.HOP + c.N2 - c.HOP2
+        self.set_output_multiple(c.HOP)
+        self.helper = Helper('static', 4 * c.HOP)
+        self.enabled = True
+        self._past = np.zeros(self.latency, np.float32)
+
+    def _says(self, key, idle):
+        return self.helper.state.get(key, idle) if self.enabled and not self.helper.failed else idle
+
+    @property
+    def activity(self):
+        """How much it takes off the top end (0..1)."""
+        return self._says('activity', 0.0)
+
+    @property
+    def stereo(self):
+        """...and off the stereo."""
+        return self._says('stereo', 0.0)
+
+    @property
+    def noise_db(self):
+        """Noise in 15 kHz of the composite as demodulated, re 75 kHz deviation (dB)."""
+        return self._says('noise_db', -99.0)
+
+    def restart(self):
+        self.helper.restart = True
+
+    def work(self, input_items, output_items):
+        n = len(output_items[0])
+        z, m = input_items[0][:n], input_items[1][:n]
+        raw = np.concatenate([self._past, m])
+        self._past = raw[n:].copy()
+        self.helper.settings = dict(enabled=self.enabled)
+        y = self.helper.process(z, m)
+        output_items[0][:] = raw[:n] if y is None else np.frombuffer(y, np.float32)
+        output_items[1][:] = raw[:n]
+        return n
 
 
 class _NoiseReducer(gr.sync_block):

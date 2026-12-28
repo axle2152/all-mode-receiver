@@ -64,10 +64,9 @@ not taken for Crosby.
 - A Crosby signal is about 300 kHz wide and the radio's channel is 200 kHz, so its outer
   sidebands are trimmed. That costs very little sound. But it means the radio's signal quality
   reading tops out around 23 to 24 dB on a Crosby station, a little lower with a real dongle.
-- The echo canceller stays out. It judges by that same reading, and would take the trimmed
+- The echo canceller stays out. It works by making the signal round, and would take the trimmed
   sidebands for echoes and "fix" the subcarrier away.
-- Static cut listens for noise bursts above 88 kHz instead of 72 kHz, since the subcarrier
-  reaches up to 83 kHz.
+- Static cut stands aside: it would take the subcarrier for noise.
 
 Without the add-on, or on any other station, the radio does exactly what it always did.
 
@@ -174,7 +173,7 @@ whether the add-on is installed in that Python, prints every second what the rec
 add-on measure (signal quality, any 19 kHz pilot, peak deviation, the subcarrier's injection,
 centre and steadiness, and whether it's playing Crosby), and then says what it found and what
 to check. Add `--record 3` to also save 3 seconds of the radio signal exactly as the dongle
-sent it (`crosby_check.cs8`, about 14 MB), which `--replay crosby_check.cs8` plays back
+sent it (`crosby_check.cs8`, about 6 MB), which `--replay crosby_check.cs8` plays back
 through the receiver without a dongle, here or on another machine.
 
 ## Checking it

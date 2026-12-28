@@ -7,7 +7,7 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .art import SEGMENTS, down2d, glass_layers, segment_polys
+from .art import SEGMENTS, down2d, glass_layers, light_image, segment_polys
 from .constants import (
     BLOOM_A1, BLOOM_A2, BLOOM_A3, BLOOM_R1, BLOOM_R2, BLOOM_R3, GLOW_DEFAULT, SIG_STEPS,
     _ASSET_DIR)
@@ -108,8 +108,9 @@ class VfdBase:
     BOX = VFD_BOX
     SEED = 3
 
-    def __init__(self, s, colors=None):
-        """colors: {group: '#rrggbb'} overrides of COLOR_DEFAULTS."""
+    def __init__(self, s, colors=None, plain=False):
+        """colors: {group: '#rrggbb'} overrides of COLOR_DEFAULTS; plain: the high-contrast look
+        (set_colors)."""
         self.s = s
         self.k = k = s * SS
         x0, y0, x1, y1 = self.BOX
@@ -148,23 +149,34 @@ class VfdBase:
             self._draw_element(gd, im, key)
         self._ghost_layers = {g: down2d(np.asarray(im, np.float32) / 255.0 * T) for g, (im, _) in masks.items()}
         self._base0 = down2d(self.tube * T[..., None] + A)
+        self._plain0 = None                             # the tube without reflections (made when first wanted)
 
         self.glow = GLOW_DEFAULT
+        self.plain = plain
         self._raw = {}
         self._scratch = Image.new('L', (self.W, self.H), 0)
         for key in self._all_keys():                    # the slow part, once
             self._raw_for(key)
         self.set_colors(colors)
 
-    def set_colors(self, colors):
-        """Apply {group: '#rrggbb'} overrides: cheap, everything is cached."""
+    def set_colors(self, colors, plain=None):
+        """Apply {group: '#rrggbb'} overrides: cheap, everything is cached. plain (True or False;
+        None keeps it as it is): the high-contrast look, the lit elements flat on dark glass and
+        nothing else (no unlit segments showing through, no reflections, no mesh, no glow)."""
+        if plain is not None:
+            self.plain = bool(plain)
         self.overrides = dict(colors or {})
         self._col = {g: rgb_of(c) for g, c in COLOR_DEFAULTS.items() if c}
         self._col.update({g: rgb_of(c) for g, c in self.overrides.items() if c})
-        base = self._base0.copy()
-        for g, layer in self._ghost_layers.items():
-            base += layer[..., None] * ghost_of(self._col.get(g, PHOSPHOR))
-        self.base = base
+        if self.plain:
+            if self._plain0 is None:
+                self._plain0 = down2d(self.tube * self.T[..., None])
+            self.base = self._plain0.copy()
+        else:
+            base = self._base0.copy()
+            for g, layer in self._ghost_layers.items():
+                base += layer[..., None] * ghost_of(self._col.get(g, PHOSPHOR))
+            self.base = base
         self._delta = {}
         for key in self._raw:
             self._delta[key] = self._delta_for(key)
@@ -174,6 +186,8 @@ class VfdBase:
         y, x, shape, under, cover = self._raw_for(key)
         if shape.size == 0:
             return (y, x, np.zeros((0, 0, 3), np.float32))
+        if self.plain:                                  # flat, as bright as the glass lets through
+            return (y, x, (cover[..., None] * self._colour(key) - under).astype(np.float32))
         ghost = ghost_of(self._col.get(self._group(key), PHOSPHOR))
         return (y, x, (shape[..., None] * self._colour(key) - under - cover[..., None] * ghost).astype(np.float32))
 
@@ -267,8 +281,8 @@ class VfdBase:
                     self._delta[key] = self._delta_for(key)
                 y, x, a = self._delta[key]
                 out[y:y + a.shape[0], x:x + a.shape[1]] += a
-            if self.glow > 0:                           # the light, scattered in the glass
-                light = Image.fromarray(np.clip(out - self.base, 0, 255).astype(np.uint8))
+            if self.glow > 0 and not self.plain:        # the light, scattered in the glass
+                light = light_image(out - self.base)    # (its colour kept, as the frame's is)
                 halo = np.asarray(light.filter(ImageFilter.GaussianBlur(BLOOM_R1 * self.s)), np.float32)
                 half = light.resize((max(1, self.w // 2), max(1, self.h // 2)), Image.BILINEAR)
                 wide = (BLOOM_A2 * np.asarray(half.filter(ImageFilter.GaussianBlur(BLOOM_R2 * self.s / 2)), np.float32)
@@ -276,13 +290,13 @@ class VfdBase:
                 wide = np.asarray(Image.fromarray(np.clip(wide, 0, 255).astype(np.uint8)).resize(
                     (self.w, self.h), Image.BILINEAR), np.float32)
                 out += self.glow * (BLOOM_A1 * halo + wide)
-        return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+        return light_image(out)
 
 
 def _cell_owner():
     """Which field each cell of the station row belongs to (its colour when unlit, and in the lamp
-    test). The cells between fields go to RadioText: only a long message, which has the whole row
-    while there is no station name, lights them."""
+    test). The cells between fields go to RadioText's colour, which the band's name and messages,
+    centred on the row, are lit in."""
     own = ['rt'] * DOT_COLS
     for name, c0, n in DOT_FIELDS:
         own[c0:c0 + n] = [name] * n
@@ -383,18 +397,21 @@ class TunerVfd(VfdBase):
                         keys.append(('dot', field, start + c, r, k))
         return keys
 
-    def _station_keys(self, call, ps, rt):
-        """The station row: call letters, station name and RadioText in their fields. A message or
-        band name too long for RadioText's field has the whole row when there's no call or name,
-        ending where the field ends."""
+    def _station_keys(self, call, pty, ps):
+        """The station row: call letters, programme type (centred in its field) and station name
+        in their fields."""
         f = {name: (c0, n) for name, c0, n in DOT_FIELDS}
         keys = self._dot_keys('call', call[:f['call'][1]], f['call'][0])
-        keys += self._dot_keys('ps', ps[:f['ps'][1]], f['ps'][0])
-        c0, n = f['rt']
-        if len(rt) > n and not (call.strip() or ps.strip()):
-            rt = rt[:c0 + n]
-            return keys + self._dot_keys('rt', rt, c0 + n - len(rt))
-        return keys + self._dot_keys('rt', rt[:n], c0)
+        c0, n = f['pty']
+        pty = pty.strip()[:n]
+        keys += self._dot_keys('pty', pty, c0 + (n - len(pty)) // 2)
+        return keys + self._dot_keys('ps', ps[:f['ps'][1]], f['ps'][0])
+
+    def _centred_keys(self, text):
+        """Text centred on the station row (the band, a stereo system, a message), in RadioText's
+        colour."""
+        text = text.strip()[:DOT_COLS]
+        return self._dot_keys('rt', text, (DOT_COLS - len(text)) // 2)
 
     def _lit_keys(self, st):
         if st.get('all'):
@@ -421,6 +438,7 @@ class TunerVfd(VfdBase):
         for i, c in enumerate(st['ch']):
             keys += self._digit_keys(('ch', i), c)
         keys += self._station_keys(*st.get('rds', ('', '', '')))
+        keys += self._centred_keys(st.get('top', ''))
         keys += self._dot_keys('l2', st.get('line2', '')[:LINE2_N], 0)
         return keys
 

@@ -90,8 +90,8 @@ class Station(gr.hier_block2):
             c(s, blocks.multiply_const_ff(0.35), (mpx, 0))
             c(d, blocks.null_sink(gr.sizeof_float))
             c(at, fm, (mul, 0)); c(lo, (mul, 1)); c(mul, re, (mpx, 1))
-        up = filter.rational_resampler_fff(25, 4) if rate == 2_400_000 else \
-            filter.rational_resampler_fff(int(rate // 1000), TX // 1000)
+        g = math.gcd(int(rate), TX)                 # 960 ksps: 5/2 (2.4 Msps was 25/4)
+        up = filter.rational_resampler_fff(int(rate) // g, TX // g)
         fm = analog.frequency_modulator_fc(2 * math.pi * deviation / rate)
         self.lo = analog.sig_source_c(rate, analog.GR_COS_WAVE, 0.0, 1.0)
         amp = 0.3

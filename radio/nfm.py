@@ -44,7 +44,7 @@ import numpy as np
 from gnuradio import gr, blocks, filter, analog
 
 from . import meters as rx_meters
-from .receiver import Receiver, TunerGain
+from .receiver import ChannelReceiver, TunerGain
 
 # The EIA / TIA-603 CTCSS tones, Hz (the 50 in common use)
 CTCSS_TONES = (67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0,
@@ -73,9 +73,10 @@ def _floats(h):
     return [float(v) for v in h]
 
 
-class NFMReceiver(TunerGain, Receiver):
+class NFMReceiver(TunerGain, ChannelReceiver):
     BAND = 'NFM'
     FEATURES = frozenset({'squelch', 'ctcss', 'nfm_width'})
+    LAG_TAP, SNAP_DETAIL = 'gate', 'snap_if'   # ChannelReceiver: the meters' tap; 'pre'/'post': the IF filter
 
     # ---- source ----
     SAMP_RATE        = 960_000      # 48 kHz x 20, as AM: the RTL drops samples at 2.4 Msps
@@ -121,14 +122,25 @@ class NFMReceiver(TunerGain, Receiver):
 
     def __init__(self, freq=146.52e6, rf_gain=29.7, agc=True, audio_device="",
                  device_args="numchan=1 rtl=0", width='NFM', **_):
-        Receiver.__init__(self, "NFM Receiver")
+        ChannelReceiver.__init__(self, "NFM Receiver")
         self._lock = threading.RLock()
         self.freq = freq
         self.samp_rate, self.ch_rate = self.SAMP_RATE, self.CH_RATE
         self.audio_rate = self.mpx_rate = self.CH_RATE
-        c = self.connect
 
-        # ---------------- source ----------------
+        self._build_source(freq, rf_gain, agc, device_args)
+        self._build_channel()
+        self._build_audio(audio_device)
+        self._build_squelch()
+        self._build_ctcss()
+        self._build_measurements()
+        self._build_meters()
+        self._init_state()
+        self.set_width(width)
+        self._apply_gain()
+
+    def _build_source(self, freq, rf_gain, agc, device_args):
+        """The source: the dongle, at SAMP_RATE, its tuner AGC set up (radio/receiver.py)."""
         self.src = self._make_source(device_args)
         self.src.set_sample_rate(self.samp_rate)
         self.src.set_center_freq(freq + self.LO_OFFSET, 0)
@@ -137,7 +149,9 @@ class NFMReceiver(TunerGain, Receiver):
         self.src.set_iq_balance_mode(0, 0)
         self._gain_setup(rf_gain, agc, 'direct_samp' in device_args)   # tuner AGC (radio/receiver.py)
 
-        # ---------------- channel ----------------
+    def _build_channel(self):
+        """The channel: to CH_RATE, the AFC, the IF filter and the demodulator (kHz)."""
+        c = self.connect
         r1 = self.samp_rate / self.DECIM1
         self.xlate = filter.freq_xlating_fir_filter_ccf(
             self.DECIM1, _floats(_kaiser_lp(22e3, self.samp_rate, 121)), -self.LO_OFFSET, self.samp_rate)
@@ -147,7 +161,10 @@ class NFMReceiver(TunerGain, Receiver):
         self.demod = analog.quadrature_demod_cf(self.ch_rate / (2 * math.pi * 1000.0))   # kHz
         c(self.src, self.xlate, self.dec2, self.rot, self.if_filter, self.demod)
 
-        # ---------------- audio ----------------
+    def _build_audio(self, audio_device):
+        """The audio: de-emphasis, the voice band, the squelch gate, the volume and the tone
+        controls, to the sound card."""
+        c = self.connect
         p = math.exp(-1.0 / (self.DEEMPH_US * 1e-6 * self.ch_rate))
         w1 = 2 * math.pi * 1000.0 / self.ch_rate
         g = abs(1 - p * complex(math.cos(w1), -math.sin(w1))) / (1 - p)   # 0 dB at 1 kHz
@@ -174,7 +191,9 @@ class NFMReceiver(TunerGain, Receiver):
             c(self.gate, vol)
             self._connect_tone(vol, ch, idx)
 
-        # ---------------- squelch: noise just above the voice ----------------
+    def _build_squelch(self):
+        """The squelch: noise just above the voice."""
+        c = self.connect
         self.sq_bp = filter.fir_filter_fff(1, [1.0])
         self.sq_sq = blocks.multiply_ff(1)
         self.sq_int = blocks.integrate_ff(self.SQ_WIN)
@@ -184,14 +203,19 @@ class NFMReceiver(TunerGain, Receiver):
         c(self.sq_bp, (self.sq_sq, 1))
         c(self.sq_sq, self.sq_int, self.sq_probe)
 
-        # ---------------- CTCSS: below 300 Hz at 1 kHz ----------------
+    def _build_ctcss(self):
+        """CTCSS: below 300 Hz, at 1 kHz."""
+        c = self.connect
         ct_d = self.ch_rate // self.CT_RATE
         self.ct_dec = filter.fir_filter_fff(ct_d, _floats(_kaiser_lp(280.0, self.ch_rate, 1023)))
         self.ct_vec = blocks.stream_to_vector(gr.sizeof_float, self.CT_HOP)
         self.ct_probe = blocks.probe_signal_vf(self.CT_HOP)
         c(self.demod, self.ct_dec, self.ct_vec, self.ct_probe)
 
-        # ---------------- measurements ----------------
+    def _build_measurements(self):
+        """The measurements: the channel's power, the carrier's offset, and the snapshots of the
+        channel, the IF, the audio and the whole stream."""
+        c = self.connect
         self._win = self.ch_rate // 50                   # 20 ms
         self.ch_mag = blocks.complex_to_mag_squared(1)   # channel power, after the IF filter
         self.ch_int = blocks.integrate_ff(self._win)
@@ -217,9 +241,10 @@ class NFMReceiver(TunerGain, Receiver):
         self.snap_wb = blocks.probe_signal_vc(self.WB_N)
         c(self.src, self.snap_wb_vec, self.snap_wb_keep, self.snap_wb)
 
-        # ---------------- monitoring taps (read only, see radio/meters.py) ----------------
-        # Audio as heard (after the squelch gate, before volume; 0 dB = full deviation at 1 kHz)
-        # and the deviation in kHz.
+    def _build_meters(self):
+        """The monitoring taps (read only, see radio/meters.py): audio as heard (after the squelch
+        gate, before volume; 0 dB = full deviation at 1 kHz) and the deviation in kHz."""
+        c = self.connect
         self.audio_meter = self.mod_meter = None
         if rx_meters is not None:
             kb1, ka1, kb2, ka2 = rx_meters.k_weighting(self.audio_rate)
@@ -236,7 +261,9 @@ class NFMReceiver(TunerGain, Receiver):
             for m in (self.audio_meter, self.mod_meter):    # 10 ms a call: Python costs per call
                 m.set_output_multiple(self.ch_rate // 100)
 
-        # ---------------- state ----------------
+    def _init_state(self):
+        """The receiver's state as it starts: what the window reads, and what the control step
+        keeps."""
         self.width = None
         self.squelch_level = 0                           # open until set
         self.squelch_open = False                        # a station is heard (noise squelch)
@@ -276,8 +303,6 @@ class NFMReceiver(TunerGain, Receiver):
         self._ct_w = np.hanning(self.CT_WIN)
         self._ct_f = np.fft.rfftfreq(16384, 1.0 / self.CT_RATE)
         self._ct_band = (self._ct_f > 60.0) & (self._ct_f < 260.0)
-        self.set_width(width)
-        self._apply_gain()
 
     @property
     def SEEK_MIN_DB(self):
@@ -363,54 +388,6 @@ class NFMReceiver(TunerGain, Receiver):
         self._tune_cnr = []
         self._set_gate(self.squelch_level == 0 and self.tone_squelch is None)
 
-    def set_output_gain(self, left, right):
-        with self._lock:
-            self._out_gain = (max(0.0, float(left)), max(0.0, float(right)))
-            self._apply_gain()
-
-    def set_mute(self, muted):
-        with self._lock:
-            self._muted = bool(muted)
-            self._apply_gain()
-
-    def cnr_since_tune(self):
-        with self._lock:
-            return list(self._tune_cnr)
-
-    def audio_lag(self):
-        """(meters, front end) seconds the sound card trails the measurements, or None."""
-        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
-            if not self._counting():
-                return None
-            try:
-                played = self.audio_sink.nitems_read(0)
-                tap = self.gate.nitems_written(0)
-                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-            except Exception:
-                return None
-        r = float(self.audio_rate)
-        return max(0.0, tap - played) / r, max(0.0, front - played) / r
-
-    def monitor(self):
-        """Meter readings since the last call (deviation in kHz), or None."""
-        if self.audio_meter is None:
-            return None
-        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
-
-    def signal_level(self):
-        """(channel dBFS, tuner gain dB): this receiver's own AGC sets the gain, so it's known
-        (no tuner with direct sampling)."""
-        return self.channel_dbfs, (0.0 if self.direct else self.gain_db)
-
-    def snapshot(self, kind):
-        if kind == 'iq':
-            return np.asarray(self.snap_ch.level(), dtype=np.complex64)
-        if kind in ('pre', 'post'):
-            return np.asarray(self.snap_if.level(), dtype=np.complex64)
-        if kind == 'mpx':
-            return np.asarray(self.snap_aud.level(), dtype=np.float32)
-        return np.zeros(0, np.complex64)
-
     def readout(self):
         """ADV text for narrow FM."""
         sq = 'open' if self.squelch_level == 0 else f'level {self.squelch_level} ({self.SQUELCH_DB[self.squelch_level]:g} dB)'
@@ -425,13 +402,7 @@ class NFMReceiver(TunerGain, Receiver):
                 f"Squelch  {sq}, {heard}{'' if self.gate_open else ', muted'}   CTCSS {tone}{tsq}\n"
                 f"Clip     {self.clip_pct:6.3f} %   source: {src}")
 
-    def addon_tap(self):
-        return None
-
     # ---------------------------------------------------------------- update
-    def _dongle_block(self):
-        return self.xlate
-
     def update_blend(self):
         """Called every ~20 ms by the window: measurements, AGC, AFC, squelch, CTCSS."""
         now = time.monotonic()
@@ -473,9 +444,7 @@ class NFMReceiver(TunerGain, Receiver):
             if settled:
                 self._q_slow = q if self._q_slow is None else self._q_slow + 0.2 * (q - self._q_slow)
                 self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._q_slow
-                self._tune_cnr.append(q)
-                if len(self._tune_cnr) > 200:
-                    del self._tune_cnr[:100]
+                self._note_cnr(q)
             thr = self.SQUELCH_DB[self.squelch_level] if self.squelch_level else 0.0
             was = self.squelch_open
             if not settled:

@@ -105,6 +105,18 @@ def main():
             views.add(vfd.render(st).tobytes())
         check('quality, S units, and UNCAL each draw', len(views) == 3, f'{len(views)} different frames')
 
+        def cells(st, field):
+            return sorted({k[2] for k in vfd._lit_keys(st) if k[0] == 'dot' and k[1] == field})
+        st = dict(legends=frozenset(), fixed=True, unit=unit, freq=(big, dots, fine), sig=9, ch=(' ', ' '),
+                  rds=('WAAA', 'COUNTRY', 'KISS FM '), top='', line2='Now playing')
+        c, p, n, r = cells(st, 'call'), cells(st, 'pty'), cells(st, 'ps'), cells(st, 'l2')
+        check('station row: call, programme type centred, name',
+              (c[0], c[-1], p[0], p[-1], n[0], n[-1]) == (0, 3, 10, 16, 23, 29), f'{c[0]}-{c[-1]} {p[0]}-{p[-1]} {n[0]}-{n[-1]}')
+        check('RadioText on the second row, from the start', r[0] == 0, f'from cell {r[0]}')
+        st.update(rds=('', '', ''), top='MEDIUM WAVE')
+        t = cells(st, 'rt')
+        check('the band (or a message) centred on the station row', (t[0], t[-1]) == (10, 20), f'{t[0]}-{t[-1]}')
+
     print('The panel finishes')
     try:
         import numpy as np

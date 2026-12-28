@@ -184,6 +184,24 @@ def render_key(w, h, s, legend, pressed, icon=None, size=13.0):
     return im.resize((round(w * s), round(h * s)), Image.LANCZOS)
 
 
+LIGHT_KNEE = 200.0     # 0-255: a lit pixel brighter than this eases toward full, its colour kept
+
+
+def light_image(rgb, knee=LIGHT_KNEE):
+    """Light (an RGB float array, 0-255 and over: a display's lit elements plus their glow) as an
+    8-bit image. A real lit filter doesn't go white when it's bright, so a pixel past the knee is
+    eased toward full brightness with its three colours scaled together. Clipping each at 255 on
+    its own (as this once did) let the strongest colour stop while the others kept rising: teal
+    went white, amber yellow, red pink. Below the knee nothing changes (the factor is exactly 1).
+    Works in place on rgb. About 1 ms for the tuner's display at 100%."""
+    top = 255.0 - knee
+    m = np.maximum(np.maximum(rgb[..., 0], rgb[..., 1]), rgb[..., 2])
+    np.maximum(m, knee, out=m)
+    rgb *= ((knee + top * (1.0 - np.exp((knee - m) / top))) / m)[..., None]
+    np.clip(rgb, 0, 255, out=rgb)
+    return Image.fromarray(rgb.astype(np.uint8))
+
+
 def down2d(a, f=SS):
     """Box-filter an array (H, W[, C]) down by f."""
     h, w = a.shape[0] // f, a.shape[1] // f

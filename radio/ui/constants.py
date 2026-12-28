@@ -37,7 +37,6 @@ AM_WIDTHS  = (2500, 5000, 8000, 10200)     # Settings > AM width (Hz); the Wide 
 AM_WIDTHS_9 = (2500, 4500, 7000, 9000)     # ...where stations are 9 kHz apart (the Wide key 11 kHz);
                                            # the chosen width keeps its place: 8 kHz is 7 there
 
-SEEK_MIN_CNR_DB = 6.0      # FM; AM uses its receiver's own SEEK_MIN_DB
 SEEK_QUICK_N    = 3
 SEEK_CONFIRM_N  = 8
 SEEK_TIMEOUT_S  = 1.0

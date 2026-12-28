@@ -8,14 +8,14 @@ sound as good as the signal allows, clean up what it can, play at a correct, con
 and have meters and visuals for casual listeners, broadcast people, and hams and shortwave
 listeners alike.
 
-**Next up:** Phase 6B, AM at its best whatever the band is doing: synchronous detection that
-rides out the mush zone, the IF width the station actually sends, and cancelling steady
-neighbours either side (10 kHz away, or 9 where stations are 9 kHz apart). Then the rest of
-Phase 6: noise reduction for SSB and CW; a passband shift, a notch and an AGC speed setting for
-SSB and CW, DSB, and DCS for narrowband FM. FM at a lower sample rate can go in any time. Then
-Phase 6C, together: a code review, less CPU, and other SDRs (the Airspy HF+ Discovery first). Phases
-0 to 5 are done (regions and tuning steps in December 2026; the split layout for small screens
-is the one left), and Phase 6's HF and narrowband FM receivers and blankers.
+**Next up:** Phase 6C is done but for the bench (the HackRF works; the Airspy HF+ once there's
+one). Phase 6D, a radio anyone can use, has begun: colour themes, high contrast, colour-blind
+themes and the glow fix are in (December 2026). Next there: larger text in the Settings and
+Advanced windows, then the radio speaking, then voice commands and captions. Then, in whatever
+order the owner picks: SCA on FM (Phase 6), and the rest of Phases 6 and 6B: noise reduction for
+SSB and CW, DCS for narrowband FM, and cancelling AM's neighbours either side. Phases 0 to 5 are
+done (regions and tuning steps in December 2026; the split layout for small screens is the one
+left), and Phase 6's HF and narrowband FM receivers and blankers.
 
 ## Phase 0: Linux and the README (done)
 
@@ -57,7 +57,8 @@ are so the split in Phase 2 can be shown to leave it that way.
 - [ ] Reference results from recordings, once the bench has some (C/N, filter width, stereo,
   RDS text, loudness, peaks): now that the radio records IQ itself, any listening session can
   make one
-- [x] Recording (December 2026): Rec and Stop on the Monitor unit (R on the keyboard), REC and
+- [x] Recording (December 2026): Rec and Stop on the Monitor unit (since moved to the tuner,
+  under Power), R on the keyboard, REC and
   PLAY lit under the tuner's digits. Settings > Recorder: AUDIO (what you hear, MP3 with the
   optional lameenc package or WAV; it carries on across a change of band), IQ (what the dongle
   sends: 1.9 MB a second, 4.8 on FM; tuning is held while it records) or BOTH, and the folder
@@ -100,6 +101,11 @@ the blanker row), and clicking Noise reduction switched static cut on.
 
 ## Smaller items, any time
 
+- [x] The tuner's text rows rearranged (December 2026, the owner's layout): the station's call
+  letters, programme type and name on the top row, RadioText across the whole second row (31
+  characters before it scrolls, 17 before); the band, a preset's name, C-QUAM STEREO and
+  messages centred on the top row. Rec, Play and Stop moved to the tuner under Power, in the
+  place of the nameplate (Settings > Panel > Window title still names the window).
 - [x] Panel finishes (December 2026, the owner's idea): Settings > Panel > Finish. Brushed silver
   as before (the default, pixel for pixel), dark gunmetal, champagne (the warm brushed gold of a
   lot of 70s and 80s hi-fi), and walnut woodgrain like an early-80s video recorder's simulated
@@ -133,6 +139,37 @@ the blanker row), and clicking Noise reduction switched static cut on.
   two neighbours, two notches; none when the filter is narrow or the neighbour goes) and
   tests/test_gnuradio.py (real GNU Radio: a 10.2 kHz station alone, no neighbour and no notch;
   a carrier at +10012 Hz, -40 dB, found at 10012.2 Hz and -41.1 dB, its whistle 49 dB down).
+  Again in December 2026, from the owner's recordings of a C-QUAM station on 1650 kHz (filter
+  on AUTO at 10.2 kHz, narrowed to 6-7 kHz again and again). The C/N held at 36 dB, so it wasn't
+  the C/N table; the neighbour reading was. Notes in the station's own program near 10 kHz,
+  held a second or two, stood 10 dB over the spectrum around them, and different notes a few Hz
+  apart added up to half the snapshots of 2 s: a neighbour at -30 to -37 dB, on both sides at
+  once, holding the filter at 7 kHz 65% of the time (bells and brass). Every such line had its
+  twin on the other side of our carrier (the other sideband of the same note), the gap between
+  them steady to a tenth of a dB as the note died away. A first fix judged the twins by their
+  levels' correlation over 2 s; a second recording (Wonderful Christmastime: a synth whose notes
+  sit a few Hz apart, glide, and each have their own gap to their twin, C-QUAM making the
+  sidebands uneven) still narrowed it 6 to 34% of the time, whether judged step by step or note
+  by note. What tells them apart for sure is time: a carrier stays for hours at one pitch, a note
+  for a second or three. Simulated on the three recordings' sightings: seen at one pitch (within
+  4 Hz) in 60% of the snapshots of 6 s, never a neighbour, where half of 2 s was one up to 49%
+  of the time. So now:
+  - a neighbour (what narrows the filter): seen at one pitch, within 4 Hz (a real carrier 40 dB
+    down read within 1.6 to 1.9 Hz, std), in 60% of the snapshots of 6 s, so 3.6 s at least
+    (it was half of 2 s); it goes when that falls under a fifth
+  - its whistle notched sooner: at one pitch in half the snapshots of 2 s, as before (a 60 Hz
+    notch on a note of the station's own for a moment does no harm)
+  - and not the station's own sideband: over each run of sightings at one pitch, the line
+    moving 2 dB or more with the gap to its mirror image about our carrier holding within 0.5 dB
+    is the station's own, the gap wandering or no twin a carrier, a steady pair nothing; more
+    runs saying own than not, and it's no neighbour. Two real neighbours on their exact
+    frequencies are each other's mirror image too, but steady, or fading each on its own: still
+    found
+  On all three recordings: no neighbour, the filter at 10.2 kHz from the moment it has opened
+  after tuning (about 3 s). tests/test_am_width.py: the held note, notes one after another, two
+  mirrored real neighbours steady and fading, the whistle notched at 2 s and the neighbour found
+  at 4; tests/test_gnuradio.py's carriers 10 and 9 kHz away still found and notched. Its cost: a
+  real neighbour now narrows the filter about 2.5 s later than it did.
 
 - [ ] The Settings window: it has grown busy. Group and streamline it so the everyday settings
   are easy to find and the rarely touched ones are out of the way (owner, December 2026).
@@ -277,11 +314,23 @@ the blanker row), and clicking Noise reduction switched static cut on.
   strongest energy anywhere from 23 to 27.5 Hz counted. `tests/test_gnuradio.py` checks real
   pilots (found as before, down to 12 dB C/N), one with an add-on saying mono, a strong tone
   1.5 Hz off, and broad energy around 25 Hz; the old test failed the last three.
-- [ ] FM at a lower sample rate too, like AM (the RTL-SDR can drop samples at 2.4 Msps; the owner
+- [x] FM at 960 ksps, like AM (decided December 2026, the first of the code review's CPU steps:
+  docs/CODE_REVIEW.md). The RTL-SDR can drop samples at 2.4 Msps; the owner
   suspects it costs RDS more than is noticed: the RDS error rate in the Advanced window is the
   measure, before and after). Its gain
   control and quality thresholds were tuned at 2.4 Msps, so check them on the bench, or with
   `tests/test_gnuradio.py` and the trace tool, before and after.
+  Done (December 2026): the channel filter decimates by 4 instead of 10 (the same 100 kHz
+  passband), the modulation meter's wide path by 2 to the same 480 ksps; everything from the 240
+  kHz MPX on is as it was. 128 to 136% of a core down to 74 to 86%, mostly 78
+  (`tests/cpu_receivers.py` with its station on frequency, the same machine). The trace: every
+  block and connection the same, only the rate-dependent arguments changed. In
+  `tests/test_gnuradio.py` the level and quality readings agree within 0.1 dB; Crosby's and BTSC's
+  stereo separation as good or better. For the bench: the RDS error rate, the Signal strength
+  reading (its noise floor now comes from the 960 kHz around the station rather than 2.4 MHz) and
+  the AGC. FM recordings from before play, resampled, and playback now shifts a recording before
+  resampling it, so a recording wider than the receiver's rate (FM's old 2.4 Msps ones, rtl_sdr's
+  2.048) can be tuned to its edges.
 
 ## Phase 3: PMDS as an optional add-on
 
@@ -645,6 +694,26 @@ the monitor, and modes on the tuner.
     median miss. AM stereo: the difference signal muted for about 3 ms around a carrier glitch
     (the envelope under a tenth of the carrier, or the phase past 75 degrees, beyond anything
     C-QUAM sends), counted while the stereo plays.
+    Fixed December 2026, from the owner's recording of a C-QUAM station on 1650 kHz ("excessive
+    distortion in the L-R channel" with the impulse blanker on). The blanker itself never fired
+    (nothing over +300%); the glitch gate muted L-R 41 times a second and took 44% of its energy,
+    28% of the time changed. Those rules were wrong for a real, heavily processed station: its
+    troughs reach the last few percent of the carrier, and C-QUAM's phase rises toward 90 degrees
+    there as it should (L - R the envelope times tan(phase)). The gate now asks what C-QUAM can
+    send: L - R no bigger than 2 - |envelope - 1| (1.25 times that, with margin), and never the
+    phase past 90 degrees (the carrier turned over). The station pinches its carrier off about
+    90 times a second, and through the IF filter the phase swings round for a sample to three:
+    a blip that short is patched across (L - R drawn straight from 2 samples before to 2 after;
+    the gate hands L - R on 32 samples, 0.67 ms, later and L + R waits as long), and only a
+    glitch longer than 0.5 ms is muted as before. Kahn ISB: only the carrier turning over
+    counts. On the recording: L - R changed 1.2% of the time (it was 28%), its level within 6% of
+    the gate off (the old gate cut it 31%), its clicks smaller than with the gate off; nothing
+    muted. The AM readout's Stereo line shows how often the carrier pinches off ("carrier pinched
+    off 90 a second, patched"); the Advanced window's blanker meter still counts only the
+    glitches muted. PMDS was never touched: it hears the channel after the impulse blanker,
+    which patched nothing, and the gate is in the stereo difference alone. The decoder's own
+    limit on the phase (1.2 radians before the tangent) flattens real L - R in the deepest
+    troughs 0.3% of the time on this station: left as it is for now.
   - Advanced: the BLANKER lamp, impulses (and stereo glitches) a minute, the share of the time
     the noise blanker patches; on SSB and CW too now. Settings > Blankers serves both receivers.
   - blanker_check.py, the bench check: records 5 s of a noisy frequency, reports the stations,
@@ -659,7 +728,9 @@ the monitor, and modes on the tuner.
     impulse blanker 10 dB; the same with a local 30 dB stronger 200 kHz away; on USB the
     impulse blanker takes big pulses to the noise and leaves smaller ones to the noise blanker;
     a clean station, +125% peaks and a strong signal keyed on are untouched; over-modulation
-    glitches in AM stereo muted, the loudest click 11 dB down). The trace tool's --lift shows
+    glitches in AM stereo caught, the loudest click 11 dB down; a C-QUAM station with troughs to
+    -98% through the gate as it comes, within 0.03 dB, where the first gate cut its L-R by 13 to
+    17 dB). The trace tool's --lift shows
     the three blocks are all that changed in the AM and HF receivers. On the bench: to be heard
     again.
 - [x] Noise reduction for AM (December 2026): radio/nr.py, the hiss inside the station's width.
@@ -684,6 +755,10 @@ the monitor, and modes on the tuner.
   the Advanced window's "Hiss taken off" meter. Tests: tests/test_nr.py (no GNU Radio) and
   test_gnuradio.py (a tone kept to 0.1 dB, the hiss between its harmonics -10 dB; a program kept
   to 0.2 dB, the hiss above it -10 dB). On the bench: the bin rule heard, FM's rule to be.
+  Eased off on stronger signals (December 2026: the owner found it "a tad strong" there): the
+  full 10 dB at or below 35 dB C/N (it was tuned at 33), less in dB as the C/N rises, none at
+  50 dB and up (NR_EASE_CNR_DB). In GNU Radio: 9.4 dB taken at 30 dB C/N as before, 3.0 at 45,
+  nothing at 56; the meter falls back to nothing once it stops.
 - [ ] Noise reduction for SSB and CW: radio/nr.py told the band's floor, as AM's is (no carrier
   to measure against: the AGC's gain and the floor in the filter's width instead).
 - [x] Narrowband FM as a mode of its own (not broadcast FM narrowed). Two channel plans cover
@@ -705,6 +780,42 @@ the monitor, and modes on the tuner.
   2.5 kHz) and an Advanced dashboard. Still to come: AUTO width, DCS. To try on the bench:
   squelch levels against real stations, the AGC's targets, and 750 us against what local
   repeaters send.
+- [ ] SCA: the subcarriers some FM stations send above their stereo signal, at 67 and 92 kHz
+  (asked for in December 2026). Two NPR stations near the owner send them, to test on. On public
+  stations an SCA is often a radio reading service: newspapers and magazines read aloud for
+  blind and print-impaired listeners, who used to need a special receiver to hear it. So this
+  belongs with the accessibility work below as much as with FM. Each SCA is a small FM signal
+  of its own inside the composite: about +/-6 kHz deviation (the 67 kHz one from 61 to 73 kHz),
+  audio to about 5 kHz, at about 10% injection. The FCC's rules (47 CFR 73.319) keep
+  subcarriers between 53 and 99 kHz on a stereo station (20 to 99 on a mono one), at most 20% of
+  the modulation all told on a stereo station, and 10% for any above 75 kHz. What the radio has
+  already: the composite at 240 ksps (to 120 kHz: room for 92 kHz and its sidebands), RDS at
+  57 kHz, and add-ons that hear the composite (Crosby's detector already ignores a 67 kHz SCA).
+  - How: take the subcarrier out of the composite with a band-pass, wide enough for its
+    deviation and steep enough to keep RDS (57 kHz +/-2.4) out of the 67 kHz one and the two
+    SCAs out of each other. Then shift it to zero, decimate, and demodulate it as FM, with
+    de-emphasis, a 5 kHz low-pass, a squelch (a subcarrier switched off is only noise) and a
+    level reference so it plays as loud as the main audio. It plays in place of the main audio:
+    MAIN / SCA 67 / SCA 92 on the Bands & Modes unit's FM page, with a lamp when a subcarrier is
+    there (a steady carrier at 67 or 92 kHz in the composite, found the way Crosby finds its
+    own). De-emphasis differs between services: settle it on the owner's two stations, and make
+    it a setting if they differ.
+  - Why SDR#'s plugin sounds noisy and finicky: three reasons that apply here too.
+    1. FM's noise rises with frequency in the composite, so at 67 and 92 kHz there's far more
+       noise than in the main audio, while the subcarrier carries a tenth of the modulation. An
+       SCA needs a much stronger signal than stereo does. That's physics: a squelch and the hiss
+       reduction (`radio/nr.py`) make the most of it.
+    2. Multipath turns the main programme into crosstalk on the subcarrier. The echo canceller
+       (FM's equalizer) is the cure here, so it stays on while an SCA plays.
+    3. Anything that narrows the IF damages the subcarrier's sidebands. The adaptive IF filter
+       narrows on weak stations (to 30 kHz), so it must stay wide while an SCA plays. The
+       channel filter (+/-100 kHz) trims the outer sidebands of the 92 kHz one: measure that,
+       and widen it for SCA if it helps.
+  - Some subcarriers carry data, not audio: the radio should say so rather than play the noise.
+  - Tested as Crosby and BTSC are: a pretend station with both SCAs through the real FM
+    receiver. Measure each SCA's separation from the main audio, from RDS and from the other
+    SCA, and its noise against C/N. Then the owner's two stations, and an SCA transmitter for the
+    HackRF beside the others in gr-flowgraphs.
 
 ## Phase 6B: AM at its best, whatever the band is doing
 
@@ -850,6 +961,18 @@ item's GNU Radio test should score the same way.
   10.2 to 12.5 kHz, made up from 5.1 to 7.4. Tests: test_am_width.py (8 and 5 kHz stations, a
   width not yet measured, NARROW: off) and test_gnuradio.py (a 10.2 kHz station: 10.2 to 12.5
   kHz at about -4 dB re 5.1 to 7.4; nothing on an 8 kHz station).
+
+  Renamed the AM enhancer (December 2026, the owner: it fits better than "restore"), and with
+  the Wide key on, on a station that sends all of the Wide filter's 12 kHz (plenty in North
+  America do), it goes on from 12 to 15 kHz, made from 6 to 9 kHz the same way: one step of 3
+  kHz, the owner's call (two steps, 10.2 to 15, had sounded "a little chincy"). A station counts
+  as 12 kHz wide when the weaker of its two sides still stands 3 dB over the noise past it in the
+  Wide filter's outer kilohertz (11 to 12 kHz against 12.5 to 13.5, the channel filter's droop
+  there taken out), in 60% of the readings of 3 s, read only with the Wide key on, the station's
+  width set at 10.2 kHz and no neighbour 10 kHz away (its sidebands would fill both). The
+  settings file keeps its old key (am_restore). Tests: test_am_width.py (12 to 15 kHz with the
+  Wide key on a 12 kHz station, faded at 30 dB as before, 10.2 to 12.5 with it off; the 12 kHz
+  reading on a 10.2 and a 12 kHz station, with the Wide key off, and beside a neighbour).
 - [x] Bass as FM plays it (December 2026). Two first-order high-passes at 60 Hz (one against the
   carrier's DC, one for the stereo pilot) cut 40 Hz by 10 dB and 60 Hz by 6 dB, where the owner's
   Stereo Tool program runs 14 dB over the mids ("bass on AM is a bit weaker than FM"). Now one
@@ -898,43 +1021,255 @@ hardware. They go together: the review decides how the receivers open their hard
 what rates, which is most of what another SDR needs.
 
 - [ ] A full code review: every module read through for what's grown tangled as features were
-  added. What to look for: long functions in `radio/ui/app.py` (about 3,100 lines: the tuning,
+  added. Survey done (December 2026): the measurements, findings and the plan are in
+  docs/CODE_REVIEW.md, where its steps are ticked off as they land. The original brief, what to
+  look for: long functions in `radio/ui/app.py` (about 3,100 lines: the tuning,
   presets, recorder and display logic could be modules of their own, as the Settings and
   Advanced windows already are), settings reading and writing in one place with one table of
   keys, repeated code between the AM, HF and narrow FM receivers (their front ends are much
   alike), names and comments that no longer match, dead code. No change in behaviour: proved
   with the trace tool and pixel-for-pixel screenshots, as the Phase 2 split was.
-- [ ] Less CPU. Measure first (per block: GNU Radio's performance counters, or timing the
-  Python blocks), then the cheap wins before any porting:
+- [x] Less CPU. Measure first (per block: GNU Radio's performance counters, or timing the
+  Python blocks), then the cheap wins before any porting. Done December 2026 as the code review's
+  step 6 (docs/CODE_REVIEW.md, with the figures): FM at 960 ksps, its echo canceller resting while
+  OFF, AM's and HF's blocks called in bigger pieces, the scope screen a third cheaper and idle
+  when it can't change; no C++ needed so far. The plan as written:
   - the Python blocks (blankers, sync AM, hiss reduction, hum, the meters) are numpy, but a call
     costs per call and per copy: bigger pieces, fewer copies, float32 throughout
   - decimate earlier and run filters at the lowest rate that holds the signal (FM at a lower
-    sample rate, already on the list, is the big one: 2.4 Msps is 2.5 times the others)
+    sample rate was the big one: 2.4 Msps was 2.5 times the others; done December 2026, as the
+    code review's step 6)
   - the window: the displays already redraw only when what they show changes; measure the
     meters, the scope and the Advanced window's readings, and take no readings for a unit
     that's hidden
   - what's left hot after that can move into C++: an out-of-tree GNU Radio module (gr-modtool)
     for the blocks now in Python. That means a compiled package for Windows and Linux to
     build and ship, so only for what measuring shows is worth it.
-- [ ] Other SDRs, the Airspy HF+ Discovery first. It covers 0.5 kHz to 31 MHz and 64 to 260 MHz
-  (FM broadcast, airband and the 2 m band included) with far more dynamic range than an
-  RTL-SDR (110 dB blocking dynamic range on HF, a preselector, a 6 dB-step attenuator and
-  AGC), at well under 1 Msps; libairspyhf drives it, and gr-osmosdr (airspyhf=0) and SoapySDR
-  (driver=airspyhf) both reach it. What the radio needs:
-  - a device setting (Settings, and `--device` on the command line) that the receivers' source
-    opener (`_make_source`, one place) uses, osmosdr or SoapySDR arguments by device
-  - the receivers at the device's own rates: AM, narrow FM and HF assume 960 ksps from the
-    dongle and FM 2.4 Msps. The playback source already resamples a recording to the
-    receiver's rate, which shows the way; better, decimate from what the device sends, and FM at
-    under 1 Msps (the lower-rate FM item above) so the HF+ can play FM broadcast
-  - gain by device: an attenuator and AGC thresholds in place of the RTL tuner's gain table,
-    the Clip reading from the device's own overload flag where it has one; the S-meter
-    calibrated per device
-  - no direct-sampling crossover or upconverter for a receiver that tunes HF itself
-  - a stand-in device in the tests at the HF+'s rates, and `rx_check.py` naming the device; the
-    bench check is the owner's, once there's one on the bench
-  Others after it as asked: Airspy R2 and Mini, SDRplay (through SoapySDR), HackRF as a
-  receiver.
+- [x] Other SDRs: the HackRF One and the Airspy HF+ Discovery (December 2026; the owner's call to
+  do both at once, the HackRF being on the bench and the HF+ still to come). `radio/devices.py`:
+  a device setting (Settings > Device, `--device` on the command line, `rx_check.py --device`,
+  `tests/cpu_receivers.py --device`) that the receivers' one source opener uses. Another device
+  stands in through a front end that hands the receivers exactly what an RTL-SDR would (960 ksps
+  centred where they tune) and answers the same ten calls, so the receivers are unchanged and an
+  RTL-SDR's path is too (the trace identical). Each device's coverage is checked before tuning
+  ("NOT ON THE AIRSPY HF+"), AM and HF tune HF directly on it (no direct sampling, no
+  upconverter), the S-meter has two calibrations per device, and each starts from a gain of its
+  own. `tests/test_devices.py` runs FM, AM and SSB on a pretend HackRF and a pretend HF+: the
+  stations heard as cleanly as through an RTL path.
+  - HackRF One: 1 MHz to 6 GHz, 8 bits like the RTL-SDR and no preselector, so strong stations
+    overload it as they do the RTL, and it's weak below about 10 MHz. It runs at 2 Msps by
+    default (the owner's rate; its makers advise 8 and up, since its narrowest analog filter is
+    1.75 MHz and lower rates let a strong station 1.5 MHz away fold back: Settings > Device >
+    HackRF rate, 2, 4 or 8). Its centre spike: tuned 640 kHz above where the receiver asks and
+    shifted back, the spike lands outside the band kept, 78 dB down; 4 and 8 Msps come down to
+    2 in one cheap step, then 12/25 to 960 ksps, flat to +/-350 kHz. Its two gain stages from
+    one table of totals (the LNA, 0 to 40 dB in 8s, about two fifths; the VGA, 0 to 62 in 2s).
+    The RF amp (+14 dB) is never switched on unless Settings allows it, and then only at the
+    top of the table: the owner's amps have died, and with the amp off the signal goes around
+    it. (osmosdr's plain set_gain() is the amp, and the receivers used to call it with the
+    R82xx's values: never now.) No hardware AGC: the AM receiver's tuner AGC holds 56 dB. FM
+    through it: about 87% of a core at 2 Msps against 70% on an RTL, 115% at 8 Msps (the front
+    end hands on 34 ms lumps, as a dongle would; left to itself it passed on small pieces and
+    every block after it ran that much more often). It's half-duplex: while it receives, the
+    bench's test signals come from another device.
+  - Airspy HF+ Discovery: 0.5 kHz to 31 MHz and 64 to 260 MHz (some sources give 60; the safer
+    edge), its own AGC always: gr-osmosdr gives it no gain controls at all (no attenuator, no
+    LNA, no AGC switch, in any version), so its gain is never known and the S-meter can't be
+    calibrated on it. 912 ksps (or its highest rate under 960), resampled up to 960 ksps.
+  - For the bench: the HackRF on FM, shortwave and 2 m, its rates and the amp left off; the
+    tuner AGC's ceilings on it (`devices.AGC_MAX`, a first guess: FM 64 dB, the others 80); the
+    Clip reading through the front end (its filters soften the rails). The HF+ once there's one.
+    On the bench (December 2026): the HackRF works fine, and on medium wave it's as weak as
+    expected (no preselector, 8 bits, poor below about 10 MHz), worse than the owner hoped. An
+    Airspy HF+ Discovery is on his list, and maybe Airspy's passive loop antenna (the YouLoop).
+  - [ ] The HF+'s attenuator, LNA and AGC switch: SoapySDR (driver=airspyhf) has them where
+    osmosdr hasn't. Its preselector and dynamic range are why to have one, so worth it once one
+    is on the bench.
+  - [ ] Others as asked: Airspy R2 and Mini, SDRplay (through SoapySDR).
+- [x] The sound card's cushion, and samples the dongle drops said out loud (December 2026). The
+  owner heard more "aU" (the sound card running dry), loud pops now and then, and dropouts with
+  nothing in the terminal, on AM, with a transmit flowgraph running beside it. Measured here,
+  the owner's recordings through the real AM receiver and the real window (a sound card that
+  only timed what it was given): from before the code review to now the receiver's own
+  lumpiness was the same (about 80 ms with a steady feed; 160 to 200 ms with the dongle's own
+  136 ms lumps), its CPU lower, and no setting of a filter made a click (re-tuning GNU Radio's
+  narrow IIR notches leaves nothing to hear). But a sound card that starts with nothing in hand
+  fell 46 ms behind without the window and 65 to 89 ms behind with it, before the review as
+  now: runs dry, a click, and on a busier computer more often. So now every receiver hands the
+  sound card 0.2 s of silence the moment it starts (AUDIO_CUSHION_S: GNU Radio's delay block,
+  raised once running, hands on that many zeros at once and then keeps that far ahead), and the
+  sound card stayed 100 to 144 ms ahead with the window running, 125 ms without, where it
+  had run dry; it costs 0.2 s more delay, which the meters' sync to audio counts. And samples
+  the dongle drops (an RTL-SDR does so silently when the computer falls behind) are counted
+  against the clock and said in the terminal, each time 0.3 s more have gone missing, so a
+  dropout with nothing logged says so now. Tests: test_gnuradio.py (each receiver's sound card
+  0.2 s ahead, the meters waiting for it), test_watchdog.py (all samples arriving: nothing
+  said; 90%: said every 3 s or so; a recording playing behind: nothing said).
+
+## FM on the road (December 2026)
+
+Three IQ recordings the owner made in a moving car (the first usable ones) showed what FM's
+helpers were missing. None of the three clips.
+
+- [x] Echoes 20 and 57 us late, changing within milliseconds (98.1, near Clayton GA): the old
+  sample-by-sample equalizer never engaged. Now `radio/fm/echo.py` solves for its filter outright
+  every 2 ms, and is judged by the noise in the composite's empty stretches.
+- [x] Static cut never fired on that recording: it compared the noise with its own recent average,
+  so steady static was normal to it. Now `radio/fm/static.py` repairs the clicks and turns down
+  what is mostly noise, band by band, in L+R and L-R.
+- [x] Both run in processes of their own (`radio/fm/helper.py`): in the receiver's, Python's one
+  thread at a time couldn't keep up.
+- [ ] Bench and road: how it sounds, and whether the Linux laptop and Windows keep up. On the
+  owner's Windows 11 laptop FM dropped out on battery with the window in the background. Windows
+  spares processes that play sound, but the two helpers play none, so it probably slowed them;
+  now every process of the radio's asks for full speed (`radio/winpower.py`). To confirm there.
+- [ ] FM's AGC stops at 19.7 dB of gain, too little for a weak station: 97.1 came in at -24 to
+  -37 dBFS with the noise floor set by the dongle's 8 bits, not the air
+
+## Phase 6D: A radio anyone can use (accessibility)
+
+Asked for in December 2026: a radio that's easy to use with impaired sight or hearing. Nearly
+every radio, and almost every software radio, overlooks this. The pieces fall into three groups:
+seeing the window, using the radio without seeing it, and following it without hearing it. Every
+one is optional: with none of it switched on, the radio stays as it was.
+
+What the standards say. No accessibility law requires anything of a hobby radio program:
+- The ADA is about public services and places of business, not products.
+- Section 508 binds what the US government buys.
+- Europe's EN 301 549 does the same there.
+- The European Accessibility Act (from June 2025) lists computers, phones, e-readers and the
+  like, not radios.
+
+They all point at the same yardstick, though: WCAG 2 (the Web Content Accessibility
+Guidelines), applied to desktop software through the W3C's WCAG2ICT notes. Level AA is the
+target worth taking:
+- text at least 4.5 times as bright as its background, or the reverse (3 times for large text,
+  meter bars and controls)
+- nothing told by colour alone
+- everything usable without a mouse
+- text that can be enlarged
+- nothing that flashes more than 3 times a second
+
+Tests can check most of this on every theme. The owner's aim (December 2026): meet or exceed the
+standards wherever it's possible, though nothing requires it.
+
+**Seeing the window** (low vision, colour blindness)
+
+- [x] Colour themes in place of 49 swatches. Settings > Colours had a swatch for every lit
+  element of the three displays (25 on the tuner, 21 on the monitor, 3 on the scope screen):
+  too many to set by hand. Done (December 2026): a THEME row sets them all at once, CLASSIC (the
+  blue-green of before), AMBER, GREEN, BLUE, WHITE, COLOUR-SAFE and HIGH CONTRAST (`theme.THEMES`,
+  each from a few colours: lit, hot and the scope's three). The swatches stay under the themes
+  for anyone who wants to change one colour, and a colour changed on top of a theme is kept for
+  that theme alone, so trying another loses nothing (THEME'S under a display puts it back). The
+  settings file's `colors` stays CLASSIC's, as before themes, so an older copy still reads it.
+- [x] High contrast. Done (December 2026) as the HIGH CONTRAST theme: white, with warnings in
+  orange (white and yellow came too close for blue-yellow colour blindness), on dark glass with
+  nothing else on it. No unlit segments showing through, no reflections, no glow, and no mesh or
+  filament wires: the lit elements are flat, the meters solid bars. The panels go black with
+  white printing (a BLACK finish, chosen for you while the theme is, the Finish and Glass glow
+  settings set aside until another theme). Lit elements at 8.2 to 1 or better on the glass
+  (AAA asks 7), 15 to 1 as drawn. Still its own dark grey: the Settings and Advanced windows
+  (with the larger text below).
+- [x] Colour-blind friendly themes. The window's one meaning-by-colour is the "hot" colour (REC,
+  OVER, L/R above 0 dBFS, MOD above 100%) against the display's own. Done (December 2026):
+  `tests/test_themes.py` simulates the three kinds of colour blindness (Machado 2009, full
+  severity: protanopia, deuteranopia, tritanopia) and measures how far apart hot and lit stay
+  (CIELAB dE). Every theme keeps them apart by 20 or more for every kind (CLASSIC: 39 at its
+  closest), COLOUR-SAFE (sky blue and orange) by 92 or more, HIGH CONTRAST by 59. And nothing is
+  told by colour alone already: REC and OVER are words, and the bars' hot zones start at the
+  scale's 0 and 100.
+- [x] Contrast throughout (WCAG AA), done December 2026, checked by `tests/test_themes.py` for
+  every theme and finish where the window's reflection on the glass is brightest. Lit elements
+  4.5 to 1 or better on the glass, and 3 to 1 against their own unlit segments. The scope's
+  scale lines at 3 to 1 (CLASSIC's were 2.0: a little brighter now). The panels' printing at 4.5
+  to 1 where each plate is brightest, the softer notes included: they were 3.0 to 4.4, now a
+  little darker on silver and champagne and lighter on gunmetal and woodgrain.
+- [x] The glass glow washed colour out (the owner, December 2026: it blew out the colour and
+  made things too bright). The cause: every display clipped red, green and blue at full each on
+  its own, after adding the glow on top of the lit elements themselves (and each element's own
+  near glow took it past full even with the glow at 0). A bright element's strongest colour
+  stopped at the ceiling while the others kept rising, so teal went white, amber yellow and red
+  pink. Done: `art.light_image` eases a pixel past 200 toward full with its three colours
+  scaled together, so a colour keeps its hue at any glow; the tuner, monitor and Bands & Modes
+  displays and the scope screen all draw through it. On the lit elements at the default glow
+  (0.8): the colour's drift (of 1) teal 0.22 to 0.006, amber 0.28 to 0.05; pixels washed to two
+  colours at full, 74% to none. The halo around the elements is as it was. About 1 ms a frame.
+- [ ] Larger text everywhere. Settings > Panel > Size already scales the main window, but the
+  Settings and Advanced windows' lettering is fixed at 8 and 9 points (31 places). It should
+  follow the size, so those windows grow with it.
+
+**Using the radio without seeing it** (blind and low-vision listeners)
+
+- [ ] The radio speaks. It tells you:
+  - what's tuned: frequency, band, mode, and the station's name from RDS or a preset
+  - RDS text on request
+  - the signal in words ("strong and clean", "weak, some noise") and in S units
+  - settings as they change, and messages ("not on the Airspy HF+")
+
+  The radio's own audio dips under speech. Speech is short, and a new announcement cuts off
+  the old one. While tuning, the frequency is spoken once tuning stops, not at every step.
+  - Whose voice: the listener's own screen reader when one is running (NVDA, JAWS, or Orca
+    through speech-dispatcher on Linux), with its own voice and speed. Most blind computer
+    users have theirs set just so. Without one: the system's voice (SAPI on Windows,
+    speech-dispatcher or espeak-ng on Linux), or Piper (natural-sounding voices, offline; its
+    maintained version is GPL-3.0, as this radio is).
+  - Screen readers can't see this window today. Tk 8.6 (Ubuntu 22.04's, and radioconda's) shows
+    them none of its buttons or displays, so the radio has to speak for itself. Tk 9.1 adds
+    screen-reader support (`tk accessible`). Once Python and radioconda ship it, label every
+    control and display for it, so a screen reader can also find its way around the window.
+- [ ] Voice commands, at the level of Alexa, not an LLM. Things like "tune to 96.1 FM", "set
+  the mode to AM", "set the filter to 5 kHz", "what station is this", "read the RDS", "how's
+  the signal", "volume up", "store this as preset 3".
+  - Recognition: offline, held to the radio's own vocabulary. Vosk fits: Apache 2.0, small
+    models of about 50 MB, Windows and Linux, and it can be limited to a list of words and
+    phrases. That makes it far more accurate on commands than open dictation.
+  - Understanding: a small grammar that turns the words into an action. It has to handle:
+    - numbers as people say them: "ninety-six point one", "nine six one", "fifteen forty" on
+      AM, "one forty-six point nine four" on 2 m, "seven two hundred" on shortwave
+    - units, bands and modes, with their other names ("medium wave", "broadcast band")
+    - presets by number or by name
+
+    The commands come from the same table the keys use, so nothing exists only by voice.
+  - Listening: a push-to-talk key, not always listening. The owner's idea (December 2026): the
+    spacebar, then a short chime, then the command. A USB foot switch or a remote's button
+    could do the same. The microphone would hear the radio's own audio, so the radio mutes while
+    the key is held. It answers in speech ("96.1 FM, stereo, strong signal"). A wake word
+    ("Radio, ...") can come later.
+  - A real tuning knob: a USB knob (the inexpensive volume knobs that act as a keyboard, or a
+    MIDI controller) turns the dial as on a radio, and the frequency is spoken when it stops.
+    For a radio, a knob may be the most natural control of all.
+  - The keys there are now stay, and say what they did.
+
+**Following the radio without hearing it** (deaf and hard-of-hearing listeners)
+
+- [ ] Captions. Speech-to-text on the demodulated audio, shown large in a captions window or
+  on the tuner's dot matrix (RadioText's row), a second or two behind. Talk radio, news, sports
+  and amateur contacts caption; music doesn't.
+  - Engines: Whisper-type models (faster-whisper, whisper.cpp: MIT licence, offline) are
+    accurate on broadcast speech but heavy, a small model beside FM's 78% of a core. Vosk's
+    larger models are lighter and less accurate. Measure both.
+- [ ] Music or speech. A detector (on the audio's rhythm and spectrum) so music isn't captioned
+  as nonsense. While music plays, show what it is instead:
+  - RDS RadioText already shows what many FM stations send, often the title and artist.
+    RadioText Plus (RT+) tags tell which is which: decode them and show them so.
+  - RadioDNS (ETSI TS 103 270) looks a station up from its RDS PI code and frequency, and
+    gives its logo, schedule and services from the station's own servers. It needs the
+    internet, and in North America it's patchy (some group owners, some NPR stations, 250-odd
+    stations through one provider in 2017). Use it where it works.
+  - Fingerprinting the audio, as music-recognition apps do, needs a commercial service with an
+    account, and sends clips of audio away. The open one (AcoustID) is for whole recordings,
+    not a snippet off the air. A last resort, if at all.
+- [ ] Alerts as text. NOAA Weather Radio's SAME header gives the alert's type, area and times
+  (a short data burst, the same header broadcast stations send in an Emergency Alert System
+  alert). Decode it and show it, with the 1050 Hz alert tone shown too, and speak it for blind
+  listeners. The display flashes for an alert no faster than WCAG allows. The narrowband FM
+  receiver already plays weather radio. This is header data only: nothing to license.
+- [ ] Listening with hearing loss: a speech lift (1 to 4 kHz) beside the tone controls, mono
+  on request, and a steady level (the loudness work already helps).
+
+**Done means used.** Tried by people who would use it (blind and deaf listeners, hams and
+shortwave listeners among them) before it's called finished.
 
 ## Phase 7: Amateur digital modes
 

@@ -10,7 +10,8 @@ dongle (a test station: carrier, a 1 kHz tone and noise, at the frequency tuned)
 silent sound card, then checks samples flow at the right rates, the receivers' updates run
 without errors, and what they measure fits the test station (its level for the S-meter too). If GNU Radio isn't installed,
 it says so and stops. Also starts each receiver while another thread asks it for the audio lag,
-as the window's timer can (that crashed GNU Radio outright).
+as the window's timer can (that crashed GNU Radio outright), and checks FM's echo canceller: OFF,
+nothing reaches its learner; back on, it learns a station's echo away.
 """
 import math
 import os
@@ -39,7 +40,7 @@ class FakeDongle(gr.hier_block2):
     receiver's sample rate and in real time. Retuning moves the station in the band."""
 
     def __init__(self, rate, mode, station_hz, cnr_db, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-                 neighbours=(), on_air=True, fm_tone=1000.0):
+                 neighbours=(), on_air=True, fm_tone=1000.0, echo=None):
         gr.hier_block2.__init__(self, 'fake_dongle', gr.io_signature(0, 0, 0),
                                 gr.io_signature(1, 1, gr.sizeof_gr_complex))
         self.station_hz = self.centre = station_hz
@@ -80,6 +81,12 @@ class FakeDongle(gr.hier_block2):
             base = analog.frequency_modulator_fc(2 * math.pi * 50e3 / rate)
             self.connect(tone, base)
             amp = 0.3
+        if echo:                               # (seconds, gain): a reflection, as off a hill
+            dl = blocks.delay(gr.sizeof_gr_complex, int(round(echo[0] * rate)))
+            eg, both = blocks.multiply_const_cc(echo[1]), blocks.add_cc()
+            self.connect(base, (both, 0))
+            self.connect(base, dl, eg, (both, 1))
+            self._echo, base = (dl, eg), both
         if neighbours:                         # carriers of stations 10 kHz away: (Hz from ours, dB re it)
             self._nb = [analog.sig_source_c(rate, analog.GR_COS_WAVE, hz, 10 ** (db / 20)) for hz, db in neighbours]
             total = blocks.add_cc()
@@ -130,7 +137,7 @@ class Speaker(gr.hier_block2):
 
 
 def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 0.5),), am_noise=None,
-             neighbours=(), on_air=True, fm_tone=1000.0):
+             neighbours=(), on_air=True, fm_tone=1000.0, echo=None):
     """The real receiver class, with the pretend dongle and a silent sound card."""
     from radio.am import AMReceiver
     from radio.fm.receiver import FMStereoReceiver
@@ -140,7 +147,7 @@ def receiver(band, station_hz, cnr_db=40.0, phase_tone=None, am_tones=((1000.0, 
     class Rx({'AM': AMReceiver, 'NFM': NFMReceiver, 'HF': HFReceiver}.get(band, FMStereoReceiver)):
         def _make_source(self, args):
             return FakeDongle(self.samp_rate, band, station_hz, cnr_db, phase_tone, am_tones, am_noise, neighbours,
-                              on_air, fm_tone)
+                              on_air, fm_tone, echo)
 
         def _make_audio_sink(self, rate, device):
             return Speaker()
@@ -182,6 +189,10 @@ def run(band, freq):
     check('samples to the sound card', abs(rate_out / tb.audio_rate - 1) < 0.1,
           f"{rate_out / 1e3:.1f}k a second (expected {tb.audio_rate / 1e3:.0f}k)")
     check('updates run without errors', not errors, errors[0] if errors else f"{int(secs / 0.02)} updates")
+    ahead, lag = tb._cushion_ahead(), tb.audio_lag()
+    check('the sound card a cushion ahead from the start', ahead == round(tb.AUDIO_CUSHION_S * tb.audio_rate)
+          and lag is not None and lag[0] >= tb.AUDIO_CUSHION_S,
+          f"{ahead} samples of silence ahead; the meters wait {lag[0] if lag else float('nan'):.2f} s for the sound")
     check('meters see the audio', bool(mon and mon['audio']['blocks']),
           f"{len(mon['audio']['blocks']) if mon else 0} loudness blocks")
     dbfs, gain = tb.signal_level()                 # the S-meter's input
@@ -235,6 +246,39 @@ def deemphasis():
     want_lo = 10 * math.log10((1 + (w1 * 75e-6) ** 2) / (1 + (w1 * 50e-6) ** 2))
     check(f'50 us plays 9.1 kHz {want:.2f} dB louder than 75 us', abs(hi - want) < 0.4, f'{hi:+.2f} dB')
     check(f'and 1.1 kHz {want_lo:.2f} dB', abs(lo - want_lo) < 0.3, f'{lo:+.2f} dB')
+
+
+def echo_canceller():
+    """Settings > Echo canceller on a station with an echo (20 us, 6 dB down): OFF, you hear the raw
+    signal; AUTO, it finds the echo, takes it out and you hear that. It and static cut run in helper
+    processes, which must be there, keep up, and be gone once the receiver closes."""
+    tb = receiver('FM', 90.5e6, echo=(20e-6, 0.5 * np.exp(1j)))(freq=90.5e6, agc=False)
+    tb.set_output_gain(0.5, 0.5)
+    tb.set_tone(0, 0)
+    tb.set_mute(False)
+    tb.set_eq_mode('off')
+    tb.start()
+
+    def play(secs):
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < secs:
+            tb.update_blend()
+            time.sleep(0.02)
+    play(2.0)
+    check('OFF: you hear the raw signal', not tb.eq_active and tb.cnr_db < 12,
+          f'quality {tb.cnr_db:.1f} dB, echo canceller in {tb.eq_active}')
+    tb.set_eq_mode('auto')
+    play(3.0)
+    check('AUTO: takes the echo away: you hear it', tb.eq_active and tb.eq_cnr_db > tb.pre_cnr_db + 10,
+          f'raw {tb.pre_cnr_db:.1f} dB, heard {tb.eq_cnr_db:.1f} dB, in {tb.eq_active}')
+    tb.stop()
+    tb.wait()
+    helpers = [h for h in (tb.echo.helper, tb.static.helper)]
+    check('the helper processes ran', all(h.state and not h.failed for h in helpers),
+          f"the canceller busy {100 * helpers[0].state.get('load', 0):.0f}% of the time")
+    procs = [h._proc for h in helpers]
+    tb.close()
+    check('and are gone with the receiver', all(q.poll() is not None for q in procs), '')
 
 
 def peak_mod():
@@ -409,7 +453,7 @@ def quiet_runs():
 
 
 def restore_runs():
-    """Restore highs on a 10.2 kHz station (45 dB C/N, AUTO width): 10.2 to 12.5 kHz, made up from
+    """The AM enhancer (once 'restore highs') on a 10.2 kHz station (45 dB C/N, AUTO width): 10.2 to 12.5 kHz, made up from
     5.1 to 7.4 kHz at -4 dB; the program below untouched; the audio flowing. On an 8 kHz station:
     nothing."""
     def run(on, width=10200):
@@ -437,7 +481,7 @@ def restore_runs():
         return dict(band=band, k=k, hi=db(10800, 12000), src=db(5700, 6900), main=db(1000, 4000),
                     rate=len(a) / took)
     on, off = run(True), run(False)
-    check('restore highs on: 10.2 to 12.5 kHz, all the way', on['band'] == (10200.0, 12500.0) and on['k'] == 1.0,
+    check('AM enhancer on: 10.2 to 12.5 kHz, all the way', on['band'] == (10200.0, 12500.0) and on['k'] == 1.0,
           f"{on['band']}, {100 * on['k']:.0f}%")
     check('  the band above at about -4 dB re the band it comes from', abs((on['hi'] - on['src']) + 4) < 2,
           f"{on['hi'] - on['src']:+.1f} dB")
@@ -488,9 +532,9 @@ def noise_runs():
     """Noise reduction (radio/nr.py) at 30 dB C/N, 8 kHz fixed, on against off: a 30% tone at 1 kHz
     kept to 0.3 dB with the hiss between its harmonics down 6 dB or more, and the meter reading
     it; a program (noise to 5 kHz, 20% rms) kept to 0.5 dB with the hiss above it down 6 dB;
-    the audio flowing."""
-    def run(on, **station):
-        tb = receiver('AM', 1080e3, cnr_db=30.0, **station)(freq=1080e3, agc=False)
+    the audio flowing. On a cleaner signal it takes less (NR_EASE_CNR_DB), none on a clean local."""
+    def run(on, cnr=30.0, **station):
+        tb = receiver('AM', 1080e3, cnr_db=cnr, **station)(freq=1080e3, agc=False)
         tb.set_output_gain(0.5, 0.5)
         tb.set_tone(0, 0)
         tb.set_mute(False)
@@ -504,7 +548,7 @@ def noise_runs():
             time.sleep(0.02)
         took = time.monotonic() - t0
         a = np.asarray(tb.audio_sink.left.data())
-        red = tb.nr_reduction_db
+        red, cnr = tb.nr_reduction_db, tb.cnr_db
         tb.stop()
         tb.wait()
         x = a[-3 * 48000:]
@@ -514,7 +558,7 @@ def noise_runs():
         clear = np.abs(f - 1000 * np.round(f / 1000)) > 50             # between the tone's harmonics
         return dict(tone=db(np.abs(f - 1000) < 5), hiss=db(clear & (f > 1500) & (f < 7500)),
                     prog=db((f > 1000) & (f < 4000)), above=db((f > 5600) & (f < 7500)),
-                    red=red, rate=len(a) / took)
+                    red=red, cnr=cnr, rate=len(a) / took)
     on, off = run(True, am_tones=((1000.0, 0.3),)), run(False, am_tones=((1000.0, 0.3),))
     check('noise reduction on a tone: the tone kept', abs(on['tone'] - off['tone']) < 0.3,
           f"{on['tone'] - off['tone']:+.2f} dB")
@@ -525,6 +569,11 @@ def noise_runs():
     on, off = run(True, am_noise=5000), run(False, am_noise=5000)
     check('on a program: the program kept', abs(on['prog'] - off['prog']) < 0.5, f"{on['prog'] - off['prog']:+.2f} dB")
     check('  the hiss above it down', on['above'] - off['above'] < -6, f"{on['above'] - off['above']:+.1f} dB")
+    eased, clean = (run(True, c, am_tones=((1000.0, 0.3),)) for c in (45.0, 56.0))
+    check('a cleaner signal: it takes less', 0.5 < eased['red'] < 5.0,
+          f"{eased['red']:.1f} dB at {eased['cnr']:.0f} dB C/N")
+    check('  a clean local: nothing at all', clean['red'] < 0.3,
+          f"{clean['red']:.1f} dB at {clean['cnr']:.0f} dB C/N")
 
 
 def hum_runs():
@@ -726,7 +775,7 @@ def main():
     nine_khz_runs()
     print('AM: an empty frequency')
     quiet_runs()
-    print('AM: restore highs')
+    print('AM: the AM enhancer')
     restore_runs()
     print('AM: the low end')
     low_end()
@@ -739,6 +788,8 @@ def main():
     run('FM', 90.5e6)
     print('FM de-emphasis (Settings > Region)')
     deemphasis()
+    print('FM echo canceller (Settings > Echo canceller)')
+    echo_canceller()
     print('Starting while the window asks for the audio lag')
     race('AM')
     race('FM')

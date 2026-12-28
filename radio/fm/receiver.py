@@ -28,11 +28,15 @@ RDS
     timing, block sync (CRC + offset words) and decodes PS (0A/0B) and
     RadioText (2A/2B). Read tb.rds_ps / tb.rds_rt / tb.rds_pi.
 
-Channel equalizer (CMA)
-    A 31-tap constant-modulus equalizer runs on the channel IQ all the time.
-    It undoes multipath echoes by making the FM circle round again. Its output
-    is used only when it measurably beats the raw signal (auto), on demand
-    (on), or never (off); switching is a short crossfade, so no clicks.
+Echo canceller (radio/fm/echo.py)
+    Undoes multipath: every 2 ms it solves for the filter that makes the FM circle round again,
+    fast enough for a moving car. It's judged by the noise in the composite's empty stretches
+    with and without it, not by the circle, which any filter flatters: used only when that
+    falls (auto), on demand (on), or never (off); switching is a short crossfade, so no clicks.
+
+Static cut (radio/fm/static.py)
+    Rebuilds the composite where a fade or a notch made the demodulator click, and turns down
+    each band of L+R and L-R by the noise measured there in the same few milliseconds.
 
 Tone controls
     Bass/treble first-order shelves at 48 kHz, +/-12 dB, with a fixed 12 dB
@@ -52,7 +56,7 @@ Usage (from the folder that holds quartz_tuner_ui.py):
     python3 -m radio.fm --freq 90.5e6
     python3 -m radio.fm --freq 90.5e6 --no-agc --gain 7.7
     python3 -m radio.fm --freq 90.5e6 --log drive.csv
-    python3 -m radio.fm --freq 90.5e6 --record-iq drive.cs8   (4.8 MB/s!)
+    python3 -m radio.fm --freq 90.5e6 --record-iq drive.cs8   (1.9 MB/s)
 """
 import argparse
 import math
@@ -65,15 +69,13 @@ from gnuradio import gr, blocks, filter, analog, digital
 from gnuradio.filter import firdes
 
 from .. import meters as rx_meters
-from ..receiver import Receiver
-from .blocks import _DipControl, _NoiseReducer
+from .. import devices
+from ..receiver import Receiver, _gain_table
+from .blocks import _EchoBlock, _NoiseReducer, _StaticBlock
 from .rds import RdsDecoder
 
+W = filter.window.WIN_HAMMING          # the MPX, RDS and audio filters' window
 
-# R820T / R820T2 / R828D gain steps in dB (used if the driver does not report them)
-R82XX_GAINS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7,
-               20.7, 22.9, 25.4, 28.0, 29.7, 32.8, 33.8, 36.4, 37.2, 38.6, 40.2,
-               42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
 
 def smoothstep(x, lo, hi):
@@ -86,6 +88,7 @@ def smoothstep(x, lo, hi):
 class FMStereoReceiver(Receiver):
     BAND = 'FM'
     FEATURES = frozenset({'mono', 'fm_helpers', 'echo', 'fm_bandwidth', 'rds', 'fm_deemphasis'})
+    SEEK_MIN_DB = 6.0                # seek stops, and TUNED lights, this far over the noise (dB)
 
     # ------------------------------------------------------------------
     # Tuning constants. Circle CNR is in dB; see module docstring.
@@ -107,22 +110,7 @@ class FMStereoReceiver(Receiver):
     QUAL_WINDOW_S     = 0.4
     QUAL_PCT          = 65.0
     RELEASE_FAST_DB_S = 80.0
-    # Dip hi-cut: the instant the MPX fills with noise above 70 kHz (a fade or a
-    # multipath burst), pull the stereo toward mono first, then cut the highs and
-    # upper mids where the static lives, like a tape dropout; let go fast
-    DIP_HICUT         = True
-    DIP_ATTACK_MS     = 2.0
-    DIP_RELEASE_MS    = 20.0
-    DIP_MULTIPATH     = True    # static cut also pulls stereo on fast multipath bursts
-    DIP_MP_WINDOW_MS  = 2.0     # ...judged by the circle CNR over this short a window,
-    DIP_MP_MARGIN_DB  = 3.0     # ...given this much benefit of the doubt (2 ms readings jitter)
-    DIP_HICUT_HZ      = 2500.0  # what's left of the top end in a full dip
-    DIP_STEREO_X      = 2.0     # stereo collapses this many times faster than the top end
-    DIP_ON_DB         = 8.0     # a noise burst this far above its slow average starts it...
-    DIP_FULL_DB       = 16.0    # ...and this far is a full dip
-    DIP_FLOOR         = 1e-5    # so a clean station's near-silence never triggers
-    DIP_NOISE_HZ      = 72e3    # ultrasonic noise is listened for above this (high-pass)...
-    DIP_NOISE_WIDTH   = 10e3    # ...with this transition; a stereo add-on's signal moves it up
+    DIP_HICUT         = True    # static cut (radio/fm/static.py)
     # Noise reduction: Wiener-style spectral NR on L+R and L-R separately. The noise
     # is measured in the MPX itself (the empty 16-18.5 kHz gap: flat below threshold,
     # rising with f^2 above it), so music can't be mistaken for hiss. Engages as CNR drops.
@@ -168,15 +156,10 @@ class FMStereoReceiver(Receiver):
                                # keeps the composite level in range
     AGC_MOVING_LO     = -20.0  # while moving, step up only below this composite level
 
-    # Channel equalizer (CMA)
-    EQ_TAPS           = 63     # reaches back ~260 us at 240 kHz (127: ~530 us, long terrain echoes);
-                               # 63 halves the CPU and still covers ~260 us
-    EQ_MU             = 5e-4   # adaptation step (127 taps settle in ~0.5 s)
-    EQ_AGC_RATE       = 1e-4   # level normalisation ahead of the CMA (~40 ms)
-    EQ_ENGAGE_DB      = 1.5    # auto: switch to the equalizer when it wins by this (1 s average)
-    EQ_RELEASE_DB     = 0.5    # and back to the raw signal below this
-    EQ_FADE_S         = 0.04   # crossfade time when switching
-    EQ_DIVERGE_DB     = 3.0    # equalizer this much worse than raw for 2 s: reset it
+    # Echo canceller: radio/fm/echo.py
+    EQ_AGC_RATE       = 1e-4   # level normalisation ahead of it (~40 ms)
+    EQ_CREDIT_MARGIN_DB = 2.0  # blend, hi-cut and NR go by the circle it leaves, but no better
+                               # than the raw one plus the noise it's measured to take off and this
     # Adaptive IF bandwidth: on a weak station, pass only the part of the
     # spectrum where the station stands above the noise (what DSP car tuners do).
     # Strong stations stay wide, so stereo and RDS are never touched.
@@ -194,40 +177,18 @@ class FMStereoReceiver(Receiver):
     IF_SLEW_IN        = 15.0   # kHz per second, narrowing
     IF_SLEW_OUT       = 40.0   # kHz per second, widening (get stereo back quickly)
     IF_STEP_KHZ       = 1.0    # redesign the filter when it has moved this far
-    EQ_MP_ON_DB       = 4.0    # the circle this much worse than the noise alone explains
-    EQ_MP_OFF_DB      = 2.0    # means multipath: the equalizer may engage (auto)
+    EQ_MP_ON_DB       = 4.0    # the circle this much worse than the noise alone explains: multipath
     CIRCLE_CEILING_DB = 27.0   # the best circle an RTL ever shows (its own IF filter turns a
                                # little FM into AM), so a strong station isn't "missing" CNR
-    EQ_CREDIT_CAP     = True   # control CNR (blend, hi-cut, soft mute, NR, pilot gate): judge the
-                               # player (what is demodulated, not the learner), and credit the
-                               # equalizer only what it shows it fixes on program, held through
-                               # pauses, where a near-bare carrier flatters any filter
-    EQ_CREDIT_MARGIN_DB = 2.0  # ...plus this much
-    EQ_CREDIT_SPEC_CAP = False # also cap at the IF-spectrum CNR (q_exp)? Off: crowded bands
-                               # fool that estimate low (94.9 read 8.7 dB with 15 dB delivered)
-    EQ_LEARN_PROOF_DB = 4.0    # ...or the learner itself beats raw by this much on program,
-                               # with a real main tap: proof of an echo the spectrum missed
-                               # (crowded bands and wide stations fool the noise floor)
-    EQ_GATE_MIN_DB    = 8.0    # ...judged only when the noise allows a circle this good:
-                               # below it the circle reading is too noisy to tell, and
-                               # the IF filter does better than the equalizer anyway
-    EQ_MIN_MAIN_SHARE = 0.35   # a real echo canceller keeps this much energy in its main
-                               # tap; a filter that is just narrowing the band does not
-    EQ_PLAYER         = True   # listen through a fixed copy of the equalizer's last good taps
-                               # (updated only while the station modulates and the copy is
-                               # beaten); False = listen to the adaptive equalizer directly
-    EQ_COPY_MARGIN_DB = 0.3    # the learner must beat what you hear by this to be copied...
-    EQ_COPY_RUN       = 5      # ...over this many 20 ms windows of continuous program
-    EQ_MOD_GATE_KHZ   = 6.0    # only judge tap drift while the program modulates at
-                               # least this much (L+R RMS deviation, every 20 ms window):
-                               # in pauses the equalizer has nothing to learn from and
-                               # its taps drift without the car moving. Measured on the
-                               # L+R audio band, so noise on weak signals can't fake it.
 
     # Tone controls, headroom and the lost-dongle watchdog: see radio/receiver.py
 
     LO_NUDGE          = 2000.0 # tune the RTL 2 kHz above the station so the DC canceller
                                # can never mistake the station's own carrier for DC
+    SAMP_RATE         = 960_000  # from the dongle: the MPX rate x 4, as AM, narrow FM and HF
+                               # take. At 2.4 Msps the RTL can drop samples without a word,
+                               # and 960 ksps holds the station whole: +/-100 kHz with
+                               # stereo, RDS and the subcarriers, of +/-480 kHz
 
     # Channels received on a different RF frequency (kHz -> kHz).
     # 87.7 is channel 6 TV audio, which sits on 87.75 MHz.
@@ -242,7 +203,7 @@ class FMStereoReceiver(Receiver):
         Receiver.__init__(self, "FM Stereo Receiver")
 
         self.freq        = freq
-        self.samp_rate   = 2_400_000
+        self.samp_rate   = self.SAMP_RATE
         self.mpx_rate    = 240_000
         self.audio_rate  = audio_rate
         self.lmr_only    = lmr_only
@@ -252,14 +213,36 @@ class FMStereoReceiver(Receiver):
         self._lock       = threading.RLock()
 
         # Integration windows (samples) for the probes
-        self._wb_n    = self.samp_rate // 50     # 20 ms at 2.4 Msps
+        self._wb_n    = self.samp_rate // 50     # 20 ms
         self._dc_n    = self.samp_rate // 100    # 10 ms
         self._circ_n  = self.mpx_rate // 50      # 20 ms at 240 k
         self._pilot_n = self.mpx_rate // 100     # 10 ms = 380 whole cycles of 38 kHz
 
+        self._build_source(freq, tuner_bw, device_args)
+        self._build_wideband()
+        self._build_channel()
+        self._build_demod()
+        self._build_mpx()
+        self._build_rds()
+        self._build_snapshots()
+        audio_decim, audio_taps = self._build_audio(audio_device)
+        self._build_meters(audio_decim, audio_taps)
+
         ##################################################
-        # RTL-SDR source (tuner AGC always off)
+        # Optional raw IQ recording (interleaved int8, lossless for an RTL)
         ##################################################
+        self.record_iq = record_iq
+        if record_iq:
+            self.rec_conv = blocks.complex_to_interleaved_char(False, 128.0)
+            self.rec_sink = blocks.file_sink(gr.sizeof_char, record_iq, False)
+            self.rec_sink.set_unbuffered(False)
+
+        self._attach_addons()            # before the matrix is wired: a stereo add-on joins it
+        self._connect_flowgraph()
+        self._init_control(rf_gain, agc, log_path)
+
+    def _build_source(self, freq, tuner_bw, device_args):
+        """The RTL-SDR source (tuner AGC always off), and the gains it offers."""
         self.src = self._make_source(device_args)
         self.src.set_sample_rate(self.samp_rate)
         self.src.set_center_freq(self.rf_freq(freq) + self.LO_NUDGE)
@@ -271,15 +254,12 @@ class FMStereoReceiver(Receiver):
         self.src.set_bandwidth(tuner_bw)   # 200 kHz request = R82xx's narrowest IF filter (~350 kHz)
         self.rtlsdr_source = self.src      # legacy name
 
-        try:
-            vals = list(self.src.get_gain_range().values())
-        except Exception:
-            vals = []
-        self.gains = sorted(set(round(v, 1) for v in vals)) if len(vals) >= 5 else list(R82XX_GAINS)
+        self.gains = _gain_table(self.src, self.device)
+        if self.device != 'rtl':                        # another device's table runs higher
+            self.AGC_MAX_DB = devices.agc_max(self.device, self.BAND, self.AGC_MAX_DB)
 
-        ##################################################
-        # Wideband front end: DC canceller, overload stats, optional recording
-        ##################################################
+    def _build_wideband(self):
+        """The wideband front end: DC canceller, overload stats."""
         self.dc_sub   = blocks.add_const_cc(0j)
         self.dc_int   = blocks.integrate_cc(self._dc_n)
         self.dc_probe = blocks.probe_signal_c()
@@ -295,43 +275,26 @@ class FMStereoReceiver(Receiver):
         self.wb_pack  = blocks.float_to_complex(1)            # (power sum, clip count), aligned
         self.wb_probe = blocks.probe_signal_c()
 
-        ##################################################
-        # Channel filter 2.4 MHz -> 240 kHz (station sits LO_NUDGE below the LO)
-        ##################################################
+    def _build_channel(self):
+        """The channel filter 960 kHz -> 240 kHz (the station sits LO_NUDGE below the LO), the
+        equalizer, and the circle C/N of each."""
         ch_taps = firdes.low_pass(1.0, self.samp_rate, 100e3, 20e3, filter.window.WIN_HAMMING)
-        self.rf_filter = filter.freq_xlating_fir_filter_ccf(10, ch_taps, -self.LO_NUDGE, self.samp_rate)
+        self.rf_filter = filter.freq_xlating_fir_filter_ccf(self.samp_rate // self.mpx_rate, ch_taps,
+                                                             -self.LO_NUDGE, self.samp_rate)
         # (time-domain FIR: its taps can change without dropping samples;
         # GNU Radio's FFT filter loses its overlap buffer on every set_taps)
         self.if_filter = filter.fir_filter_ccf(1, self._if_taps(None))
 
-        # Channel equalizer: level-normalise, CMA, crossfade raw <-> equalized
-        self.eq_agc     = analog.agc_cc(self.EQ_AGC_RATE, 1.0, 1.0)
-        self.eq_alg     = digital.adaptive_algorithm_cma(
-            digital.constellation_qpsk().base(), self.EQ_MU, 1.0)
-        self.eq         = digital.linear_equalizer(self.EQ_TAPS, 1, self.eq_alg, True, [], '')
-        self._eq_init   = [0j] * (self.EQ_TAPS - 1) + [1 + 0j]   # spike on the last tap = no delay
-        # The player: what you hear. Same filter as the equalizer (its taps run
-        # in reverse order here), but fixed between updates, so pauses in speech,
-        # when the equalizer has nothing to learn from, can't disturb it.
-        self.eq_play    = filter.fir_filter_ccc(1, self._eq_init[::-1])   # glitch-free set_taps
-        self._play_taps = list(self._eq_init[::-1])
-        self.pl_mag2    = blocks.complex_to_mag_squared(1)
-        self.pl_mag4    = blocks.multiply_ff(1)
-        self.eq_mix_raw = blocks.multiply_const_cc(1.0)
-        self.eq_mix_eq  = blocks.multiply_const_cc(0.0)
-        self.eq_sum     = blocks.add_cc(1)
+        self.eq_agc = analog.agc_cc(self.EQ_AGC_RATE, 1.0, 1.0)
+        self.echo   = _EchoBlock(self.mpx_rate)      # raw or echo-cancelled: what is demodulated
 
-        # Circle CNR of the equalizer output (same 20 ms windows)
+        # Circle CNR of what is demodulated (same 20 ms windows)
         self.eq_mag2    = blocks.complex_to_mag_squared(1)
         self.eq_mag4    = blocks.multiply_ff(1)
         self.eq_int2    = blocks.integrate_ff(self._circ_n)
         self.eq_int4    = blocks.integrate_ff(self._circ_n)
         self.eq_pack    = blocks.float_to_complex(1)
         self.eq_probe   = blocks.probe_signal_c()
-        self.pl_int2    = blocks.integrate_ff(self._circ_n)
-        self.pl_int4    = blocks.integrate_ff(self._circ_n)
-        self.pl_pack    = blocks.float_to_complex(1)
-        self.pl_probe   = blocks.probe_signal_c()
 
         # Circle CNR: integrate |z|^2 and |z|^4 over the same 20 ms windows
         self.ch_mag2  = blocks.complex_to_mag_squared(1)
@@ -341,36 +304,14 @@ class FMStereoReceiver(Receiver):
         self.ch_pack  = blocks.float_to_complex(1)
         self.circ_probe = blocks.probe_signal_c()
 
-        ##################################################
-        # FM demodulation (scale kept from the original so listening level matches)
-        ##################################################
+    def _build_demod(self):
+        """FM demodulation (scale kept from the original so listening level matches), static
+        cut, noise reduction, and the measuring demodulator."""
         fm_gain = self.mpx_rate / (2 * np.pi * 75000) * 1.8
         self.fm_demod = analog.quadrature_demod_cf(fm_gain)
-        # dip detector: ultrasonic MPX noise against its own slow average
-        nb_taps = self._dip_noise_taps(self.DIP_NOISE_HZ)
-        self.nb_hp    = filter.fir_filter_fff(1, nb_taps)
-        self.nb_sq    = blocks.multiply_ff(1)
-        self.nb_fast  = blocks.moving_average_ff(120, 1.0 / 120, 4000)          # 0.5 ms
-        self.nb_slow  = filter.single_pole_iir_filter_ff(1 - math.exp(-1 / (0.3 * self.mpx_rate)))
-        self.nb_floor = blocks.add_const_ff(self.DIP_FLOOR)
-        self.nb_ratio = blocks.divide_ff(1)
-        self.dip_keep = blocks.keep_one_in_n(gr.sizeof_float, 120)              # 2 kHz control rate
-        self.dip_ctl  = _DipControl(2000, self.DIP_ATTACK_MS, self.DIP_RELEASE_MS,
-                                    self.DIP_ON_DB, self.DIP_FULL_DB, self.DIP_STEREO_X,
-                                    self.STEREO_MONO_DB, self.STEREO_FULL_DB, self.DIP_MP_MARGIN_DB)
-        self.dip_ctl.enabled = self.DIP_HICUT
-        self.dip_ctl.multipath = self.DIP_MULTIPATH
-        nmp = max(1, int(self.mpx_rate * self.DIP_MP_WINDOW_MS / 1000))
-        self.mp_mag2  = blocks.complex_to_mag_squared(1)                        # on what is demodulated
-        self.mp_mag4  = blocks.multiply_ff(1)
-        self.mp_avg2  = blocks.moving_average_ff(nmp, 1.0 / nmp, 4000)         # fast circle moments
-        self.mp_avg4  = blocks.moving_average_ff(nmp, 1.0 / nmp, 4000)
-        self.mp_keep2 = blocks.keep_one_in_n(gr.sizeof_float, 120)
-        self.mp_keep4 = blocks.keep_one_in_n(gr.sizeof_float, 120)
-        self.dip_up_s = blocks.repeat(gr.sizeof_float, self.audio_rate // 2000)
-        self.dip_dly_s = blocks.delay(gr.sizeof_float, self.NR_FFT)
-        self.dip_up   = blocks.repeat(gr.sizeof_float, self.audio_rate // 2000)  # to audio rate
-        self.dip_dly  = blocks.delay(gr.sizeof_float, self.NR_FFT)            # line up with the NR delay
+        self.static = _StaticBlock(self.mpx_rate)    # out: the composite without its static; as it was
+        self.static.enabled = self.DIP_HICUT
+        self.static_raw = blocks.null_sink(gr.sizeof_float)
         nr_taps = firdes.low_pass(1.0, self.mpx_rate, 22800, 1200, filter.window.WIN_HAMMING)   # to 22 kHz
         self.nr_ref_m = filter.fir_filter_fff(self.mpx_rate // self.audio_rate, nr_taps)
         self.nr_ref_s = filter.fir_filter_fff(self.mpx_rate // self.audio_rate, nr_taps)
@@ -380,31 +321,20 @@ class FMStereoReceiver(Receiver):
         self.nr_dly_m = blocks.delay(gr.sizeof_float, max(0, (d_audio - d_nr) // dec))
         self.nr_dly_s = blocks.delay(gr.sizeof_float, max(0, (d_audio - 144 - d_nr) // dec))
         self.nr = _NoiseReducer(self.NR_FFT, self.audio_rate, close_ms=self.NR_CLOSE_MS)
-        self.dip_sinv = blocks.multiply_const_ff(-1.0)
-        self.dip_skeep = blocks.add_const_ff(1.0)                                # 1 - stereo pull
-        # mid / side at audio rate, side scaled down, back to L / R, then the dip low-pass
-        self.dip_m_sum, self.dip_s_dif = blocks.add_ff(1), blocks.sub_ff(1)
-        self.dip_m, self.dip_s = blocks.multiply_const_ff(0.5), blocks.multiply_const_ff(0.5)
-        self.dip_s_pull = blocks.multiply_ff(1)
-        self.dip_l, self.dip_r = blocks.add_ff(1), blocks.sub_ff(1)
-        a_lp = 1 - math.exp(-2 * math.pi * self.DIP_HICUT_HZ / self.audio_rate)
-        for ch in ("l", "r"):
-            setattr(self, f"dip_lp_{ch}", filter.single_pole_iir_filter_ff(a_lp))
-            setattr(self, f"dip_hp_{ch}", blocks.sub_ff(1))
-            setattr(self, f"dip_hpg_{ch}", blocks.multiply_ff(1))
-            setattr(self, f"dip_out_{ch}", blocks.sub_ff(1))
+        # mid / side at the audio rate, through the noise reduction, back to L / R
+        self.nr_m_sum, self.nr_s_dif = blocks.add_ff(1), blocks.sub_ff(1)
+        self.nr_m, self.nr_s = blocks.multiply_const_ff(0.5), blocks.multiply_const_ff(0.5)
+        self.nr_l, self.nr_r = blocks.add_ff(1), blocks.sub_ff(1)
         # measuring demodulator ahead of the IF filter (kHz of deviation)
         self.wb_demod = analog.quadrature_demod_cf(self.mpx_rate / (2 * math.pi * 1000.0))
         self.dev_vec  = blocks.stream_to_vector(gr.sizeof_float, 4096)
         self.dev_keep = blocks.keep_one_in_n(gr.sizeof_float * 4096, max(1, int(self.mpx_rate / 4096 / 5)))
         self.dev_probe = blocks.probe_signal_vf(4096)
 
-        ##################################################
-        # MPX paths. Every MPX filter is 289 taps, so the pilot path and the
-        # L-R path arrive at the multiplier with identical delay; the 38 kHz
-        # reference then needs only a fixed 90 degree rotation.
-        ##################################################
-        W = filter.window.WIN_HAMMING
+    def _build_mpx(self):
+        """The MPX paths. Every MPX filter is 289 taps, so the pilot path and the L-R path arrive
+        at the multiplier with identical delay; the 38 kHz reference then needs only a fixed 90
+        degree rotation."""
         lpr_taps   = self.stereo_lowpass()
         pilot_taps = firdes.band_pass(1.0, self.mpx_rate, 18500, 19500, 2000, W)
         lmr_taps   = firdes.band_pass(1.0, self.mpx_rate, 23000, 53000, 2000, W)
@@ -413,9 +343,6 @@ class FMStereoReceiver(Receiver):
         ntap = len(lpr_taps)
 
         self.lpr_filter    = filter.fft_filter_fff(1, lpr_taps)
-        self.mod_sq        = blocks.multiply_ff(1)          # L+R squared
-        self.mod_int       = blocks.integrate_ff(self._circ_n)
-        self.mod_probe     = blocks.probe_signal_f()
         self.lpr_delay     = blocks.delay(gr.sizeof_float, (ntap - 1) // 2)
         self.pilot_filter  = filter.fft_filter_fff(1, pilot_taps)
         self.lmr_bp_filter = filter.fft_filter_fff(1, lmr_taps)
@@ -436,10 +363,9 @@ class FMStereoReceiver(Receiver):
         self.pilot_int   = blocks.integrate_cc(self._pilot_n)
         self.pilot_probe = blocks.probe_signal_c()
 
-        ##################################################
-        # RDS: 57 kHz -> 12 kHz complex, AGC + Costas (BPSK), -> 9500 Hz
-        # (exactly 8 samples per 1187.5 bit/s RDS bit), then the decoder
-        ##################################################
+    def _build_rds(self):
+        """RDS: 57 kHz -> 12 kHz complex, AGC + Costas (BPSK), -> 9500 Hz (exactly 8 samples per
+        1187.5 bit/s RDS bit), then the decoder."""
         rds_taps = firdes.low_pass(1.0, self.mpx_rate, 2600, 1200, W)
         self.rds_xlate  = filter.freq_xlating_fir_filter_fcf(20, rds_taps, 57000, self.mpx_rate)
         self.rds_agc    = analog.agc_cc(1e-3, 1.0, 1.0)
@@ -448,18 +374,17 @@ class FMStereoReceiver(Receiver):
         self.rds_vec    = blocks.stream_to_vector(gr.sizeof_gr_complex, RdsDecoder.VLEN)
         self.rds        = RdsDecoder()
 
-        ##################################################
-        # Spectrum snapshots for a GUI: one block of FFT_N contiguous samples
-        # of the channel IQ and of the MPX, about ten times a second. The FFT
-        # itself is done by whoever reads them, only when it wants them.
-        ##################################################
+    def _build_snapshots(self):
+        """Spectrum snapshots for a GUI: one block of FFT_N contiguous samples of the channel IQ
+        and of the MPX, about ten times a second. The FFT itself is done by whoever reads them,
+        only when it wants them."""
         self.FFT_N = 2048
         keep = max(1, int(self.mpx_rate / self.FFT_N / 10))
         self.snap_iq_vec   = blocks.stream_to_vector(gr.sizeof_gr_complex, self.FFT_N)
         self.snap_iq_keep  = blocks.keep_one_in_n(gr.sizeof_gr_complex * self.FFT_N, keep)
         self.snap_iq       = blocks.probe_signal_vc(self.FFT_N)
-        # the whole 2.4 MHz, a few times a second: mostly empty spectrum between
-        # stations, so a low percentile of it is the true noise floor
+        # all the dongle hands over (960 kHz), a few times a second: the spectrum around the
+        # station, much of it empty, so a low percentile of it is the noise floor
         self.WB_N = 4096
         self.snap_wb_vec   = blocks.stream_to_vector(gr.sizeof_gr_complex, self.WB_N)
         self.snap_wb_keep  = blocks.keep_one_in_n(gr.sizeof_gr_complex * self.WB_N,
@@ -475,9 +400,9 @@ class FMStereoReceiver(Receiver):
         self.snap_mpx_keep = blocks.keep_one_in_n(gr.sizeof_float * self.FFT_N, keep)
         self.snap_mpx      = blocks.probe_signal_vf(self.FFT_N)
 
-        ##################################################
-        # Stereo matrix, de-emphasis, high-cut, limiter, soft mute, audio
-        ##################################################
+    def _build_audio(self, audio_device):
+        """Stereo matrix, de-emphasis, high-cut, limiter, soft mute, audio. Returns the audio
+        decimator's factor and taps (the meters' match)."""
         self.lmr_blend_l = blocks.multiply_const_ff(0.0)
         self.lmr_blend_r = blocks.multiply_const_ff(0.0)
         self.matrix_l = blocks.add_ff(1)
@@ -520,13 +445,12 @@ class FMStereoReceiver(Receiver):
         for ch in ("l", "r"):
             self._make_tone(ch, hr)
         self.audio_sink = self._make_audio_sink(self.audio_rate, audio_device)
+        return audio_decim, audio_taps
 
-        ##################################################
-        # Monitoring taps (read only, see rx_meters.py): station audio after
-        # de-emphasis, ahead of treble cut / limiter / volume, and the composite.
-        # 0 dBFS on the audio meter = 75 kHz of L+R deviation (1.8 x 0.5).
-        # Nothing here feeds the audio path.
-        ##################################################
+    def _build_meters(self, audio_decim, audio_taps):
+        """Monitoring taps (read only, see radio/meters.py): station audio after de-emphasis, ahead
+        of treble cut / limiter / volume, and the composite. 0 dBFS on the audio meter = 75 kHz of
+        L+R deviation (1.8 x 0.5). Nothing here feeds the audio path."""
         self.audio_meter = self.mod_meter = None
         if rx_meters is not None:
             kb1, ka1, kb2, ka2 = rx_meters.k_weighting(self.audio_rate)
@@ -542,26 +466,14 @@ class FMStereoReceiver(Receiver):
             # the beats and noise from outside the channel mostly fall above 60 kHz.
             # Tested on a clipped 100% station: 74.7 clean, 75.2 with a -6 dB first
             # adjacent, 74.0 on lightly processed program (true peak 75.0 in each).
-            mod_rate = self.samp_rate / 5
+            mod_dec = self.samp_rate // 480_000
+            mod_rate = self.samp_rate / mod_dec
             self.mod_xlate = filter.freq_xlating_fir_filter_ccf(
-                5, firdes.low_pass(1.0, self.samp_rate, 200e3, 160e3, W), -self.LO_NUDGE, self.samp_rate)
+                mod_dec, firdes.low_pass(1.0, self.samp_rate, 200e3, 160e3, W), -self.LO_NUDGE, self.samp_rate)
             self.mod_chan = filter.fir_filter_ccf(1, firdes.low_pass(1.0, mod_rate, 110e3, 20e3, W))
             self.mod_demod = analog.quadrature_demod_cf(mod_rate / (2 * math.pi * 1000.0))   # kHz
             self.mod_lp = filter.fir_filter_fff(2, firdes.low_pass(1.0, mod_rate, 61e3, 8e3, W))
             self.mod_meter = rx_meters.ModMeterBlock(scale=1.0, over_pos=75.0, over_neg=75.0)
-
-        ##################################################
-        # Optional raw IQ recording (interleaved int8, lossless for an RTL)
-        ##################################################
-        self.record_iq = record_iq
-        if record_iq:
-            self.rec_conv = blocks.complex_to_interleaved_char(False, 128.0)
-            self.rec_sink = blocks.file_sink(gr.sizeof_char, record_iq, False)
-            self.rec_sink.set_unbuffered(False)
-
-        self._attach_addons()            # before the matrix is wired: a stereo add-on joins it
-        self._connect_flowgraph()
-        self._init_control(rf_gain, agc, log_path)
 
     # ------------------------------------------------------------------
     def stereo_lowpass(self):
@@ -570,14 +482,10 @@ class FMStereoReceiver(Receiver):
         through these same taps, lined up to that, matches the main channel exactly."""
         return firdes.low_pass(1.0, self.mpx_rate, 15000, 2000, filter.window.WIN_HAMMING)
 
-    def _dip_noise_taps(self, hz):
-        """The static cut's ultrasonic noise filter: a high-pass from hz (fixed length)."""
-        return firdes.high_pass(1.0, self.mpx_rate, hz, self.DIP_NOISE_WIDTH, filter.window.WIN_HAMMING)
-
     def addon_tap(self):
-        """Add-ons listen to the composite (MPX), straight from the FM demodulator: real, at
-        mpx_rate, MPX_FULL = 75 kHz deviation."""
-        return (self.fm_demod, 0)
+        """Add-ons listen to the composite (MPX) as the FM demodulator made it: real, at mpx_rate,
+        MPX_FULL = 75 kHz deviation, lined up with what the stereo decoder gets from static cut."""
+        return (self.static, 1)
 
     def _attach_addons(self):
         """Start the installed add-ons. Each one that brings a stereo decoder joins the
@@ -601,21 +509,14 @@ class FMStereoReceiver(Receiver):
         gain = float(dec.get('main_gain', 1.0))
         if not 0.5 <= gain <= 4.0:
             raise ValueError(f"main_gain {gain} is out of range")
-        top = float(dec.get('mpx_top', 0.0))
         if self._stereo is None:                 # what every stereo add-on shares
             self.lmr_k_own = blocks.multiply_const_ff(1.0)   # the pilot decoder's L-R...
             self.lmr_mix   = blocks.add_ff(1)                # ...or one add-on's
             self.lpr_k     = blocks.multiply_const_ff(1.0)   # main channel make-up
-            self._stereo = dict(entries=[], route=None, gain_db=0.0, dip_on=False,
-                                dip_own=self._dip_noise_taps(self.DIP_NOISE_HZ))
-        # The static cut listens for noise bursts above DIP_NOISE_HZ; if the add-on's signal
-        # reaches up there, its program would sound like bursts, so it listens above it
-        edge = self.DIP_NOISE_HZ - self.DIP_NOISE_WIDTH / 2
-        hz = min(top + self.DIP_NOISE_WIDTH / 2, self.mpx_rate / 2 - self.DIP_NOISE_WIDTH)
+            self._stereo = dict(entries=[], route=None, gain_db=0.0)
         self._stereo['entries'].append(dict(
             addon=addon, out=out, main_gain=gain, wide=bool(dec.get('wide', False)),
             nr=bool(dec.get('noise_reduction', False)),
-            dip=self._dip_noise_taps(hz) if top > edge else None,
             k=blocks.multiply_const_ff(0.0)))                # this add-on's L-R into the mix
 
     def _ref_phasor(self):
@@ -637,20 +538,8 @@ class FMStereoReceiver(Receiver):
         # Front end
         c(self.src, self.dc_sub, self.rf_filter, self.if_filter, self.eq_agc)
         c(self.dc_sub, self.snap_wb_vec, self.snap_wb_keep, self.snap_wb)
-        c(self.eq_agc, self.eq_mix_raw, (self.eq_sum, 0))
-        if self.EQ_PLAYER:
-            c(self.eq_agc, self.eq)                                  # the learner
-            c(self.eq_agc, self.eq_play, self.eq_mix_eq, (self.eq_sum, 1))
-            c(self.eq_play, self.pl_mag2)
-            c(self.pl_mag2, (self.pl_mag4, 0))
-            c(self.pl_mag2, (self.pl_mag4, 1))
-            c(self.pl_mag2, self.pl_int2, (self.pl_pack, 0))
-            c(self.pl_mag4, self.pl_int4, (self.pl_pack, 1))
-            c(self.pl_pack, self.pl_probe)
-        else:
-            c(self.eq_agc, self.eq, self.eq_mix_eq, (self.eq_sum, 1))
-        c(self.eq_sum, self.fm_demod)
-        c(self.eq, self.eq_mag2)
+        c(self.eq_agc, self.echo, self.fm_demod)
+        c(self.echo, self.eq_mag2)
         c(self.eq_mag2, (self.eq_mag4, 0))
         c(self.eq_mag2, (self.eq_mag4, 1))
         c(self.eq_mag2, self.eq_int2, (self.eq_pack, 0))
@@ -675,34 +564,22 @@ class FMStereoReceiver(Receiver):
         c(self.ch_pack, self.circ_probe)
 
         # MPX
-        c(self.fm_demod, self.nb_hp)
-        c(self.nb_hp, (self.nb_sq, 0))
-        c(self.nb_hp, (self.nb_sq, 1))
-        c(self.nb_sq, self.nb_fast, (self.nb_ratio, 0))
-        c(self.nb_sq, self.nb_slow, self.nb_floor, (self.nb_ratio, 1))
-        c(self.nb_ratio, self.dip_keep, self.dip_ctl, self.dip_up)
-        c(self.dip_up, self.dip_dly)
-        c(self.eq_sum, self.mp_mag2)             # after the equalizer: what is demodulated
-        c(self.mp_mag2, (self.mp_mag4, 0))
-        c(self.mp_mag2, (self.mp_mag4, 1))
-        c(self.mp_mag2, self.mp_avg2, self.mp_keep2, (self.dip_ctl, 1))
-        c(self.mp_mag4, self.mp_avg4, self.mp_keep4, (self.dip_ctl, 2))
-        c((self.dip_ctl, 1), self.dip_up_s, self.dip_dly_s, self.dip_sinv, self.dip_skeep)
-        c(self.fm_demod, self.nr_ref_m, self.nr_dly_m, (self.nr, 0))
+        c(self.echo, (self.static, 0))
+        c(self.fm_demod, (self.static, 1))
+        c((self.static, 1), self.static_raw)     # addon_tap(), when nobody listens
+        mpx = (self.static, 0)
+        c(mpx, self.nr_ref_m, self.nr_dly_m, (self.nr, 0))
         c(self.lmr_demod, self.nr_ref_s, self.nr_dly_s, (self.nr, 1))
         c(self.rf_filter, self.wb_demod, self.dev_vec, self.dev_keep, self.dev_probe)
-        c(self.fm_demod, self.lpr_filter, self.lpr_delay)
-        c(self.lpr_filter, (self.mod_sq, 0))
-        c(self.lpr_filter, (self.mod_sq, 1))
-        c(self.mod_sq, self.mod_int, self.mod_probe)
-        c(self.fm_demod, self.pilot_filter, self.f2c, self.pilot_pll)
+        c(mpx, self.lpr_filter, self.lpr_delay)
+        c(mpx, self.pilot_filter, self.f2c, self.pilot_pll)
         c(self.pilot_pll, (self.freq_doubler, 0))
         c(self.pilot_pll, (self.freq_doubler, 1))
         c(self.freq_doubler, self.ref_rotate, self.ref_to_real)
         c(self.f2c, (self.pilot_mix, 0))
         c(self.pilot_pll, (self.pilot_mix, 1))
         c(self.pilot_mix, self.pilot_int, self.pilot_probe)
-        c(self.fm_demod, self.lmr_bp_filter, (self.lmr_demod, 0))
+        c(mpx, self.lmr_bp_filter, (self.lmr_demod, 0))
         c(self.ref_to_real, (self.lmr_demod, 1))
         c(self.lmr_demod, self.lmr_lp_filter)
         lpr, lmr = self.lpr_delay, self.lmr_lp_filter      # what the matrix takes
@@ -716,7 +593,7 @@ class FMStereoReceiver(Receiver):
         # Spectrum snapshots
         c(self.rf_filter, self.snap_iq_vec, self.snap_iq_keep, self.snap_iq)
         c(self.eq_agc, self.snap_pre_vec, self.snap_pre_keep, self.snap_pre)
-        c(self.eq_play if self.EQ_PLAYER else self.eq,       # the constellation shows what you hear
+        c(self.echo,                                         # the constellation shows what you hear
           self.snap_post_vec, self.snap_post_keep, self.snap_post)
         c(self.fm_demod, self.snap_mpx_vec, self.snap_mpx_keep, self.snap_mpx)
 
@@ -744,28 +621,17 @@ class FMStereoReceiver(Receiver):
             c(g("deemph"), g("treble_dry"), g("treble_full"), (g("treble_sum"), 0))
             c(g("deemph"), g("treble_lp"), g("treble_lp_scale"), (g("treble_sum"), 1))
             c(g("treble_sum"), g("limiter"), g("vol_gain"), g("audio_decim"))
-        c(self.audio_decim_l, (self.dip_m_sum, 0))
-        c(self.audio_decim_r, (self.dip_m_sum, 1))
-        c(self.audio_decim_l, (self.dip_s_dif, 0))
-        c(self.audio_decim_r, (self.dip_s_dif, 1))
-        c(self.dip_m_sum, self.dip_m, (self.nr, 2))
-        c(self.dip_s_dif, self.dip_s, (self.nr, 3))
-        c((self.nr, 1), (self.dip_s_pull, 0))
-        c(self.dip_skeep, (self.dip_s_pull, 1))
-        c((self.nr, 0), (self.dip_l, 0))
-        c(self.dip_s_pull, (self.dip_l, 1))
-        c((self.nr, 0), (self.dip_r, 0))
-        c(self.dip_s_pull, (self.dip_r, 1))
-        for ch, stage in (("l", self.dip_l), ("r", self.dip_r)):
-            g = lambda n: getattr(self, f"{n}_{ch}")
-            c(stage, (g("dip_hp"), 0))
-            c(stage, g("dip_lp"), (g("dip_hp"), 1))
-            c(g("dip_hp"), (g("dip_hpg"), 0))
-            c(self.dip_dly, (g("dip_hpg"), 1))
-            c(stage, (g("dip_out"), 0))
-            c(g("dip_hpg"), (g("dip_out"), 1))
+        c(self.audio_decim_l, (self.nr_m_sum, 0))
+        c(self.audio_decim_r, (self.nr_m_sum, 1))
+        c(self.audio_decim_l, (self.nr_s_dif, 0))
+        c(self.audio_decim_r, (self.nr_s_dif, 1))
+        c(self.nr_m_sum, self.nr_m, (self.nr, 2))
+        c(self.nr_s_dif, self.nr_s, (self.nr, 3))
+        for i, out in enumerate((self.nr_l, self.nr_r)):
+            c((self.nr, 0), (out, 0))
+            c((self.nr, 1), (out, 1))
         for idx, ch in enumerate(("l", "r")):
-            self._connect_tone(getattr(self, f"dip_out_{ch}"), ch, idx)
+            self._connect_tone(getattr(self, f"nr_{ch}"), ch, idx)
 
         # Monitoring taps (listen only)
         if self.audio_meter is not None:
@@ -780,7 +646,7 @@ class FMStereoReceiver(Receiver):
     # ------------------------------------------------------------------
     def _init_control(self, rf_gain, agc, log_path):
         now = time.monotonic()
-        self.agc_enabled   = bool(agc)
+        self.agc_enabled   = bool(agc) and not self.own_gain
         self._gain_idx     = self._nearest_gain_idx(rf_gain)
         self.gain_db       = self.gains[self._gain_idx]
         self.src.set_gain(self.gain_db)
@@ -807,11 +673,6 @@ class FMStereoReceiver(Receiver):
         self.blend_enabled = True
         self.hicut_enabled = True
         self.eq_mode       = 'auto'           # 'off' | 'on' | 'auto'
-        self._eq_w         = 0.0              # 0 = raw signal, 1 = equalized
-        self._eq_diff      = 0.0              # 1 s average of CNR(equalized) - CNR(raw)
-        self._eq_bad_since = None
-        self._last_eqp     = None
-        self._last_plp     = None
         self.if_mode       = 'auto'           # 'auto' | 'wide' | 'narrow'
         self.if_khz        = self.IF_WIDE_KHZ # applied half-bandwidth (IF_WIDE_KHZ = wide)
         self.if_target_khz = self.IF_WIDE_KHZ
@@ -844,27 +705,14 @@ class FMStereoReceiver(Receiver):
         self.audio_top_khz = 15.0             # highest audio frequency with real energy
         self.if_snr_db     = None             # what the IF eases open by: the dips, not the average
         self.mp_excess_db  = 0.0              # circle CNR shortfall vs the noise: multipath
-        self.eq_gate       = False            # auto: multipath present, the EQ may engage
-        self._gate_t       = 0.0
+        self.eq_gate       = False            # the echo canceller has something to fix
         self._q_pre_slow   = None
-        self.learn_share   = 1.0
-        self._learn_adv    = 0.0              # learner minus raw circle, during program
-        self._prog_gain    = 0.0              # player minus raw circle, program only (credit)
-        self._mp_held      = 0.0              # multipath excess, held from the last program window
         self.q_exp_db      = None             # IF-spectrum CNR (None when not available)
         self.eq_ctrl_cap_db = None            # credit cap in force (None when not capping)
-        self.modulating    = False
-        self.learn_cnr_db  = 0.0              # the adaptive equalizer itself (EQ_PLAYER)
-        self.eq_copies     = 0                # times the player took the learner's taps
-        self._run          = 0                # consecutive modulated 20 ms windows
-        self._run_diff     = 0.0              # learner minus player CNR over this run
-        self._play_bad_since = None
         self.eq_cnr_db     = 0.0
         self.pre_cnr_db    = 0.0
         self.eq_gain_db    = 0.0
         self.eq_active     = False
-        self._last_mod     = None
-        self.mod_khz       = 0.0              # L+R RMS deviation, latest 20 ms window
         self._muted        = False
         self._out_gain     = (1.0, 1.0)       # user volume x balance, left / right
         self._tune_cnr     = []               # raw CNR windows since the last tune (for seek)
@@ -892,8 +740,8 @@ class FMStereoReceiver(Receiver):
             if self._log.tell() == 0:
                 self._log.write("t,freq_mhz,center_mhz,agc,gain_db,clip_pct,composite_dbfs,"
                                 "channel_dbfs,cnr_raw_db,cnr_ctrl_db,pilot,stereo,blend,treble,vol,"
-                                "cnr_pre_db,cnr_eq_db,cnr_learn_db,eq_cap_db,q_exp_db,modulating,eq_active,"
-                                "static_cut,dip_multipath\n")
+                                "cnr_pre_db,cnr_eq_db,eq_cap_db,q_exp_db,eq_gain_db,eq_active,"
+                                "static_cut,static_stereo,static_noise_db\n")
         self._t0 = now
 
     def _nearest_gain_idx(self, g):
@@ -927,10 +775,6 @@ class FMStereoReceiver(Receiver):
     # Public controls (safe to call from a GUI thread)
     # ------------------------------------------------------------------
     @property
-    def is_stereo(self):
-        return self.stereo_indicator
-
-    @property
     def addon_stereo(self):
         """The label of the stereo add-on whose system this station uses, or None."""
         st, src = self._stereo, self._stereo_source()
@@ -938,18 +782,6 @@ class FMStereoReceiver(Receiver):
                 or st['entries'][st['route']] is not src:
             return None
         return src['addon'].label
-
-    @property
-    def pilot_snr(self):          # legacy read-out names
-        return self.cnr_db
-
-    @property
-    def raw_snr(self):
-        return self.raw_cnr_db
-
-    @property
-    def sig_quality_db(self):
-        return self.channel_dbfs
 
     def source_freq(self):
         return self.rf_freq(self.freq) + self.LO_NUDGE
@@ -981,9 +813,9 @@ class FMStereoReceiver(Receiver):
         return self.rds.pty
 
     def signal_level(self):
-        """(channel dBFS, tuner gain dB). The gain is always known: this receiver's own AGC
-        sets it (the tuner's is never on)."""
-        return self.channel_dbfs, self.gain_db
+        """(channel dBFS, tuner gain dB). The gain is known (this receiver's own AGC sets it,
+        the tuner's is never on), but for a device that sets its own (an Airspy HF+)."""
+        return self.channel_dbfs, (None if self.own_gain else self.gain_db)
 
     def snapshot(self, kind):
         """Latest FFT_N samples: kind 'iq' = channel IQ (complex, 240 kHz),
@@ -1037,11 +869,6 @@ class FMStereoReceiver(Receiver):
         r = self.rds
         return 100.0 * (1 - r.blocks_ok / r.blocks_all) if r.blocks_all else 0.0
 
-    def cnr_since_tune(self):
-        """Raw CNR windows measured since the last set_freq() (settle time excluded)."""
-        with self._lock:
-            return list(self._tune_cnr)
-
     def set_output_gain(self, left, right):
         """User volume and balance as linear gains (applied after the soft mute)."""
         with self._lock:
@@ -1088,18 +915,15 @@ class FMStereoReceiver(Receiver):
         with self._lock:
             if mode in ('off', 'on', 'auto'):
                 self.eq_mode = mode
+                self.echo.mode = mode
 
     def eq_reset(self):
-        self.eq.set_taps(self._eq_init)
-        self._play_taps = list(self._eq_init[::-1])
-        self.eq_play.set_taps(self._play_taps)
-        self._run, self._run_diff = 0, 0.0
-        self._eq_diff, self._eq_bad_since = 0.0, None
-        self._prog_gain, self._mp_held = 0.0, 0.0
+        """The echo canceller starts clean."""
+        self.echo.restart()
 
     def set_agc(self, enabled):
         with self._lock:
-            self.agc_enabled = bool(enabled)
+            self.agc_enabled = bool(enabled) and not self.own_gain
             self._agc_probe = None
             self._agc_lockout = time.monotonic()
 
@@ -1131,16 +955,14 @@ class FMStereoReceiver(Receiver):
             self._last_clip_t = now - self.AGC_UP_WAIT_S + 0.5   # allow a quick first look
             self._pilot_on = False
             self.eq_reset()
-            self._eq_w = 0.0
-            self.eq_mix_raw.set_k(1.0)
-            self.eq_mix_eq.set_k(0.0)
+            self.static.restart()
             self._if_psd, self._q_pre_slow, self._edge_hold = None, None, 0.0
             self._snr_inst.clear()
             self._dev_snaps.clear()
             self.dev_khz, self.lr_program = None, None
             self._q_win.clear()
             self._if_apply(self.IF_WIDE_KHZ if self.if_mode != 'narrow' else self.IF_NARROW_KHZ)
-            self.eq_gate, self._gate_t = False, now
+            self.eq_gate = False
             self._reset_addons()
             if self._stereo is not None:          # a new station: the pilot decoder, level as is
                 self._stereo_set_route(None)
@@ -1148,17 +970,18 @@ class FMStereoReceiver(Receiver):
                 self.lpr_k.set_k(1.0)
 
     def _if_failed(self, e):
-        """The IF measurement hit something unexpected: fall back to wide, keep the
-        equalizer gate closed, say so once, and let the radio play on."""
+        """The IF measurement hit something unexpected: fall back to wide, say so once, and let the
+        radio play on."""
         if not getattr(self, '_if_fail_said', False):
             self._if_fail_said = True
             print(f"IF bandwidth: {type(e).__name__}: {e} (staying wide)")
         try:
             if self.if_khz < self.IF_WIDE_KHZ and self.if_mode == 'auto':
                 self._if_apply(self.IF_WIDE_KHZ)
-        except Exception:
-            pass
-        self.eq_gate = False
+        except Exception as e2:
+            if not getattr(self, '_if_wide_said', False):
+                self._if_wide_said = True
+                print(f"IF bandwidth: could not go wide: {type(e2).__name__}: {e2}")
 
     def set_noise_reduction(self, on):
         self.noise_reduction = bool(on)
@@ -1168,18 +991,13 @@ class FMStereoReceiver(Receiver):
         return self.nr.reduction_db
 
     def set_dip_hicut(self, on):
-        """Fast hi-cut and stereo pull during dips (the tape-dropout treatment)."""
+        """Static cut on or off."""
         self.dip_hicut = bool(on)
-        self.dip_ctl.enabled = self.dip_hicut
 
     @property
     def dip_activity(self):
-        return self.dip_ctl.activity
-
-    @property
-    def dip_multipath(self):
-        """How much stereo the fast multipath trigger is pulling right now (0..1)."""
-        return self.dip_ctl.mp_activity
+        """How much static cut is taking off the top end right now (0..1)."""
+        return self.static.activity
 
     def _dev_update(self):
         """Station deviation and stereo content, from the demodulator ahead of the
@@ -1330,44 +1148,37 @@ class FMStereoReceiver(Receiver):
         with self._lock:
             self.target_lmr = 0.0 if on else self._lmr_gain
 
-    def set_phase_trim(self, degrees):
-        self.phase_trim = degrees
-        self.ref_rotate.set_k(self._ref_phasor())
-
-    def monitor(self):
-        """Meter readings since the last call: dict(audio=..., mod=...) with
-        mod in kHz of deviation, or None if rx_meters.py isn't installed."""
-        if self.audio_meter is None:
-            return None
-        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
-
     def audio_lag(self):
         """How far the sound card trails what this receiver measures, in seconds:
         (meters, front end). The samples GNU Radio has queued between the meter
         tap (de-emphasis) or the channel filter and the audio sink, plus the fixed
-        delays after the tap (noise reducer, treble path). The sound card's own
-        buffer, or Bluetooth, isn't included. None if the counters aren't there."""
+        delays after the tap (noise reducer, treble path), and the cushion of
+        silence ahead of them (AUDIO_CUSHION_S). The sound card's own buffer
+        otherwise, or Bluetooth, isn't included. None if the counters aren't there."""
         with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
             if not self._counting():
                 return None
             try:
-                played = self.audio_sink.nitems_read(0)
+                held = self._cushion_ahead()
+                played = self.audio_sink.nitems_read(0) - held      # (of the program: not the silence)
                 to_audio = self.audio_rate / self.mpx_rate
                 tap = self.deemph_l.nitems_written(0) * to_audio
                 front = self.rf_filter.nitems_written(0) * to_audio
             except Exception:
                 return None
-        fixed = self.NR_FFT + getattr(self, '_tr_delay', 0) * to_audio
+        fixed = self.NR_FFT + getattr(self, '_tr_delay', 0) * to_audio + held    # and behind the cushion
         r = float(self.audio_rate)
-        return max(0.0, tap - played + fixed) / r, max(0.0, front - played + fixed) / r
+        ahead = (self.echo.latency + self.static.latency) * to_audio    # before the meter tap
+        return max(0.0, tap - played + fixed) / r, max(0.0, front - played + fixed + ahead) / r
 
     def eq_taps(self):
-        """The equalizer as heard: (taps with the main path near tap 0, mix
-        weight 0 = raw .. 1 = equalized). Taps are spaced 1 / mpx_rate."""
-        with self._lock:
-            return np.asarray(self._play_taps, np.complex64), float(self._eq_w)
+        """The echo canceller as heard: (taps, the main path near tap 0, mix weight 0 = raw ..
+        1 = in). Taps are spaced 1 / mpx_rate."""
+        return self.echo.taps, float(self.echo.mix)
 
     def close(self):
+        self.echo.helper.close()
+        self.static.helper.close()
         if self._log:
             self._log.close()
             self._log = None
@@ -1379,29 +1190,14 @@ class FMStereoReceiver(Receiver):
         return self.dc_sub
 
     def update_blend(self):
+        """The control step, every ~20 ms (any rate works: time is measured). Each stage reads its
+        probes and steers its blocks, in this order: what a stage passes on is its result."""
         with self._lock:
             now = time.monotonic()
             dt = min(max(now - self._t_last, 0.0), 0.2)
             self._t_last = now
-
-            # ---- wideband: overload and composite level ----
-            wb = self.wb_probe.level()
-            new_wb = wb != self._last_wb
-            fresh = new_wb and self._last_wb is not None
-            self._last_wb = wb
-            self._watchdog(now, fresh)
-            pw = max(wb.real / self._wb_n, 1e-12)
-            clip_frac = wb.imag / self._wb_n
-            self.composite_dbfs = 10 * math.log10(pw)
-            self.clip_pct = 100.0 * clip_frac
-
-            # ---- DC canceller (estimate on the raw stream, subtract) ----
-            d = self.dc_probe.level() / self._dc_n
-            a = 0.3 if self._dc_fresh else 0.02
-            self._dc = (1 - a) * self._dc + a * d
-            if self._dc_fresh and now > self._blank_until:
-                self._dc_fresh = False
-            self.dc_sub.set_k(-self._dc)
+            new_wb, clip_frac = self._ctl_wideband(now)
+            self._ctl_dc(now)
 
             # ---- IF bandwidth (an enhancement: if it ever fails, go wide and carry on) ----
             try:
@@ -1410,302 +1206,255 @@ class FMStereoReceiver(Receiver):
             except Exception as e:
                 self._if_failed(e)
 
-            # ---- circle CNR ----
-            cp = self.circ_probe.level()
-            new_window = cp != self._last_circ
-            self._last_circ = cp
-            m2 = cp.real / self._circ_n
-            m4 = cp.imag / self._circ_n
-            self.channel_dbfs = 10 * math.log10(max(m2, 1e-12))
-            s = math.sqrt(max(2 * m2 * m2 - m4, 0.0))
-            n = max(m2 - s, 1e-15)
-            q_raw = min(max(10 * math.log10(max(s, 1e-15) / n), -10.0), 40.0)
-
-            # ---- multipath? The circle can only be as good as the noise allows;
-            # if it is clearly worse than that, the rest is echo distortion,
-            # which the equalizer can fix. Otherwise it would only narrow the band.
-            # (the slow circle comes from averaged moments, not averaged dB: at low
-            # CNR single readings clamp and would drag a dB average down)
-            q_exp_now = None
-            try:
-                if new_window and now >= self._blank_until and m2 > 0:
-                    kr = m4 / (m2 * m2)
-                    self._q_pre_slow = kr if self._q_pre_slow is None else \
-                        self._q_pre_slow + 0.05 * (kr - self._q_pre_slow)
-                if self._q_pre_slow is not None and getattr(self, '_if_S', None) is not None \
-                        and getattr(self, '_if_n0', 0.0) > 0:
-                    r_ = math.sqrt(max(2.0 - self._q_pre_slow, 0.0))
-                    q_slow = min(max(10 * math.log10(max(r_, 1e-9) / max(1.0 - r_, 1e-9)), -20.0), 40.0)
-                    bw = self.if_khz if self.if_khz < self.IF_WIDE_KHZ else 100.0
-                    nb = 2 * bw * 1e3 / (self.mpx_rate / self.FFT_N)
-                    q_exp = 10 * math.log10(max(self._if_S, 1e-20) / (self._if_n0 * nb))
-                    q_exp_now = q_exp
-                    self.mp_excess_db = min(q_exp, self.CIRCLE_CEILING_DB) - q_slow
-                    trusted = q_exp >= self.EQ_GATE_MIN_DB
-                    want = trusted and (self.mp_excess_db >= self.EQ_MP_ON_DB if not self.eq_gate
-                                        else self.mp_excess_db > self.EQ_MP_OFF_DB)
-                    # the learner's own result counts as evidence too
-                    proven = self.learn_share >= self.EQ_MIN_MAIN_SHARE and (
-                        self._learn_adv >= self.EQ_LEARN_PROOF_DB if not self.eq_gate
-                        else self._learn_adv > self.EQ_LEARN_PROOF_DB / 2)
-                    want = want or proven
-                    if self._stereo is not None and self._stereo_wide():
-                        want = False              # a stereo add-on's subcarrier, not echoes (below)
-                    if want != self.eq_gate:
-                        if now - self._gate_t >= (1.0 if want else 2.0):
-                            self.eq_gate, self._gate_t = want, now
-                            if not want and self.eq_mode == 'auto':
-                                self.eq_reset()           # start clean next time
-                    else:
-                        self._gate_t = now
-            except Exception as e:                # never a reason to stop the radio
-                self._if_failed(e)
-            self.q_exp_db = q_exp_now
-
-            # ---- equalizer: its own circle CNR, then raw vs equalized ----
-            ep = self.eq_probe.level()
-            new_eqw = ep != self._last_eqp
-            self._last_eqp = ep
-            e2, e4 = ep.real / self._circ_n, ep.imag / self._circ_n
-            es = math.sqrt(max(2 * e2 * e2 - e4, 0.0))
-            q_eq = min(max(10 * math.log10(max(es, 1e-15) / max(e2 - es, 1e-15)), -10.0), 40.0)
-            self.learn_cnr_db = q_eq
-            q_hear = q_eq
-            if self.EQ_PLAYER:                    # what you hear: the player
-                pp = self.pl_probe.level()
-                self._last_plp = pp
-                p2, p4 = pp.real / self._circ_n, pp.imag / self._circ_n
-                ps = math.sqrt(max(2 * p2 * p2 - p4, 0.0))
-                q_hear = min(max(10 * math.log10(max(ps, 1e-15) / max(p2 - ps, 1e-15)), -10.0), 40.0)
-            self.eq_cnr_db = q_hear
-            # Is the station modulating right now (this 20 ms)? In a pause the
-            # signal is little more than a bare carrier: a perfect circle, so the
-            # equalizer can "win" by narrowing down onto the carrier and the
-            # circle reading flatters it. Nothing is judged or copied then.
-            mp = self.mod_probe.level()
-            if mp != self._last_mod:
-                self._last_mod = mp
-                self.mod_khz = math.sqrt(max(mp, 0.0) / self._circ_n) / 1.8 * 75.0
-            modulating = self.mod_khz >= self.EQ_MOD_GATE_KHZ
-            self.modulating = modulating
-            if modulating:
-                self._mp_held = self.mp_excess_db
-            if new_eqw and now >= self._blank_until and modulating:
-                self._prog_gain += 0.05 * ((q_hear - q_raw) - self._prog_gain)   # ~1 s of program
-            if new_eqw and now >= self._blank_until and self.EQ_PLAYER:
-                if not modulating:
-                    self._run, self._run_diff = 0, 0.0
-                else:
-                    if self._run == 0:            # words again: restart the learner from what you hear
-                        self.eq.set_taps(list(self._play_taps[::-1]))
-                    self._run += 1
-                    if self._run > 2:             # give it a moment before judging
-                        self._run_diff += 0.3 * ((q_eq - q_hear) - self._run_diff)
-                    w_ = np.asarray(self.eq.taps())
-                    self.learn_share = float(np.max(np.abs(w_)) ** 2 / max(float(np.sum(np.abs(w_) ** 2)), 1e-12))
-                    allowed = self.eq_gate or self.eq_mode == 'on'
-                    if allowed and self._run >= self.EQ_COPY_RUN and self._run_diff >= self.EQ_COPY_MARGIN_DB \
-                            and self.learn_share >= self.EQ_MIN_MAIN_SHARE:
-                        self._play_taps = list(np.asarray(self.eq.taps())[::-1])
-                        self.eq_play.set_taps(self._play_taps)
-                        self.eq_copies += 1
-                        self._run_diff = 0.0
-            if new_eqw and now >= self._blank_until and (modulating or not self.EQ_PLAYER):
-                self._eq_diff += 0.05 * ((q_hear - q_raw) - self._eq_diff)   # ~1 s of program
-                self._learn_adv += 0.05 * ((q_eq - q_raw) - self._learn_adv)
-                if q_eq < q_raw - self.EQ_DIVERGE_DB:                       # learner gone wrong
-                    self._eq_bad_since = self._eq_bad_since or now
-                    if now - self._eq_bad_since > 2.0:
-                        self._eq_bad_since = None
-                        if self.EQ_PLAYER:            # restart it from what you hear
-                            self.eq.set_taps(list(self._play_taps[::-1]))
-                        else:
-                            self.eq_reset()
-                else:
-                    self._eq_bad_since = None
-                if self.EQ_PLAYER and q_hear < q_raw - self.EQ_DIVERGE_DB:  # player stale (moved on)
-                    self._play_bad_since = self._play_bad_since or now
-                    if now - self._play_bad_since > 2.0:
-                        self._play_bad_since = None
-                        self._play_taps = list(self._eq_init[::-1])
-                        self.eq_play.set_taps(self._play_taps)
-                else:
-                    self._play_bad_since = None
-            self.eq_gain_db = self._eq_diff
-
-            if self.eq_mode == 'on':
-                eq_t = 1.0
-            elif self.eq_mode == 'off':
-                eq_t = 0.0
-            elif not self.eq_gate:                # no multipath to fix: leave the signal alone
-                eq_t = 0.0
-            elif self._stereo is not None and self._stereo_wide():
-                # A stereo add-on's subcarrier spills past the channel, so the circle never
-                # closes: the equalizer would take it for echoes and "fix" the subcarrier away
-                eq_t = 0.0
-            else:
-                eq_t = self._eq_w
-                if self._eq_diff > self.EQ_ENGAGE_DB:
-                    eq_t = 1.0
-                elif self._eq_diff < self.EQ_RELEASE_DB:
-                    eq_t = 0.0
-            step = dt / self.EQ_FADE_S
-            self._eq_w += max(-step, min(step, eq_t - self._eq_w))
-            self.eq_mix_raw.set_k(1.0 - self._eq_w)
-            self.eq_mix_eq.set_k(self._eq_w)
-            self.eq_active = self._eq_w > 0.5
-            q_pre = q_raw                         # raw channel (the AGC judges this one)
-            self.pre_cnr_db = q_pre
-            self.eq_ctrl_cap_db = None
-            if self.eq_active:
-                if self.EQ_CREDIT_CAP:
-                    credit = max(self._prog_gain, self._mp_held, 0.0)
-                    cap = q_pre + credit + self.EQ_CREDIT_MARGIN_DB
-                    if self.EQ_CREDIT_SPEC_CAP and self.q_exp_db is not None:
-                        cap = min(cap, max(self.q_exp_db + self.EQ_CREDIT_MARGIN_DB, q_pre))
-                    self.eq_ctrl_cap_db = cap
-                    q_raw = min(q_hear, cap)      # the player is what is demodulated
-                else:
-                    q_raw = q_eq                  # judge what is actually being demodulated
+            new_window, m2, m4, q_raw = self._ctl_circle()
+            self._ctl_multipath(now, new_window, m2, m4)
+            q_raw, q_pre = self._ctl_equalizer(q_raw)
 
             blanked = now < self._blank_until
-
-            # slow CNR (about 1 s) for gating the pilot detector
-            if new_window and not blanked:
-                if self._q_slow_snap:
-                    self._q_slow, self._q_slow_snap = q_raw, False
-                else:
-                    self._q_slow += 0.02 * (q_raw - self._q_slow)
-
-            # ---- pilot ----
-            # At very low CNR the PLL locks onto noise and the coherent detector
-            # reads a fake pilot, so a usable signal is required as well.
-            p = self.pilot_probe.level() / self._pilot_n
-            self.pilot_level = 2 * abs(p)
-            if self.pilot_level > self.PILOT_ON and self._q_slow >= self.PILOT_MIN_CNR_DB:
-                self._pilot_on = True
-            elif self.pilot_level < self.PILOT_OFF or self._q_slow < self.PILOT_MIN_CNR_DB - 3.0:
-                self._pilot_on = False
-            if self._pilot_vetoed():               # an add-on's own pilot: what passes for 19 kHz isn't
-                self._pilot_on = False
-            self.pilot_present = self._pilot_on
-
-            if not blanked and self._rds_reset_pending:
-                self._rds_reset_pending = False
-                self.rds.request_reset()
-
-            if new_window and not blanked:
-                self._q_win.append((now, q_raw))
-            while self._q_win and now - self._q_win[0][0] > self.QUAL_WINDOW_S:
-                self._q_win.popleft()
-            if new_window and not blanked:
-                self.raw_cnr_db = q_raw
-                if len(self._tune_cnr) < 500:
-                    self._tune_cnr.append(q_raw)
-                self._q_hist.append(q_raw)
-                self._q_log.append((now, q_pre))
-            while self._q_log and now - self._q_log[0][0] > 2.0:
-                self._q_log.popleft()
-
-            # ---- noise reduction depth follows the CNR, like the blend ----
-            depth = 0.0
-            if self.noise_reduction and not self._nr_blind():
-                k = (self.NR_OFF_CNR_DB - self.cnr_db) / (self.NR_OFF_CNR_DB - self.NR_FULL_CNR_DB)
-                depth = self.NR_MAX_DB * min(max(k, 0.0), 1.0)
-            self.nr.depth_db += max(-0.5, min(0.5, depth - self.nr.depth_db))   # eased
+            self._ctl_pilot(new_window, blanked, q_raw)
+            self._ctl_keep(now, new_window, blanked, q_raw, q_pre)
+            self._ctl_nr()
 
             # ---- AGC ----
             if self.agc_enabled and new_wb:
                 self._agc_step(now, clip_frac)
 
-            # ---- quality tracker: confirmed attack, hold, dB/s release ----
-            if self._q_win and not blanked:
-                stat = float(np.percentile([v for _, v in self._q_win], self.QUAL_PCT))
-                if self._snap_next or stat < self._q_ctrl:
-                    self._q_ctrl = stat
-                    self._snap_next = False
-                else:
-                    self._q_ctrl = min(stat, self._q_ctrl + self.RELEASE_FAST_DB_S * dt)
-            elif self._q_hist and not blanked:
-                q_att = max(self._q_hist)          # both recent windows must be bad
-                if self._snap_next:
-                    self._q_ctrl = q_att
-                    self._snap_next = False
-                elif q_att < self._q_ctrl:
-                    self._q_ctrl = q_att
-                    self._hold_until = now + self.HOLD_S
-                elif now >= self._hold_until:
-                    self._q_ctrl = min(q_att, self._q_ctrl + self.RELEASE_DB_PER_S * dt)
-            q = self._q_ctrl
-            self.cnr_db = q
+            q = self._ctl_quality(now, dt, blanked)
 
             # ---- add-ons (with this window's pilot and quality to go on) ----
             self._update_addons(now)
 
-            # ---- targets ----
-            src = self._stereo_source()
-            if src is None:
-                blend_t = 0.0
-            elif not self.blend_enabled:
-                blend_t = 1.0
-            elif src == 'pilot':
-                blend_t = smoothstep(q, self.STEREO_MONO_DB, self.STEREO_FULL_DB)
-            else:                                 # the add-on knows where its system gets noisy
-                blend_t = self._addon_quality(src)
-            if self._stereo is not None:
-                blend_t = self._stereo_route(src, blend_t, dt)
-            treble_t = (smoothstep(q, self.TREBLE_FULL_DB, self.TREBLE_START_DB)
-                        if self.hicut_enabled else 1.0)
-            vol_t    = (self.MUTE_FLOOR + (1 - self.MUTE_FLOOR) * smoothstep(q, 0.0, self.MUTE_START_DB)
-                        if self.SOFT_MUTE else 1.0)
-
-            def slew(cur, tgt):
-                lim = (self.BLEND_SLEW_DOWN if tgt < cur else self.BLEND_SLEW_UP) * dt
-                return cur + max(-lim, min(lim, tgt - cur))
-
-            self.current_blend  = slew(self.current_blend, blend_t)
-            self.dip_ctl.blend  = self.current_blend
-            self.current_treble = slew(self.current_treble, treble_t)
-            self.current_vol    = slew(self.current_vol, vol_t)
-
-            k = self.target_lmr * (1.0 if self.lmr_only else self.current_blend)
-            self.lmr_blend_l.set_k(k)
-            self.lmr_blend_r.set_k(k)
-            self.treble_full_l.set_k(self.current_treble)
-            self.treble_full_r.set_k(self.current_treble)
-            self.treble_lp_scale_l.set_k(1.0 - self.current_treble)
-            self.treble_lp_scale_r.set_k(1.0 - self.current_treble)
-            vk = 0.0 if self._muted else self.current_vol
-            self.vol_gain_l.set_k(vk * self._out_gain[0])
-            self.vol_gain_r.set_k(vk * self._out_gain[1])
-
-            # ---- STEREO indicator with hysteresis and dwell ----
-            # Lit while any stereo is blended in; INDICATOR_ON/OFF at 0 = pilot only.
-            want = self._ind_on
-            if src is None or self.current_blend < self.INDICATOR_OFF:
-                want = False
-            elif self.current_blend >= self.INDICATOR_ON:
-                want = True
-            if want != self._ind_on and now - self._ind_changed >= self.INDICATOR_DWELL_S:
-                self._ind_on = want
-                self._ind_changed = now
-            self.stereo_indicator = self._ind_on
-
+            src = self._ctl_targets(now, dt, q)
+            self._ctl_indicator(now, src)
             if self._log:
-                self._log.write(
-                    f"{now - self._t0:.3f},{self.freq / 1e6:.3f},{(self.freq + self.LO_NUDGE) / 1e6:.4f},"
-                    f"{int(self.agc_enabled)},{self.gain_db:.1f},{self.clip_pct:.4f},"
-                    f"{self.composite_dbfs:.1f},{self.channel_dbfs:.1f},{self.raw_cnr_db:.1f},"
-                    f"{self.cnr_db:.1f},{self.pilot_level:.3f},{int(self.stereo_indicator)},"
-                    f"{self.current_blend:.3f},{self.current_treble:.3f},{self.current_vol:.3f},"
-                    f"{self.pre_cnr_db:.1f},{self.eq_cnr_db:.1f},{self.learn_cnr_db:.1f},"
-                    f"{'' if self.eq_ctrl_cap_db is None else format(self.eq_ctrl_cap_db, '.1f')},"
-                    f"{'' if self.q_exp_db is None else format(self.q_exp_db, '.1f')},"
-                    f"{int(self.modulating)},{int(self.eq_active)},"
-                    f"{self.dip_activity:.3f},{self.dip_multipath:.3f}\n")
+                self._ctl_log(now)
 
             return (self.pilot_level, self.clip_pct, self.composite_dbfs,
                     self.cnr_db, self.current_blend, self.current_treble)
+
+    def _ctl_wideband(self, now):
+        """Wideband: overload and composite level (the watchdog counts on it). Returns whether
+        the probe has a new reading, and the share of samples clipped."""
+        wb = self.wb_probe.level()
+        new_wb = wb != self._last_wb
+        fresh = new_wb and self._last_wb is not None
+        self._last_wb = wb
+        self._watchdog(now, fresh)
+        pw = max(wb.real / self._wb_n, 1e-12)
+        clip_frac = wb.imag / self._wb_n
+        self.composite_dbfs = 10 * math.log10(pw)
+        self.clip_pct = 100.0 * clip_frac
+        return new_wb, clip_frac
+
+    def _ctl_dc(self, now):
+        """DC canceller: estimated on the raw stream, subtracted."""
+        d = self.dc_probe.level() / self._dc_n
+        a = 0.3 if self._dc_fresh else 0.02
+        self._dc = (1 - a) * self._dc + a * d
+        if self._dc_fresh and now > self._blank_until:
+            self._dc_fresh = False
+        self.dc_sub.set_k(-self._dc)
+
+    def _ctl_circle(self):
+        """The circle C/N: from the channel's second and fourth moments. Returns whether the
+        window is new, the moments and the C/N (dB)."""
+        cp = self.circ_probe.level()
+        new_window = cp != self._last_circ
+        self._last_circ = cp
+        m2 = cp.real / self._circ_n
+        m4 = cp.imag / self._circ_n
+        self.channel_dbfs = 10 * math.log10(max(m2, 1e-12))
+        s = math.sqrt(max(2 * m2 * m2 - m4, 0.0))
+        n = max(m2 - s, 1e-15)
+        q_raw = min(max(10 * math.log10(max(s, 1e-15) / n), -10.0), 40.0)
+        return new_window, m2, m4, q_raw
+
+    def _ctl_multipath(self, now, new_window, m2, m4):
+        """Multipath, for the meter: the circle can only be as good as the noise allows; if it is
+        clearly worse than that, the rest is echo distortion. (The slow circle comes from averaged
+        moments, not averaged dB: at low C/N single readings clamp and would drag a dB average down.)"""
+        q_exp_now = None
+        try:
+            if new_window and now >= self._blank_until and m2 > 0:
+                kr = m4 / (m2 * m2)
+                self._q_pre_slow = kr if self._q_pre_slow is None else \
+                    self._q_pre_slow + 0.05 * (kr - self._q_pre_slow)
+            if self._q_pre_slow is not None and getattr(self, '_if_S', None) is not None \
+                    and getattr(self, '_if_n0', 0.0) > 0:
+                r_ = math.sqrt(max(2.0 - self._q_pre_slow, 0.0))
+                q_slow = min(max(10 * math.log10(max(r_, 1e-9) / max(1.0 - r_, 1e-9)), -20.0), 40.0)
+                bw = self.if_khz if self.if_khz < self.IF_WIDE_KHZ else 100.0
+                nb = 2 * bw * 1e3 / (self.mpx_rate / self.FFT_N)
+                q_exp = 10 * math.log10(max(self._if_S, 1e-20) / (self._if_n0 * nb))
+                q_exp_now = q_exp
+                self.mp_excess_db = min(q_exp, self.CIRCLE_CEILING_DB) - q_slow
+        except Exception as e:                # never a reason to stop the radio
+            self._if_failed(e)
+        self.q_exp_db = q_exp_now
+
+    def _ctl_equalizer(self, q_raw):
+        """The echo canceller, which looks after itself (radio/fm/echo.py): what it reads. Returns
+        the C/N the rest of the control step judges, and the raw channel's (the AGC judges that)."""
+        ec = self.echo
+        # a stereo add-on's subcarrier spills past the channel, so the circle never closes: the
+        # canceller would take it for echoes and "fix" the subcarrier away
+        ec.allowed = self._stereo is None or not self._stereo_wide()
+        ep = self.eq_probe.level()
+        e2, e4 = ep.real / self._circ_n, ep.imag / self._circ_n
+        es = math.sqrt(max(2 * e2 * e2 - e4, 0.0))
+        q_hear = min(max(10 * math.log10(max(es, 1e-15) / max(e2 - es, 1e-15)), -10.0), 40.0)
+        self.eq_cnr_db = q_hear
+        self.pre_cnr_db = q_pre = q_raw
+        self.eq_active, self.eq_gate = ec.mix > 0.5, ec.wanted
+        self.eq_gain_db = ec.gain_db
+        self.eq_ctrl_cap_db = None
+        if self.eq_active:                    # any filter rounds the circle: credit it only what
+            cap = q_pre + max(ec.gain_db, 0.0) + self.EQ_CREDIT_MARGIN_DB    # the noise shows
+            self.eq_ctrl_cap_db = cap
+            q_raw = min(q_hear, cap)
+        # static cut stands aside for a stereo add-on's system: its signal fills the stretches the
+        # noise is measured in
+        self.static.enabled = self.dip_hicut and not isinstance(self._stereo_source(), dict)
+        return q_raw, q_pre
+
+    def _ctl_pilot(self, new_window, blanked, q_raw):
+        """The slow C/N (about 1 s) that gates the pilot detector; the pilot; RDS started over once
+        a retune's blank is over."""
+        if new_window and not blanked:
+            if self._q_slow_snap:
+                self._q_slow, self._q_slow_snap = q_raw, False
+            else:
+                self._q_slow += 0.02 * (q_raw - self._q_slow)
+
+        # ---- pilot ----
+        # At very low CNR the PLL locks onto noise and the coherent detector
+        # reads a fake pilot, so a usable signal is required as well.
+        p = self.pilot_probe.level() / self._pilot_n
+        self.pilot_level = 2 * abs(p)
+        if self.pilot_level > self.PILOT_ON and self._q_slow >= self.PILOT_MIN_CNR_DB:
+            self._pilot_on = True
+        elif self.pilot_level < self.PILOT_OFF or self._q_slow < self.PILOT_MIN_CNR_DB - 3.0:
+            self._pilot_on = False
+        if self._pilot_vetoed():               # an add-on's own pilot: what passes for 19 kHz isn't
+            self._pilot_on = False
+        self.pilot_present = self._pilot_on
+
+        if not blanked and self._rds_reset_pending:
+            self._rds_reset_pending = False
+            self.rds.request_reset()
+
+    def _ctl_keep(self, now, new_window, blanked, q_raw, q_pre):
+        """This window's C/N kept: the quality window, the C/N since tuning (seek), the
+        histories."""
+        if new_window and not blanked:
+            self._q_win.append((now, q_raw))
+        while self._q_win and now - self._q_win[0][0] > self.QUAL_WINDOW_S:
+            self._q_win.popleft()
+        if new_window and not blanked:
+            self.raw_cnr_db = q_raw
+            if len(self._tune_cnr) < 500:
+                self._tune_cnr.append(q_raw)
+            self._q_hist.append(q_raw)
+            self._q_log.append((now, q_pre))
+        while self._q_log and now - self._q_log[0][0] > 2.0:
+            self._q_log.popleft()
+
+    def _ctl_nr(self):
+        """Noise reduction: its depth follows the C/N, like the blend."""
+        depth = 0.0
+        if self.noise_reduction and not self._nr_blind():
+            k = (self.NR_OFF_CNR_DB - self.cnr_db) / (self.NR_OFF_CNR_DB - self.NR_FULL_CNR_DB)
+            depth = self.NR_MAX_DB * min(max(k, 0.0), 1.0)
+        self.nr.depth_db += max(-0.5, min(0.5, depth - self.nr.depth_db))   # eased
+
+    def _ctl_quality(self, now, dt, blanked):
+        """The quality tracker: confirmed attack, hold, dB/s release. Returns the quality (dB)."""
+        if self._q_win and not blanked:
+            stat = float(np.percentile([v for _, v in self._q_win], self.QUAL_PCT))
+            if self._snap_next or stat < self._q_ctrl:
+                self._q_ctrl = stat
+                self._snap_next = False
+            else:
+                self._q_ctrl = min(stat, self._q_ctrl + self.RELEASE_FAST_DB_S * dt)
+        elif self._q_hist and not blanked:
+            q_att = max(self._q_hist)          # both recent windows must be bad
+            if self._snap_next:
+                self._q_ctrl = q_att
+                self._snap_next = False
+            elif q_att < self._q_ctrl:
+                self._q_ctrl = q_att
+                self._hold_until = now + self.HOLD_S
+            elif now >= self._hold_until:
+                self._q_ctrl = min(q_att, self._q_ctrl + self.RELEASE_DB_PER_S * dt)
+        q = self._q_ctrl
+        self.cnr_db = q
+        return q
+
+    def _ctl_targets(self, now, dt, q):
+        """The targets for the blend, treble and volume from the quality, slewed, and set on the
+        blocks. Returns the stereo source."""
+        src = self._stereo_source()
+        if src is None:
+            blend_t = 0.0
+        elif not self.blend_enabled:
+            blend_t = 1.0
+        elif src == 'pilot':
+            blend_t = smoothstep(q, self.STEREO_MONO_DB, self.STEREO_FULL_DB)
+        else:                                 # the add-on knows where its system gets noisy
+            blend_t = self._addon_quality(src)
+        if self._stereo is not None:
+            blend_t = self._stereo_route(src, blend_t, dt)
+        treble_t = (smoothstep(q, self.TREBLE_FULL_DB, self.TREBLE_START_DB)
+                    if self.hicut_enabled else 1.0)
+        vol_t    = (self.MUTE_FLOOR + (1 - self.MUTE_FLOOR) * smoothstep(q, 0.0, self.MUTE_START_DB)
+                    if self.SOFT_MUTE else 1.0)
+
+        def slew(cur, tgt):
+            lim = (self.BLEND_SLEW_DOWN if tgt < cur else self.BLEND_SLEW_UP) * dt
+            return cur + max(-lim, min(lim, tgt - cur))
+
+        self.current_blend  = slew(self.current_blend, blend_t)
+        self.current_treble = slew(self.current_treble, treble_t)
+        self.current_vol    = slew(self.current_vol, vol_t)
+
+        k = self.target_lmr * (1.0 if self.lmr_only else self.current_blend)
+        self.lmr_blend_l.set_k(k)
+        self.lmr_blend_r.set_k(k)
+        self.treble_full_l.set_k(self.current_treble)
+        self.treble_full_r.set_k(self.current_treble)
+        self.treble_lp_scale_l.set_k(1.0 - self.current_treble)
+        self.treble_lp_scale_r.set_k(1.0 - self.current_treble)
+        vk = 0.0 if self._muted else self.current_vol
+        self.vol_gain_l.set_k(vk * self._out_gain[0])
+        self.vol_gain_r.set_k(vk * self._out_gain[1])
+        return src
+
+    def _ctl_indicator(self, now, src):
+        """The STEREO indicator with hysteresis and dwell: lit while any stereo is blended in;
+        INDICATOR_ON/OFF at 0 = pilot only."""
+        want = self._ind_on
+        if src is None or self.current_blend < self.INDICATOR_OFF:
+            want = False
+        elif self.current_blend >= self.INDICATOR_ON:
+            want = True
+        if want != self._ind_on and now - self._ind_changed >= self.INDICATOR_DWELL_S:
+            self._ind_on = want
+            self._ind_changed = now
+        self.stereo_indicator = self._ind_on
+
+    def _ctl_log(self, now):
+        """A line of the log (--log)."""
+        self._log.write(
+            f"{now - self._t0:.3f},{self.freq / 1e6:.3f},{(self.freq + self.LO_NUDGE) / 1e6:.4f},"
+            f"{int(self.agc_enabled)},{self.gain_db:.1f},{self.clip_pct:.4f},"
+            f"{self.composite_dbfs:.1f},{self.channel_dbfs:.1f},{self.raw_cnr_db:.1f},"
+            f"{self.cnr_db:.1f},{self.pilot_level:.3f},{int(self.stereo_indicator)},"
+            f"{self.current_blend:.3f},{self.current_treble:.3f},{self.current_vol:.3f},"
+            f"{self.pre_cnr_db:.1f},{self.eq_cnr_db:.1f},"
+            f"{'' if self.eq_ctrl_cap_db is None else format(self.eq_ctrl_cap_db, '.1f')},"
+            f"{'' if self.q_exp_db is None else format(self.q_exp_db, '.1f')},"
+            f"{self.eq_gain_db:.1f},{int(self.eq_active)},"
+            f"{self.dip_activity:.3f},{self.static.stereo:.3f},{self.static.noise_db:.1f}\n")
 
     # ------------------------------------------------------------------
     # Stereo from an add-on
@@ -1753,13 +1502,6 @@ class FMStereoReceiver(Receiver):
         self.lmr_k_own.set_k(1.0 if route is None else 0.0)
         for i, e in enumerate(st['entries']):
             e['k'].set_k(1.0 if i == route else 0.0)
-        dip = st['entries'][route]['dip'] if route is not None else None
-        if dip is not None:
-            self.nb_hp.set_taps(dip)
-            st['dip_on'] = True
-        elif st['dip_on']:
-            self.nb_hp.set_taps(st['dip_own'])
-            st['dip_on'] = False
 
     def _stereo_route(self, src, blend_t, dt):
         """Point the matrix at the pilot decoder's L-R or an add-on's, and ease the main
@@ -1893,7 +1635,7 @@ def main():
                    help='38 kHz reference trim in degrees (should not be needed)')
     p.add_argument('--log', default=None, help='write a CSV of metrics every control step')
     p.add_argument('--record-iq', default=None,
-                   help='record raw IQ as interleaved int8 at 2.4 Msps (about 4.8 MB/s)')
+                   help='record raw IQ as interleaved int8 at 960 ksps (about 1.9 MB/s)')
     p.add_argument('--quiet', action='store_true')
     a = p.parse_args()
 

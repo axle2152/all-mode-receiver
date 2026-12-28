@@ -15,7 +15,7 @@ the way the tuner does, with the Crosby add-on, then:
   3. says in plain words what it found, and what to check
 
 Paste what it prints into the chat. --record 3 also saves the first 3 seconds of the radio
-signal, exactly as the dongle sent it, to crosby_check.cs8 (about 14 MB) beside this file,
+signal, exactly as the dongle sent it, to crosby_check.cs8 (about 6 MB) beside this file,
 so it can be played back through the receiver elsewhere (--replay) without the dongle.
 """
 import argparse
@@ -161,7 +161,7 @@ def main():
     ap.add_argument('--gain', type=float, default=None, help='fixed tuner gain in dB (default: AGC)')
     ap.add_argument('--device-args', default='numchan=1 rtl=0')
     ap.add_argument('--record', type=float, default=0, metavar='SECS',
-                    help='also save this many seconds of the radio signal (4.8 MB a second)')
+                    help='also save this many seconds of the radio signal (1.9 MB a second)')
     ap.add_argument('--replay', default=None, help='a saved .cs8 in place of the dongle')
     ap.add_argument('--pretend', default=None, help=argparse.SUPPRESS)   # test_crosby.Station kind
     a = ap.parse_args()

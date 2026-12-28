@@ -56,19 +56,21 @@ from gnuradio import gr, blocks, filter, analog
 from gnuradio.filter import firdes
 
 from . import meters as rx_meters
-from .blanker import BlankerBlock, GlitchGateBlock, describe
+from .blanker import BlankerBlock, GlitchGateBlock, GlitchGateCore, describe
 from .sync import SyncLevelBlock
 from .nr import NoiseReducerBlock
 from .hum import HumFinderBlock, HumFinderCore, notch_taps
-from .receiver import Receiver
+from . import devices
+from .receiver import ChannelReceiver
 
 W = filter.window.WIN_HAMMING
 
 
-class AMReceiver(Receiver):
+class AMReceiver(ChannelReceiver):
     BAND = 'AM'
     FEATURES = frozenset({'mono', 'am_width', 'am_stereo', 'nrsc', 'blankers', 'am_sync', 'am_restore',
                           'am_nr', 'am_hum', 'am_spacing'})
+    LAG_TAP, SNAP_DETAIL = 'notch_l', 'snap_pll'   # ChannelReceiver: the meters' tap; 'pre'/'post': after the carrier lock
 
     # ---- source ----
     AM_SOURCE        = 'direct_q'   # 'direct_q' | 'native' | 'upconverter'
@@ -99,8 +101,36 @@ class AMReceiver(Receiver):
     ADJ_SEARCH_HZ    = 60.0         # transmitters hold 20 Hz, and the coarse correction puts ours on 0
     ADJ_AROUND_HZ    = (60.0, 400.0)
     ADJ_LINE_DB      = 10.0
-    ADJ_WIN_S        = 2.0          # a neighbour counts once seen in ADJ_ON of the snapshots of the
-    ADJ_ON, ADJ_OFF  = 0.5, 0.2     # last ADJ_WIN_S, and stops counting when that falls under ADJ_OFF
+    ADJ_WIN_S        = 6.0          # a neighbour counts once seen in ADJ_ON of the snapshots of the
+    ADJ_ON, ADJ_OFF  = 0.6, 0.2     # last ADJ_WIN_S, and stops counting when that falls under ADJ_OFF,
+    ADJ_SAME_HZ      = 4.0          # always at one pitch: a carrier doesn't move (a real one 40 dB down
+                                    # read within 1.6 to 1.9 Hz, std); notes a few Hz apart added up to a
+                                    # neighbour, and so did a synth's glide sweeping through 10 kHz.
+                                    # A carrier stays for hours; a note near 10 kHz, at one pitch, for a
+                                    # second or three: over 6 s, the owner's three recordings of a C-QUAM
+                                    # station (bells, brass, a synth) never read as a neighbour, where
+                                    # 2 s, half the time, did up to half the time
+    WHISTLE_WIN_S    = 2.0          # its whistle notched sooner: seen at one pitch in ADJ_WHISTLE_ON of
+    ADJ_WHISTLE_ON   = 0.5          # the snapshots of the last 2 s (a 60 Hz notch on a note of the
+                                    # station's own for a moment does no harm; a narrowed filter would)
+    # ...and not the station's own sideband. A note the station plays near 10 kHz is a line at both
+    # +f and -f: two sidebands of the one note, as uneven as C-QUAM makes them for where the note
+    # sits between left and right, but rising and falling together, the gap between them steady to a
+    # tenth of a dB as the note swells and dies. A carrier 10 kHz away has no such twin; two real
+    # neighbours on their exact frequencies are each other's mirror image, but each comes and goes on
+    # its own (or both hold steady, which proves nothing). So each run of sightings at one pitch (a
+    # note, or a carrier) is evidence: ADJ_RUN_N or more, the line moving over ADJ_MOVE_DB and the
+    # gap to its twin holding within ADJ_WITH_DB (spread), the station's own; the gap wandering, or
+    # no twin, a carrier; holding steady, nothing. The hops between notes and each note's attack
+    # say nothing either way. Owner's C-QUAM station on 1650 kHz, December 2026: notes near 10 kHz
+    # read as neighbours at -30 to -37 dB, both sides, and held the filter at 7 kHz 65% of the time
+    # (bells and brass); then a synth (Wonderful Christmastime), whose notes a few Hz apart, each
+    # with its own gap to its twin, spoilt a correlation taken across them all, and whose glides
+    # and attacks spoilt one judged step by step
+    ADJ_TWIN_DB      = 12.0         # a twin: the mirror image about our carrier within this
+    ADJ_RUN_N        = 4            # a run: this many sightings in a row at one pitch (ADJ_SAME_HZ)
+    ADJ_MOVE_DB      = 2.0          # ...the line moving this far over it (top to bottom)
+    ADJ_WITH_DB      = 0.5          # ...and the gap to its twin holding within this (spread)
     NOTCH_R          = 0.996        # each neighbour's whistle notched at its own measured pitch, about
                                     # 60 Hz wide (-3 dB) at 48 kHz (a fixed 10 kHz notch had to be 150 Hz
                                     # wide and still took a whistle 20 Hz off only 12 dB down); a
@@ -232,6 +262,16 @@ class AMReceiver(Receiver):
     # Two steps sounded rough or tinny; the level learned from real program, -3.6 to -3.7 dB. Only
     # once the station's width is measured, and on a clear signal (it would copy hiss up)
     RESTORE_TOP_HZ   = 12500.0      # from the station's 10.2 kHz up to here
+    # ...and with the Wide key on (12 kHz), on a station that sends all of that (December 2026, the
+    # owner: plenty in North America do), from 12 kHz up to 15, made from 6 to 9 kHz the same way.
+    # A station counts as 12 kHz wide when the weaker side of it still stands EDGE_OVER over the
+    # noise past it in the Wide filter's outer kilohertz (11 to 12 kHz against 12.5 to 13.5, the
+    # channel filter's droop there taken out), in REACH_ON of the readings of REACH_WIN_S, with no
+    # neighbour 10 kHz away (its sidebands would fill both)
+    RESTORE_WIDE_TOP_HZ = 15000.0
+    REACH_HZ         = (11000.0, 12000.0)
+    REACH_FLOOR_HZ   = (12500.0, 13500.0)
+    REACH_WIN_S, REACH_ON, REACH_OFF = 3.0, 0.6, 0.2
     RESTORE_DB       = -4.0
     RESTORE_CNR_DB   = (25.0, 35.0)  # off at or below, full at or above
     RESTORE_TAPS     = 513          # the complex band-pass: fixed length, so the direct path's delay
@@ -253,6 +293,11 @@ class AMReceiver(Receiver):
     # NR_LOCAL_MAX times the band's floor (more is a neighbour's sidebands, not noise)
     NR_DEPTH_DB      = 10.0         # never more than this off any bin (the hiss left masks warble)
     NR_LOCAL_MAX     = 2.0          # 3 dB
+    # ...and less on a clean signal, where the hiss is already out of hearing and what it would take
+    # is the program's own quiet detail (the owner: "a tad strong on stronger signals", December
+    # 2026): NR_DEPTH_DB at or below the first C/N (it was tuned at 33 dB), easing in dB to none at
+    # the second
+    NR_EASE_CNR_DB   = (35.0, 50.0)
     # Hum filter (radio/hum.py; on unless turned off): a dongle on a charger's supply hums on every
     # station (the owner's: 120 Hz at 2.6% of full modulation, 240 Hz 1.9%). Notches on the lines
     # the finder hears in L+R, the same on L+R and L-R
@@ -262,9 +307,11 @@ class AMReceiver(Receiver):
 
     def __init__(self, freq=1080e3, rf_gain=0.0, agc=False, audio_device="",
                  device_args="numchan=1 rtl=0", am_source=None, upconverter_hz=None, **_):
-        Receiver.__init__(self, "AM Receiver")
+        ChannelReceiver.__init__(self, "AM Receiver")
         self._lock = threading.RLock()
         self.am_source = am_source or self.AM_SOURCE
+        if devices.kind(device_args) != 'rtl':           # another device tunes HF itself
+            self.am_source = 'native'
         if upconverter_hz:
             self.UPCONVERTER_HZ = float(upconverter_hz)
         self.freq = freq
@@ -272,9 +319,23 @@ class AMReceiver(Receiver):
         self.audio_rate = self.CH_RATE
         self.mpx_rate = self.CH_RATE
         self.gain_db, self.agc_enabled = float(rf_gain), bool(agc)   # kept for the GUI
-        c = self.connect
 
-        # ---------------- source ----------------
+        self._build_source(freq, agc, device_args)
+        self._build_channel()
+        self._build_detectors()
+        self._build_stereo()
+        self._build_cleanup()
+        self._build_audio(audio_device)
+        self._build_measurements()
+        self._build_meters()
+        self._init_state()
+        self._update_notch()
+        self._apply_gain()
+        self.set_blankers(impulse=True, noise='off')     # as the window starts them
+        self._attach_addons()                    # any installed add-ons (radio/addons.py)
+
+    def _build_source(self, freq, agc, device_args):
+        """The source: the dongle (direct sampling on its Q branch, or the tuner), at SAMP_RATE."""
         args = device_args
         if self.am_source == 'direct_q':
             args = f"{device_args},direct_samp=2"
@@ -292,12 +353,18 @@ class AMReceiver(Receiver):
             self.src.set_gain_mode(False, 0)
             self.src.set_gain(self.gain_db, 0)
 
-        # ---------------- noise blanker: the full stream, ahead of every filter ----------------
+    def _build_channel(self):
+        """The noise blanker (the full stream, ahead of every filter), then the channel: to
+        CH_RATE, the coarse carrier correction, the impulse blanker, the IF filter and the carrier
+        lock."""
+        c = self.connect
         self.nb = BlankerBlock(self.samp_rate, pre=self.NB_PRE, post=self.NB_POST,
                                max_run=self.NB_MAX, order=self.NB_ORDER, backoff=True)
-        self.nb.set_output_multiple(self.samp_rate // 100)      # 10 ms a call: Python costs per call
+        self.nb.set_output_multiple(2 * self.nb.slice)  # 20 ms a call (its core still 10 ms at a
+        # time): the pieces this first block hands on are the pieces every block after it gets, and
+        # Python costs per call. At 10 ms they were called ~100 times a second; much over 20 ms and
+        # the sound comes lumpier than the dongle's own lumps (tests/test_blanker_rx.py)
 
-        # ---------------- channel ----------------
         # Blackman: about 74 dB of stopband, so nothing that folds back on decimating comes within
         # 75 dB of the audio band (the older 2.4 Msps chain managed 67 dB)
         WB = filter.window.WIN_BLACKMAN
@@ -321,7 +388,10 @@ class AMReceiver(Receiver):
         self.ib.set_output_multiple(self.ch_rate // 100)
         c(self.src, self.nb, self.xlate, self.dec2, self.rot, self.ib, self.if_filter, self.pll)
 
-        # ---------------- demod ----------------
+    def _build_detectors(self):
+        """The detectors: the envelope over the carrier, and synchronous detection, crossfaded
+        into L+R, which gets its low end."""
+        c = self.connect
         self.mag = blocks.complex_to_mag(1)
         self.arg = blocks.complex_to_arg(1)
         self.car = filter.single_pole_iir_filter_ff(self._car_alpha(self.CAR_FAST_S))
@@ -354,6 +424,11 @@ class AMReceiver(Receiver):
         # paths stay in phase and the stereo separation holds
         sum_in, self.sum_out = self._low_end('sum')
         c(self.sum0, sum_in)
+
+    def _build_stereo(self):
+        """AM stereo: C-QUAM's L-R and its pilot, Kahn's, the one that feeds the matrix, and the
+        glitch gate on L-R."""
+        c = self.connect
         # C-QUAM: L - R = envelope x tan(phase)
         self.rail = analog.rail_ff(-1.2, 1.2)
         self.tan = blocks.transcendental('tan', 'float')
@@ -389,7 +464,8 @@ class AMReceiver(Receiver):
         self.k_hilb = filter.fft_filter_fff(1, firdes.hilbert(self.KAHN_HILBERT_N, filter.window.WIN_BLACKMAN_HARRIS))
         c(k_out, self.k_hilb)
         dly = (self.KAHN_HILBERT_N - 1) // 2             # L+R and C-QUAM L-R wait for the Hilbert transformer
-        self.sum_dly = blocks.delay(gr.sizeof_float, dly)
+        # the impulse blanker's other half (below) hands L-R on its own hold later: L+R waits for it too
+        self.sum_dly = blocks.delay(gr.sizeof_float, dly + GlitchGateCore.hold_for(self.ch_rate))
         self.cq_dly = blocks.delay(gr.sizeof_float, dly)
         self.cq_k = blocks.multiply_const_ff(1.0)       # which decoder feeds the matrix
         self.kahn_k = blocks.multiply_const_ff(0.0)
@@ -399,13 +475,18 @@ class AMReceiver(Receiver):
         self.blend_k = blocks.multiply_const_ff(0.0)
         c(d_out, self.cq_dly, self.cq_k, (self.dec_sum, 0))
         c(self.k_hilb, self.kahn_k, (self.dec_sum, 1))
-        # the impulse blanker's other half: L-R muted for a moment around a carrier glitch.
-        # L-R comes dly samples behind the envelope and phase, so it sees each glitch coming
+        # the impulse blanker's other half: L-R patched across a blip where the carrier turns over,
+        # muted for a moment around a longer glitch. L-R comes dly samples behind the envelope and
+        # phase, so it sees each glitch coming
         self.glitch = GlitchGateBlock(self.ch_rate, dly)
         self.glitch.set_output_multiple(self.ch_rate // 100)
         c(self.dec_sum, (self.glitch, 0))
         c(self.norm, (self.glitch, 1))
         c(self.arg, (self.glitch, 2))
+
+    def _build_cleanup(self):
+        """The hiss reduction and the hum filter on L+R and L-R alike, then the matrix."""
+        c = self.connect
         # noise reduction (radio/nr.py): L+R and L-R in one block, one frame late together, so
         # the matrix still lines them up
         self.nr = NoiseReducerBlock(self.ch_rate)
@@ -432,7 +513,10 @@ class AMReceiver(Receiver):
         c((self.nr, 0), (self.mat_r, 0))
         c(self.blend_k, (self.mat_r, 1))
 
-        # ---------------- audio back end ----------------
+    def _build_audio(self, audio_device):
+        """The audio back end, each side: the audio filter, restoring the highs, de-emphasis, the
+        whistle notch, the volume and the tone controls, to the sound card."""
+        c = self.connect
         self._out_gain, self._muted = (1.0, 1.0), False
         self._fade_k, self._fade_t0 = 0.0, None                  # silent until it fades in
         self._quiet_k = 1.0                                       # quiet on noise (QUIET_DB)
@@ -465,7 +549,10 @@ class AMReceiver(Receiver):
             c(radd, nrsc, notch, vol)
             self._connect_tone(vol, ch, idx)
 
-        # ---------------- measurements ----------------
+    def _build_measurements(self):
+        """The measurements: the coherent carrier, and the snapshots of the channel, the carrier
+        lock, the audio and the whole stream."""
+        c = self.connect
         self._win = self.ch_rate // 50                    # 20 ms
         self.car_int = blocks.integrate_cc(self._win)     # coherent carrier
         self.car_mag = blocks.complex_to_mag_squared(1)
@@ -489,9 +576,11 @@ class AMReceiver(Receiver):
         self.snap_wb = blocks.probe_signal_vc(self.WB_N)
         c(self.src, self.snap_wb_vec, self.snap_wb_keep, self.snap_wb)
 
-        # ---------------- monitoring taps (read only, see rx_meters.py) ----------------
-        # Audio ahead of volume / tone (0 dBFS = 100% modulation, mono), and the
-        # envelope over the carrier minus 1 (x100 = percent modulation).
+    def _build_meters(self):
+        """The monitoring taps (read only, see radio/meters.py): the audio ahead of volume and tone
+        (0 dBFS = 100% modulation, mono), and the envelope over the carrier minus 1 (x100 = percent
+        modulation)."""
+        c = self.connect
         self.audio_meter = self.mod_meter = None
         if rx_meters is not None:
             kb1, ka1, kb2, ka2 = rx_meters.k_weighting(self.audio_rate)
@@ -517,13 +606,16 @@ class AMReceiver(Receiver):
             c(self.car_floor, (self.mod_norm, 1))
             c(self.mod_norm, self.mod_m1, self.mod_meter)
 
-        # ---------------- state ----------------
+    def _init_state(self):
+        """The receiver's state as it starts: what the window reads, and what the control step
+        keeps."""
         self.if_mode = 'auto'
         self.IF_WIDE_KHZ = self.AM_WIDE_HZ / 1e3
         self.if_khz = self.bw / 1e3
         self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = 0.0
         self.spec_snr_db, self.if_snr_db, self.occupied_khz = None, None, None
         self.adj_db, self.adj_sides = -60.0, {}         # neighbours: {-1 or +1: (whistle Hz, dB)}
+        self.whistles = {}                              # their whistles, notched: {-1 or +1: Hz}
         self._adj_hist = {-1: [], 1: []}
         self.notch_hz = ()                              # the whistles notched out
         self.carrier_hz = 0.0
@@ -576,10 +668,6 @@ class AMReceiver(Receiver):
         self._wbw = np.hanning(self.WB_N)
         self._wbw_wp = float(np.sum(self._wbw ** 2))
         self._pct_mean = -math.log(1.0 - self.NOISE_PCT / 100.0)   # noise: percentile / mean
-        self._update_notch()
-        self._apply_gain()
-        self.set_blankers(impulse=True, noise='off')     # as the window starts them
-        self._attach_addons()                    # any installed add-ons (radio/addons.py)
 
     # ------------------------------------------------------------------ helpers
     def _a(self, hz):
@@ -673,10 +761,11 @@ class AMReceiver(Receiver):
 
     def _update_notch(self):
         """Notch each neighbour's whistle, at its measured pitch, while the filter is open far
-        enough to pass it; nothing when there's no neighbour."""
+        enough to pass it; nothing when there's no neighbour. (whistles: found sooner than the
+        neighbours that narrow the filter: WHISTLE_WIN_S.)"""
         want = []
         if self.bw >= self.notch_from_hz:
-            for f in sorted(abs(hz) for hz, _ in self.adj_sides.values()):
+            for f in sorted(abs(hz) for hz in self.whistles.values()):
                 if want and f - want[-1] < 5.0:          # two whistles at one pitch: one notch
                     want[-1] = (want[-1] + f) / 2
                 else:
@@ -693,29 +782,78 @@ class AMReceiver(Receiver):
     def _neighbours(self, now, P, own):
         """The stations either side (10 kHz or 9 kHz away), by their carriers (see ADJ_LINE_DB): adj_sides,
         {-1 or +1: (whistle Hz, dB re our carrier)}, and adj_db, the stronger (-60 with none)."""
-        fr, found = self._fr, {}
+        fr, found, whistles = self._fr, {}, {}
         for s in (-1, 1):
             m = self._adj_search[s]
             k = int(m[np.argmax(P[m])])
             floor = float(np.median(P[self._adj_around[s]]))
             seen = bool(P[k] >= floor * 10 ** (self.ADJ_LINE_DB / 10)) and 0 < k < len(P) - 1
-            hz = db = 0.0
+            hz = db = lvl = twin = 0.0
             if seen:
                 a, b, c = np.log(P[k - 1] + 1e-30), np.log(P[k] + 1e-30), np.log(P[k + 1] + 1e-30)
                 d = 0.5 * (a - c) / (a - 2 * b + c) if (a - 2 * b + c) != 0 else 0.0
-                hz = fr[k] + d * (fr[1] - fr[0]) - self.carrier_hz     # re our carrier: the whistle
+                f = fr[k] + d * (fr[1] - fr[0])
+                hz = f - self.carrier_hz                 # re our carrier: the whistle
                 db = 10 * math.log10(max(P[k] - floor, 1e-30) / max(own, 1e-30))
-            hist = [h for h in self._adj_hist[s] if now - h[0] < self.ADJ_WIN_S] + [(now, seen, hz, db)]
+                lvl = 10 * math.log10(max(P[k], 1e-30) / max(own, 1e-30))
+                j = int(np.argmin(np.abs(fr - (self.carrier_hz - hz))))      # its mirror image
+                twin = 10 * math.log10(max(float(P[max(0, j - 1):j + 2].max()), 1e-30) / max(own, 1e-30))
+            hist = [h for h in self._adj_hist[s] if now - h[0] < self.ADJ_WIN_S] + [(now, seen, hz, db, lvl, twin)]
             self._adj_hist[s] = hist
-            frac = sum(h[1] for h in hist) / len(hist)
             span = hist[-1][0] - hist[0][0]
-            if (frac >= self.ADJ_ON and span >= self.ADJ_WIN_S / 2) or (s in self.adj_sides and frac >= self.ADJ_OFF):
-                hits = [h for h in hist if h[1]]
-                if hits:
-                    found[s] = (float(np.median([h[2] for h in hits])), float(np.median([h[3] for h in hits])))
-        self.adj_sides = found
+            hits = self._one_pitch(hist)
+            frac = len(hits) / len(hist)
+            if ((frac >= self.ADJ_ON and span >= self.ADJ_ON * self.ADJ_WIN_S) or (s in self.adj_sides and frac >= self.ADJ_OFF)) \
+                    and hits and not self._own_sideband(hist):
+                found[s] = (float(np.median([h[2] for h in hits])), float(np.median([h[3] for h in hits])))
+            recent = [h for h in hist if now - h[0] < self.WHISTLE_WIN_S]
+            near = self._one_pitch(recent)
+            if (len(near) >= self.ADJ_WHISTLE_ON * len(recent) and recent[-1][0] - recent[0][0] >= self.WHISTLE_WIN_S / 2) \
+                    or s in found or (s in self.whistles and len(near) >= self.ADJ_OFF * len(recent)):
+                whistles[s] = found[s][0] if s in found else float(np.median([h[2] for h in near]))
+        self.adj_sides, self.whistles = found, whistles
         self.adj_db = max(db for _, db in found.values()) if found else -60.0
         self._update_notch()
+
+    def _one_pitch(self, hist):
+        """The sightings in hist at the pitch seen most (within ADJ_SAME_HZ)."""
+        hits = [h for h in hist if h[1]]
+        if not hits:
+            return []
+        p = np.array([h[2] for h in hits])
+        best = int(np.argmax([np.sum(np.abs(p - x) <= self.ADJ_SAME_HZ) for x in p]))
+        return [h for h in hits if abs(h[2] - p[best]) <= self.ADJ_SAME_HZ]
+
+    def _own_sideband(self, hist):
+        """Whether a line near 10 kHz is the station's own sideband (ADJ_TWIN_DB and on): over each
+        run of sightings at one pitch (a line near the threshold shows in only some snapshots: the
+        run goes on across those), does its mirror image about our carrier rise and fall with it?
+        hist: the side's snapshots, oldest first."""
+        runs, run = [], []
+        for h in hist:
+            if not h[1]:
+                continue                                 # a snapshot it didn't show in: the run goes on
+            if run and abs(h[2] - run[-1][2]) <= self.ADJ_SAME_HZ:
+                run.append(h)
+                continue
+            if len(run) >= self.ADJ_RUN_N:
+                runs.append(run)
+            run = [h]
+        if len(run) >= self.ADJ_RUN_N:
+            runs.append(run)
+        own = carrier = 0
+        for run in runs:
+            lvl = np.array([h[4] for h in run])
+            gap = np.array([h[5] for h in run]) - lvl
+            if np.median(gap) < -self.ADJ_TWIN_DB:
+                carrier += 1                             # no twin
+            elif np.ptp(lvl) < self.ADJ_MOVE_DB:
+                continue                                 # steady: says nothing
+            elif np.std(gap) <= self.ADJ_WITH_DB:
+                own += 1
+            else:
+                carrier += 1
+        return own > carrier
 
     def _normal_bw(self):
         """Where the filter sits with the Wide key off."""
@@ -742,6 +880,10 @@ class AMReceiver(Receiver):
                             for lo in np.arange(500.0, self.wide_hz + 500.0, self.EDGE_STEP_HZ)]
         self._edge_beyond = np.where((fpos >= self.edge_beyond_hz[0]) & (fpos < self.edge_beyond_hz[1]))[0]
         self._nr_beyond = self._edge_pos[self._edge_beyond]
+        band = lambda lo, hi: np.where((fpos >= lo + d) & (fpos < hi + d))[0]     # noqa: E731
+        self._reach, self._reach_floor = band(*self.REACH_HZ), band(*self.REACH_FLOOR_HZ)
+        self._reach_h2 = (float(np.mean(self._dec2_h2(fpos[self._reach]))),
+                          float(np.mean(self._dec2_h2(fpos[self._reach_floor]))))
         self._nr_h2_beyond = float(np.mean(self._dec2_h2(self._fr[self._nr_beyond])))
         self._adj_search = {s: np.where(np.abs(fr - s * hz) < self.ADJ_SEARCH_HZ)[0] for s in (-1, 1)}
         self._adj_around = {s: np.where((np.abs(fr - s * hz) >= self.ADJ_AROUND_HZ[0])
@@ -758,7 +900,7 @@ class AMReceiver(Receiver):
                 return
             self._set_spacing(hz)
             self._edge_reset()
-            self._adj_hist, self.adj_sides, self.adj_db = {-1: [], 1: []}, {}, -60.0
+            self._adj_hist, self.adj_sides, self.adj_db, self.whistles = {-1: [], 1: []}, {}, -60.0, {}
             if self.mod_meter is not None:
                 self.mod_if.set_taps(self._lp_taps(self.wide_hz))
             self.auto_ceiling = min(self.auto_ceiling, self.wide_hz)
@@ -782,7 +924,7 @@ class AMReceiver(Receiver):
             self.rot.set_phase_inc(0.0)
             self._psd, self._cnr_slow = None, None
             self._edge_reset()
-            self._adj_hist, self.adj_sides, self.adj_db = {-1: [], 1: []}, {}, -60.0
+            self._adj_hist, self.adj_sides, self.adj_db, self.whistles = {-1: [], 1: []}, {}, -60.0, {}
             self._update_notch()
             self._tune_cnr = []
             self._pil_hits, self.pilot_on, self.stereo_indicator = 0, False, False
@@ -800,16 +942,6 @@ class AMReceiver(Receiver):
             self._set_sync_k(1.0 if self.detector == 'sync' else 0.0)    # a new station: start clean
             self.ib.core.reset()
             self._reset_addons()
-
-    def set_output_gain(self, left, right):
-        with self._lock:
-            self._out_gain = (max(0.0, float(left)), max(0.0, float(right)))
-            self._apply_gain()
-
-    def set_mute(self, muted):
-        with self._lock:
-            self._muted = bool(muted)
-            self._apply_gain()
 
     def set_wide(self, on):
         """Wide key: the filter fixed at 12 kHz (11 at 9 kHz spacing), past anything a station
@@ -878,6 +1010,7 @@ class AMReceiver(Receiver):
         kahn = self.stereo_system == 'kahn'
         self.cq_k.set_k(0.0 if kahn else 1.0)
         self.kahn_k.set_k(1.0 if kahn else 0.0)
+        self.glitch.core.cquam = not kahn               # what C-QUAM can send: its glitch test
         self.pilot_hz = 15 if kahn else 25
 
     def set_blankers(self, impulse, noise):
@@ -922,10 +1055,6 @@ class AMReceiver(Receiver):
         if self.am_source != 'direct_q':
             self.src.set_gain_mode(bool(on), 0)
 
-    def cnr_since_tune(self):
-        with self._lock:
-            return list(self._tune_cnr)
-
     NRSC_POLE_HZ, NRSC_ZERO_HZ = 2122.0, 8700.0      # NRSC-1-C receiver de-emphasis
 
     def set_nrsc_deemphasis(self, on):
@@ -945,51 +1074,20 @@ class AMReceiver(Receiver):
         for ch in ("l", "r"):
             getattr(self, f"nrsc_{ch}").set_taps(b, a)
 
-    def audio_lag(self):
-        """How far the sound card trails what this receiver measures, in seconds:
-        (meters, front end), from the samples queued between the audio low-pass
-        (the meter tap) or the channel translator and the audio sink."""
-        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
-            if not self._counting():
-                return None
-            try:
-                played = self.audio_sink.nitems_read(0)
-                tap = self.notch_l.nitems_written(0) * self.audio_rate / self.ch_rate
-                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-            except Exception:
-                return None
-        r = float(self.audio_rate)
-        return max(0.0, tap - played) / r, max(0.0, front - played) / r
-
-    def monitor(self):
-        """Meter readings since the last call (mod in percent), or None."""
-        if self.audio_meter is None:
-            return None
-        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
-
     def signal_level(self):
         """(carrier dBFS, tuner gain dB): no tuner with direct sampling, and an unknown gain
         while the tuner's own AGC has it."""
         if self.am_source == 'direct_q':
             return self.channel_dbfs, 0.0
-        return self.channel_dbfs, (None if self.agc_enabled else self.gain_db)
-
-    def snapshot(self, kind):
-        if kind == 'iq':
-            return np.asarray(self.snap_ch.level(), dtype=np.complex64)
-        if kind in ('pre', 'post'):
-            return np.asarray(self.snap_pll.level(), dtype=np.complex64)
-        if kind == 'mpx':
-            return np.asarray(self.snap_aud.level(), dtype=np.float32)
-        return np.zeros(0, np.complex64)
+        return self.channel_dbfs, (None if self.agc_enabled or self.own_gain else self.gain_db)
 
     def readout(self):
         """ADV text for AM."""
         st = 'STEREO' if self.stereo_indicator else ('pilot, blended to mono' if self.pilot_on else 'mono')
         bw = f'{self.bw / 1e3:4.1f} kHz' + (' + notch' if self.notch_on else '')
-        rest = (f"   restore highs {self.restore_band[0] / 1e3:.1f}-{self.restore_band[1] / 1e3:.1f} kHz"
+        rest = (f"   AM enhancer {self.restore_band[0] / 1e3:.1f}-{self.restore_band[1] / 1e3:.1f} kHz"
                 f" {100 * self._restore_k:.0f}%" if self.restore_on and self.restore_band and self._restore_k > 0
-                else '   restore highs waiting' if self.restore_on else '')
+                else '   AM enhancer waiting' if self.restore_on else '')
         adj = ', '.join(f"{'+' if sd > 0 else '-'}{self.spacing / 1e3:g} kHz {db:+.0f} dB (whistle {abs(hz):.0f} Hz)"
                         for sd, (hz, db) in sorted(self.adj_sides.items())) or 'none'
         mode = 'Wide key' if self.wide else self.if_mode
@@ -998,8 +1096,9 @@ class AMReceiver(Receiver):
         det = ('synchronous' if self.sync_k >= 0.5 else 'envelope') + (
             ' (AM stereo pilot)' if self.pilot_on and self.detector != 'envelope'
             else ' (fading)' if self.detector == 'auto' and self.sync_want else '')
-        src = {'direct_q': 'Q-branch direct sampling', 'native': 'native HF tuning',
-               'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
+        src = devices.NAMES[self.device] if self.device != 'rtl' else {
+            'direct_q': 'Q-branch direct sampling', 'native': 'native HF tuning',
+            'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
         nr = f"hiss reduction -{self.nr_reduction_db:.1f} dB" if self.nr_on else 'hiss reduction off'
         notches = sorted(f for f in self.hum_notches if f)
         hum = ('hum filter off' if not self.hum_on else
@@ -1012,7 +1111,9 @@ class AMReceiver(Receiver):
                 f"   carrier offset {self.carrier_hz:+6.1f} Hz\n"
                 f"Stereo   {'Kahn ISB' if self.stereo_system == 'kahn' else 'C-QUAM'} {st}   "
                 f"pilot {self.pilot_hz} Hz {100 * self.pilot_level:4.1f}% "
-                f"({self.pilot_ratio_db:+5.1f} dB)  blend {self.current_blend:4.2f}\n"
+                f"({self.pilot_ratio_db:+5.1f} dB)  blend {self.current_blend:4.2f}"
+                + (f"   carrier pinched off {self.glitch.core.patched.per_min / 60:.0f} a second, patched"
+                   if self.ib_on and self.glitch.core.patched.per_min >= 30 else '') + "\n"
                 f"Detector {self.detector}: {det}{rest}\n"
                 f"Clean-up {nr}   {hum}\n"
                 f"Clip     {self.clip_pct:6.3f} %   source: {src}"
@@ -1025,9 +1126,6 @@ class AMReceiver(Receiver):
         return (self.if_filter, 0)
 
     # ---------------------------------------------------------------- update
-    def _dongle_block(self):
-        return self.xlate
-
     def _station_edge(self, P, n_bin):
         """Where the station's sidebands meet the noise (Hz from the carrier, 0 if nowhere): the
         two sides folded, the weaker at each frequency, so a neighbour's splatter on one side
@@ -1056,6 +1154,22 @@ class AMReceiver(Receiver):
         """A new station: measure its width afresh."""
         self._edge_first, self._edge_wider = None, []
         self.station_hz, self.station_set, self.occupied_khz = None, False, None
+        self._reach_hist, self.station_reach = [], False
+
+    def _measure_reach(self, now, P):
+        """Whether a full-width station sends all of the Wide filter's 12 kHz (REACH_*): read only with
+        the Wide key on, the station's width set at 10.2 kHz, and no neighbour; held otherwise."""
+        if not (self.wide and self.spacing == self.SPACING_HZ and self.station_set
+                and (self.station_hz or 0.0) >= self.AM_WIDE_HZ and not self.adj_sides):
+            return
+        fold = np.minimum(P[self._edge_pos], P[self.CH_N - self._edge_pos])    # the weaker side
+        top = float(np.mean(fold[self._reach])) / self._reach_h2[0]
+        floor = float(np.mean(fold[self._reach_floor])) / self._reach_h2[1]
+        hist = [h for h in self._reach_hist if now - h[0] < self.REACH_WIN_S] + [(now, top >= self.EDGE_OVER * floor)]
+        self._reach_hist = hist
+        share = sum(h[1] for h in hist) / len(hist)
+        if hist[-1][0] - hist[0][0] >= self.REACH_WIN_S / 2:
+            self.station_reach = share >= (self.REACH_OFF if self.station_reach else self.REACH_ON)
 
     def _snap(self, edge):
         """A measured edge (Hz) to the width a station uses: the 500 Hz grid, 10.2 kHz on top (9 at
@@ -1206,7 +1320,17 @@ class AMReceiver(Receiver):
         """Noise reduction (NR_*): on, or an exact pass-through (still one frame late)."""
         with self._lock:
             self.nr_on = bool(on)
-            self.nr.core.depth_db = self.NR_DEPTH_DB if self.nr_on else 0.0
+            self.nr.core.depth_db = self._nr_depth()
+
+    def _nr_depth(self):
+        """How far the noise reduction may go now: NR_DEPTH_DB, eased off on a clean signal
+        (NR_EASE_CNR_DB); none while it's off."""
+        if not self.nr_on:
+            return 0.0
+        if self._cnr_slow is None:
+            return self.NR_DEPTH_DB
+        lo, hi = self.NR_EASE_CNR_DB
+        return self.NR_DEPTH_DB * min(max((hi - self._cnr_slow) / (hi - lo), 0.0), 1.0)
 
     @property
     def nr_reduction_db(self):
@@ -1235,21 +1359,26 @@ class AMReceiver(Receiver):
         return [complex(v) for v in h]
 
     def _restore(self, dt):
-        """Restore highs: whether, and how much (RESTORE_*); 10.2 kHz stations only (10 kHz spacing)."""
+        """The AM enhancer (once 'restore highs'): whether, and how much (RESTORE_*); 10.2 kHz stations
+        only (10 kHz spacing): to 12.5 kHz, or with the Wide key on a station sending all 12 kHz
+        (station_reach), to 15."""
         wide = self.AM_WIDE_HZ
-        on = (self.restore_on and self.spacing == self.SPACING_HZ and self.station_set and (self.station_hz or 0.0) >= wide
-              and self.bw >= wide and not self.wide and self._cnr_slow is not None)
+        full = (self.restore_on and self.spacing == self.SPACING_HZ and self.station_set
+                and (self.station_hz or 0.0) >= wide and self._cnr_slow is not None)
+        reach = full and self.wide and self.station_reach and self.bw >= self.xwide_hz
+        on = full and ((self.bw >= wide and not self.wide) or reach)
         frac = 0.0
         if on:
             lo, hi = self.RESTORE_CNR_DB
             frac = min(max((self._cnr_slow - lo) / (hi - lo), 0.0), 1.0)
-            band = (wide, self.RESTORE_TOP_HZ)
+            edge = self.xwide_hz if reach else wide
+            band = (edge, self.RESTORE_WIDE_TOP_HZ if reach else self.RESTORE_TOP_HZ)
             if self.restore_band != band:
                 self.restore_band = band               # the band under it, shifted up by half the width
-                taps = self._restore_taps(wide / 2, wide / 2 + band[1] - band[0])
+                taps = self._restore_taps(edge / 2, edge / 2 + band[1] - band[0])
                 for ch in ('l', 'r'):
                     getattr(self, f"rbp_{ch}").set_taps(taps)
-                    getattr(self, f"rrot_{ch}").set_phase_inc(2 * math.pi * (wide / 2) / self.audio_rate)
+                    getattr(self, f"rrot_{ch}").set_phase_inc(2 * math.pi * (edge / 2) / self.audio_rate)
         k = self._restore_k + (1 - math.exp(-max(dt, 0.0) / 0.3)) * (frac - self._restore_k)
         if abs(frac - k) < 2e-3:
             k = frac
@@ -1271,9 +1400,7 @@ class AMReceiver(Receiver):
             if self._n0_hz and now >= self._blank_until:
                 q = 10 * math.log10(max(C, 1e-20) / (self._n0_hz * 1e4))
                 q = min(max(q, -10.0), 80.0)
-                self._tune_cnr.append(q)
-                if len(self._tune_cnr) > 200:
-                    del self._tune_cnr[:100]
+                self._note_cnr(q)
                 self._cnr_slow = q if self._cnr_slow is None else self._cnr_slow + 0.1 * (q - self._cnr_slow)
                 self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._cnr_slow
 
@@ -1302,6 +1429,7 @@ class AMReceiver(Receiver):
                 self._neighbours(now, P, own)
             if self._n0_hz and now >= self._blank_until:
                 self._measure_edge(now, P)
+                self._measure_reach(now, P)
                 self._nr_floor(P)
             self.locked = bool(self.pll.lock_detector()) if hasattr(self.pll, 'lock_detector') else True
 
@@ -1414,6 +1542,9 @@ class AMReceiver(Receiver):
         the in-phase, L-R the quadrature). Nothing to take off while the C/N is unknown."""
         core = self.nr.core
         core.set_stereo(self.current_blend > 0)
+        depth = self._nr_depth()                        # (eased off as the signal cleans up)
+        if depth != core.depth_db:
+            core.depth_db = depth
         if self._cnr_slow is None:
             if np.any(core.noise):
                 core.set_noise(np.zeros(len(core.f)))

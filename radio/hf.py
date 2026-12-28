@@ -51,7 +51,8 @@ from gnuradio import gr, blocks, filter, analog
 from . import meters as rx_meters
 from .agc import AGCBlock, max_gain_for
 from .blanker import BlankerBlock, describe
-from .receiver import Receiver, TunerGain
+from . import devices
+from .receiver import ChannelReceiver, TunerGain
 
 
 def _kaiser_lp(fc, fs, n, beta=7.0):
@@ -67,9 +68,10 @@ def _band_taps(lo, hi, fs, n, beta=8.0):
     return h * np.exp(2j * np.pi * (hi + lo) / 2 * k / fs)
 
 
-class HFReceiver(TunerGain, Receiver):
+class HFReceiver(TunerGain, ChannelReceiver):
     BAND = 'HF'
     FEATURES = frozenset({'hf_mode', 'hf_width', 'blankers'})
+    LAG_TAP, SNAP_DETAIL = 'up', 'snap_sb'   # ChannelReceiver: the meters' tap; 'pre'/'post': the sideband (or sync AM) path
 
     # ---- source (as the AM receiver) ----
     AM_SOURCE        = 'direct_q'   # 'direct_q' | 'native' | 'upconverter'
@@ -124,18 +126,31 @@ class HFReceiver(TunerGain, Receiver):
     def __init__(self, freq=14.2e6, rf_gain=29.7, agc=True, audio_device="",
                  device_args="numchan=1 rtl=0", am_source=None, upconverter_hz=None,
                  mode='USB', width=None, **_):
-        Receiver.__init__(self, "HF Receiver")
+        ChannelReceiver.__init__(self, "HF Receiver")
         self._lock = threading.RLock()
         self.am_source = am_source or self.AM_SOURCE
+        if devices.kind(device_args) != 'rtl':           # another device tunes HF itself
+            self.am_source = 'native'
         if upconverter_hz:
             self.UPCONVERTER_HZ = float(upconverter_hz)
         self.freq = freq
         self.samp_rate, self.ch_rate = self.SAMP_RATE, self.CH_RATE
         self.det_rate = self.CH_RATE // self.DET_DECIM
         self.audio_rate = self.mpx_rate = self.CH_RATE
-        c = self.connect
 
-        # ---------------- source ----------------
+        self._build_source(freq, rf_gain, agc, device_args)
+        self._build_channel()
+        rs = self._build_detectors()
+        self._build_audio(audio_device, rs)
+        self._build_measurements()
+        self._build_meters()
+        self._init_state()
+        self.set_mode(mode if mode in self.MODES else 'USB', width)
+        self.set_blankers(impulse=True, noise='off')     # as the window starts them
+        self._apply_gain()
+
+    def _build_source(self, freq, rf_gain, agc, device_args):
+        """The source: the dongle (direct sampling on its Q branch, or the tuner), at SAMP_RATE."""
         args = device_args
         if self.am_source == 'direct_q':
             args = f"{device_args},direct_samp=2"
@@ -147,12 +162,17 @@ class HFReceiver(TunerGain, Receiver):
         self.src.set_iq_balance_mode(0, 0)
         self._gain_setup(rf_gain, agc, self.am_source == 'direct_q')
 
-        # ---------------- blankers: the full stream, ahead of every filter ----------------
+    def _build_channel(self):
+        """The noise blanker (the full stream, ahead of every filter), then the channel: to
+        CH_RATE, and sync AM's coarse carrier correction."""
+        c = self.connect
         self.nb = BlankerBlock(self.samp_rate, pre=self.NB_PRE, post=self.NB_POST,
                                max_run=self.NB_MAX, order=self.NB_ORDER, backoff=True)
-        self.nb.set_output_multiple(self.samp_rate // 100)      # 10 ms a call: Python costs per call
+        self.nb.set_output_multiple(2 * self.nb.slice)  # 20 ms a call (its core still 10 ms at a
+        # time): the pieces this first block hands on are the pieces every block after it gets, and
+        # Python costs per call. At 10 ms they were called ~100 times a second; much over 20 ms and
+        # the sound comes lumpier than the dongle's own lumps (tests/test_blanker_rx.py)
 
-        # ---------------- channel ----------------
         r1 = self.samp_rate / self.DECIM1
         self.xlate = filter.freq_xlating_fir_filter_ccf(
             self.DECIM1, [float(v) for v in _kaiser_lp(22e3, self.samp_rate, 121)], -self.LO_OFFSET,
@@ -161,7 +181,10 @@ class HFReceiver(TunerGain, Receiver):
         self.rot = blocks.rotator_cc(0.0)               # sync AM's coarse carrier correction
         c(self.src, self.nb, self.xlate, self.dec2, self.rot)
 
-        # ---------------- detectors: straight (SSB, CW) or carrier-locked (sync AM), at 24 kHz ----------------
+    def _build_detectors(self):
+        """The detectors at 24 kHz: straight (SSB, CW) or carrier-locked (sync AM), the CW pitch,
+        the sideband filter and the AGC. Returns the resampler's taps (the audio's match)."""
+        c = self.connect
         rs = _kaiser_lp(self.RESAMPLE_HZ, self.ch_rate, self.RESAMPLE_TAPS)
         self.dec3 = filter.fir_filter_ccf(self.DET_DECIM, [float(v) for v in rs])
         c(self.rot, self.dec3)
@@ -183,8 +206,12 @@ class HFReceiver(TunerGain, Receiver):
         self.agc = AGCBlock(self.det_rate, ref=self.AGC_REF, max_gain=1e3)
         self.agc.set_output_multiple(self.det_rate // 100)   # 10 ms a call: Python costs per call
         c(self.det, self.bfo, self.sb, self.agc)
+        return rs
 
-        # ---------------- audio ----------------
+    def _build_audio(self, audio_device, rs):
+        """The audio: DC taken out, back up to CH_RATE, the volume and the tone controls, to the
+        sound card."""
+        c = self.connect
         self.dc_lp = filter.single_pole_iir_filter_ff(1 - math.exp(-2 * math.pi * 30.0 / self.det_rate))
         self.dc_hp = blocks.sub_ff(1)
         self.post = blocks.multiply_const_ff(1.0)
@@ -202,7 +229,10 @@ class HFReceiver(TunerGain, Receiver):
             c(self.up, vol)
             self._connect_tone(vol, ch, idx)
 
-        # ---------------- measurements ----------------
+    def _build_measurements(self):
+        """The measurements: the passband's power, and the snapshots of the channel, the passband,
+        the audio and the whole stream."""
+        c = self.connect
         self._win = self.det_rate // 50                  # 20 ms
         self.sb_mag = blocks.complex_to_mag_squared(1)   # power in the passband
         self.sb_int = blocks.integrate_ff(self._win)
@@ -225,9 +255,11 @@ class HFReceiver(TunerGain, Receiver):
         self.snap_wb = blocks.probe_signal_vc(self.WB_N)
         c(self.src, self.snap_wb_vec, self.snap_wb_keep, self.snap_wb)
 
-        # ---------------- monitoring taps (read only, see radio/meters.py) ----------------
-        # The audio as heard (0 dB = the AGC's level), and on sync AM the envelope over the
-        # carrier minus 1 (x100 = percent modulation), as on AM.
+    def _build_meters(self):
+        """The monitoring taps (read only, see radio/meters.py): the audio as heard (0 dB = the
+        AGC's level), and on sync AM the envelope over the carrier minus 1 (x100 = percent
+        modulation), as on AM."""
+        c = self.connect
         self.audio_meter = self.mod_meter = None
         if rx_meters is not None:
             kb1, ka1, kb2, ka2 = rx_meters.k_weighting(self.audio_rate)
@@ -252,7 +284,9 @@ class HFReceiver(TunerGain, Receiver):
             self.audio_meter.set_output_multiple(self.audio_rate // 100)   # 10 ms a call, as the AGC
             self.mod_meter.set_output_multiple(self.det_rate // 100)
 
-        # ---------------- state ----------------
+    def _init_state(self):
+        """The receiver's state as it starts: what the window reads, and what the control step
+        keeps."""
         self.mode, self.width = None, None
         self.widths = dict(self.DEFAULT_WIDTH)
         self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = 0.0
@@ -284,9 +318,6 @@ class HFReceiver(TunerGain, Receiver):
         self._hann = np.hanning(self.CH_N)
         self._hann_wp = float(np.sum(self._hann ** 2))
         self._pct_mean = -math.log(1.0 - self.NOISE_PCT / 100.0)
-        self.set_mode(mode if mode in self.MODES else 'USB', width)
-        self.set_blankers(impulse=True, noise='off')     # as the window starts them
-        self._apply_gain()
 
     # ------------------------------------------------------------------ helpers
     def source_freq(self):
@@ -374,59 +405,13 @@ class HFReceiver(TunerGain, Receiver):
         core = self.nb.core
         return core.big.per_min, (100.0 * core.frac if self.nb_level != 'off' else 0.0), 0.0
 
-    def set_output_gain(self, left, right):
-        with self._lock:
-            self._out_gain = (max(0.0, float(left)), max(0.0, float(right)))
-            self._apply_gain()
-
-    def set_mute(self, muted):
-        with self._lock:
-            self._muted = bool(muted)
-            self._apply_gain()
-
-    def cnr_since_tune(self):
-        with self._lock:
-            return list(self._tune_cnr)
-
-    def audio_lag(self):
-        """(meters, front end) seconds the sound card trails the measurements, or None."""
-        with self._lock:                   # not mid-rewire (receiver.py, _reconnect)
-            if not self._counting():
-                return None
-            try:
-                played = self.audio_sink.nitems_read(0)
-                tap = self.up.nitems_written(0)
-                front = self.xlate.nitems_written(0) * self.audio_rate / (self.samp_rate / self.DECIM1)
-            except Exception:
-                return None
-        r = float(self.audio_rate)
-        return max(0.0, tap - played) / r, max(0.0, front - played) / r
-
-    def monitor(self):
-        """Meter readings since the last call (sync AM's modulation in percent), or None."""
-        if self.audio_meter is None:
-            return None
-        return dict(audio=self.audio_meter.read(), mod=self.mod_meter.read())
-
-    def signal_level(self):
-        """(passband dBFS, tuner gain dB): no tuner with direct sampling."""
-        return self.channel_dbfs, (0.0 if self.direct else self.gain_db)
-
-    def snapshot(self, kind):
-        if kind == 'iq':
-            return np.asarray(self.snap_ch.level(), dtype=np.complex64)
-        if kind in ('pre', 'post'):
-            return np.asarray(self.snap_sb.level(), dtype=np.complex64)
-        if kind == 'mpx':
-            return np.asarray(self.snap_aud.level(), dtype=np.float32)
-        return np.zeros(0, np.complex64)
-
     def readout(self):
         """ADV text for the HF receiver."""
         lo, hi = self.passband()
-        src = {'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
-               'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
-        if not self.direct:
+        src = devices.NAMES[self.device] if self.device != 'rtl' else {
+            'direct_q': 'Q-branch direct sampling', 'native': 'quadrature tuner',
+            'upconverter': f'upconverter +{self.UPCONVERTER_HZ / 1e6:.0f} MHz'}[self.am_source]
+        if not self.direct and not self.own_gain:
             src += f', gain {self.gain_db:4.1f} dB ' + ('(AGC)' if self.agc_enabled else '(manual)')
         sync = (f"   carrier {'locked' if self.locked else 'searching'}, offset {self.carrier_hz:+6.1f} Hz"
                 if self.mode.startswith('SAM') else '')
@@ -436,13 +421,7 @@ class HFReceiver(TunerGain, Receiver):
                 f"Clip     {self.clip_pct:6.3f} %   source: {src}"
                 f"   blankers: {describe(self.ib_on, self.nb_level)}")
 
-    def addon_tap(self):
-        return None
-
     # ---------------------------------------------------------------- update
-    def _dongle_block(self):
-        return self.xlate
-
     def update_blend(self):
         """Called every ~20 ms by the window: measurements, the AGC's ceiling, sync AM's carrier."""
         now = time.monotonic()
@@ -505,8 +484,6 @@ class HFReceiver(TunerGain, Receiver):
                 n = self._n0_hz * self.width
                 q = 10 * math.log10(max(p - n, n * 1e-3) / n)
                 q = min(max(q, -10.0), 80.0)
-                self._tune_cnr.append(q)
-                if len(self._tune_cnr) > 200:
-                    del self._tune_cnr[:100]
+                self._note_cnr(q)
                 self._q_slow = q if self._q_slow is None else self._q_slow + 0.15 * (q - self._q_slow)
                 self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._q_slow

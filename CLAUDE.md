@@ -2,7 +2,9 @@
 
 A software radio for an RTL-SDR dongle on GNU Radio, with a hi-fi tuner face (Tk + Pillow)
 and a monitor unit of broadcast-grade meters. Today AM and FM broadcast, shortwave, SSB, CW,
-synchronous AM and narrowband FM; headed for amateur digital modes (see `docs/ROADMAP.md`).
+synchronous AM and narrowband FM; headed for SCA, accessibility (a radio that
+speaks, takes spoken commands and captions what it hears) and amateur digital modes (see
+`docs/ROADMAP.md`).
 Owner: Michael Foley, KK4EKN (GitHub axle2152).
 
 ## Where things are
@@ -12,12 +14,17 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   (the options, the bench tools and the tests) without loading GNU Radio.
 - `radio/`: the package. `receiver.py` is the base every receiver derives from (dongle and
   sound-card openers, lost-dongle watchdog, tone controls, add-on hook, the tuner AGC narrow FM
-  and HF share); `am.py`, `fm/`, `nfm.py` (narrowband FM: squelch, CTCSS, tone squelch) and
+  and HF share, and `ChannelReceiver`, what AM, HF and narrow FM share: 960 ksps in, a 48 kHz
+  channel, volume and mute, snapshots, the sound card's lag; the attributes the window reads
+  from any receiver, at "none" for one without them); `am.py`, `fm/`, `nfm.py` (narrowband FM: squelch, CTCSS, tone squelch) and
   `hf.py` (SSB, CW, synchronous AM, switched without a restart; its AGC in `agc.py`) are the
   receivers (GNU Radio top blocks); `sync.py` the AM receiver's synchronous detection (its level,
   numpy, tested without GNU Radio, in a Python block); `blanker.py` the impulse and noise blankers AM and HF share
   (a numpy core, tested without GNU Radio, in a Python block; the noise blanker predicts the
-  band, so test it on a band with strong stations, not one station in noise); `nr.py` the AM
+  band, so test it on a band with strong stations, not one station in noise; its glitch gate for
+  AM stereo asks what C-QUAM can send, |L-R| no more than 2 - |envelope - 1|, so test it on a
+  heavily processed station too, whose troughs reach a few percent of the carrier with the
+  phase near 90 degrees, as is legitimate); `nr.py` the AM
   receiver's hiss reduction (told its noise from the C/N reading, numpy, tested without GNU
   Radio) and `hum.py` its hum filter (finds mains hum lines in L+R; the notches are GNU Radio
   biquads in `am.py`); `ui/bandplan.py` the bands, modes and filters behind the
@@ -32,9 +39,28 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   start again from zero each time (the watchdog takes any change as samples arriving).
   Playback hands the receiver the RTL's own 136 ms lumps (`RTL_LUMP`): a throttle's steady
   trickle had the Python blocks called many times as often (FM playback took twice the CPU);
-  `ui/` is the window (`app.py` with the Settings and Advanced windows as mixins in
-  `settings.py` and `advanced.py`; displays, widgets, artwork, fonts, theme, constants in
-  their own modules).
+  `devices.py` the radios the samples can come from (Settings > Device, `--device`): an RTL-SDR
+  through osmosdr as ever, a HackRF One or an Airspy HF+ through `DeviceSource`, a front end
+  that hands the receivers what an RTL would (960 ksps centred where they tune, answering the
+  same ten calls); which device is in the osmosdr arguments (`hackrf=0`, with our own `x_rate`
+  and `x_amp` keys taken out before osmosdr sees them). Its facts (coverage, gain tables)
+  import without GNU Radio; the receivers keep `device` and `own_gain` as class defaults and set
+  them only for another device, so an RTL's trace is unchanged;
+  `ui/` is the window: `app.py` builds it, runs the receiver and ticks the displays; what it does
+  is in mixins of `TunerApp`, a module each (the settings file `persist.py`, every setting one
+  entry of its `SETTINGS`: key, attribute, default, check; tuning, bands and
+  presets `tuning.py`; the tuner's display `display.py`; the Bands & Modes unit `bands_unit.py`;
+  the Monitor unit `monitor_unit.py`; the recorder `recording.py`; the Settings and Advanced
+  windows `settings.py`, `advanced.py`), sharing state as attributes of self; the window's
+  tables in `tables.py`; displays, widgets, artwork, fonts, theme, constants in their own
+  modules.
+- `radio/fm/echo.py` (echo canceller) and `radio/fm/static.py` (static cut): numpy only, tested
+  without GNU Radio, each run by `radio/fm/helper.py` in a process of its own (in the receiver's
+  process Python's lock made FM fall behind real time). A helper that fails says so once and the
+  signal passes on unchanged, equally late. `tb.close()` ends them. Windows slows background
+  processes on battery unless they play sound, and the helpers play none: each process asks for
+  full speed itself (`radio/winpower.py`). RDS, snapshots and add-ons get
+  the composite without static cut.
 - `rx_check.py`: runs a receiver without the window and reports per-stage sample counts and a
   verdict. First thing to ask for when a receiver misbehaves on a machine you can't see.
 - `blanker_check.py`: records a few seconds of a noisy frequency from the dongle and reports the
@@ -45,6 +71,10 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   for GNU Radio and osmosdr that the tests put first on the path; it pretends a dongle is
   sending samples, and with `STANDIN_TRACE=1` it logs every block, connection and call.
 - `docs/ROADMAP.md`: the phased plan. Tick items off and add notes as work lands.
+- `docs/CODE_REVIEW.md`: the December 2026 review (sizes, where the CPU goes, findings) and its
+  step-by-step plan, ticked off there as steps land. `tests/cpu_receivers.py` measures a
+  receiver's CPU (the process, each Python block, GNU Radio's counters): before and after any
+  CPU work, on the same machine.
 - `docs/ADDONS.md`: the add-on interface. Add-on packages declare themselves in `setup.py`:
   Ubuntu 22.04's pip builds with setuptools 59.6, which can't read `pyproject.toml`'s
   `[project]`. That pip needs `--user --no-build-isolation -e`; a newer pip `--user -e` (plus
@@ -103,15 +133,19 @@ Run before every commit:
     python3 tests/test_am_width.py
     python3 tests/test_addons.py
     python3 tests/test_display.py
+    python3 tests/test_themes.py          # colour themes and finishes: WCAG contrast, colour blindness, glow
     python3 tests/test_bandplan.py
     python3 tests/test_agc.py
     python3 tests/test_blanker.py
     python3 tests/test_nr.py
     python3 tests/test_hum.py
+    python3 tests/test_fm_dsp.py          # FM echo canceller, static cut and their helper processes
+    python3 tests/test_code.py            # the source itself: no undefined name, unused import, method twice
     python3 tests/test_window.py          # needs a screen; headless Linux: xvfb-run -a ...
     python3 tests/test_gnuradio.py        # needs GNU Radio (apt install gnuradio gr-osmosdr)
     python3 tests/test_nfm.py             # needs GNU Radio; narrow FM on a pretend repeater
     python3 tests/test_hf.py              # needs GNU Radio; SSB, CW, sync AM on pretend signals
+    python3 tests/test_devices.py         # needs GNU Radio; the receivers on a pretend HackRF and Airspy HF+
     python3 tests/test_blanker_rx.py      # needs GNU Radio; the blankers in the AM and HF receivers
     python3 tests/test_am_sync.py         # needs GNU Radio; AM synchronous detection in a mush zone
     python3 tests/test_recorder.py        # needs GNU Radio; IQ and audio recording, playback
@@ -122,7 +156,8 @@ Run before every commit:
 DejaVu set, or an empty folder). The stand-in tests and the trace tool ignore installed add-ons
 (PMDS, Crosby): they test the radio alone and bring pretend add-ons of their own.
 
-The owner has no usable IQ recordings, so a refactor is proven with
+The owner's first usable IQ recordings (December 2026: 98.1, 97.1 and 104.9 from a moving car) are
+in no repository: ask for them again for FM reception work. A refactor is proven with
 `tests/trace_receivers.py`: record a trace of the old code (check it out with
 `git worktree add`) and of the new, and `--compare` them. Identical means every block,
 setting and connection is unchanged (against code from before a receiver was added, it
@@ -144,14 +179,24 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 - The PMDS repository's `tests/test_addon.py` runs PMDS through this repository's real AM
   receiver in GNU Radio. Run it after changing `radio/am.py`, `radio/receiver.py`,
   `radio/addons.py` or the window's station display; keep the add-on interface stable.
-- Sample rates: AM, narrow FM and HF take 960 ksps from the dongle (the RTL-SDR silently
-  dropped samples at 2.4 Msps on the owner's bench); FM still takes 2.4 Msps.
+- Sample rates: every receiver takes 960 ksps from the dongle (the RTL-SDR silently dropped
+  samples at 2.4 Msps on the owner's bench); FM since December 2026, and its recordings from
+  before (2.4 Msps) play resampled.
 
 ## Careful with
 
 - The panels come in finishes (Settings > Panel > Finish: `theme.FINISHES`, the plates from
   `art.panel_plate`): draw printing, lips and wells in the finish's colours (`self._ink` in
   `app.py`), never in fixed ones, so they read on dark metal and woodgrain as on silver.
+  The HIGH CONTRAST theme puts the panels in black while it's chosen (`_finish_now()`).
+- The displays' colours come from a theme (Settings > Colours: `theme.THEMES`, expanded by
+  `theme_colors`), with any swatch changed on top of it kept per theme (`theme_tweaks`; the
+  `colors` property is the theme in use's; the settings file's `colors` stays CLASSIC's, as
+  before themes). The owner's aim is to meet or exceed the accessibility standards (WCAG 2 AA,
+  AAA for HIGH CONTRAST): a new colour, finish or printing has to pass `tests/test_themes.py`.
+  A display turns its light into pixels through `art.light_image`, which eases a bright pixel
+  toward full with its colour kept: never clip red, green and blue at 255 each on its own
+  (that washed every colour toward white under the glow).
 - The displays are drawn on whole pixels at 100% (the owner's wish: nothing soft at 1:1). The dot
   matrix's dots are 2 px, 3 px apart (`vfd.dot_grid`; other sizes snap down to whole pixels), a
   character 18 px: the tuner holds 31 a row, Bands & Modes 50 (five over each soft key, labels of
@@ -162,7 +207,19 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
   136 ms transfers at 960 ksps; lumps much over AM's 64 ms leave the sound card short ("aU"
   under the window). Use plain FIR filters at a decimated rate in audio paths, and give a
   Python block 10 ms a call (`set_output_multiple`), or a plain FIR upstream has it called
-  hundreds of times a second. `test_nfm.py` and `test_hf.py` check the flow.
+  hundreds of times a second. `test_nfm.py` and `test_hf.py` check the flow. Every receiver
+  hands the sound card `AUDIO_CUSHION_S` (0.2 s) of silence the moment it starts (`cushion_l`,
+  `cushion_r`: GNU Radio delays raised once running; raised before `start()` they hand on twice
+  as much), so the dongle's lumps don't run it dry; `audio_lag` counts it. Samples the dongle
+  drops are said in the terminal (`_count_drops`; a recording's `live` is False).
+- The HackRF's RF amp: osmosdr's plain `set_gain(g)` on a HackRF *is* the amp (on at 14 dB or
+  more). `DeviceSource` sets gain by stage name ('IF', 'BB') and the amp ('RF') only when
+  Settings allows it; never call the plain one on a HackRF. The owner's amps are dead.
+- FM: a rounder circle is no proof of better sound (any filter rounds noise, and trimming a weak
+  subcarrier leaves a perfect circle too). Judge by the composite's empty stretches, both of them:
+  a Crosby subcarrier reaches into the upper one.
+- A GNU Radio 3.10 top block has no `close()`: stop() and wait(), then drop the last reference
+  (the window's backend does, with gc.collect()) to release the device.
 - HD Radio (NRSC-5) and AMBE/IMBE voice (D-STAR, DMR, System Fusion, NXDN, P25): the owner has
   patent and licensing concerns. Don't add decoders for them without the owner's go-ahead;
   identifying the system and reading header data is fine.
@@ -172,8 +229,8 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 - New to git and GitHub. Explain git steps plainly and give exact commands.
 - Machines: Windows (radioconda) and a Linux laptop (Ubuntu). Both update with `git pull`.
 - Hardware is on the owner's bench, not in the cloud session: RTL-SDR receivers (a Nooelec
-  NESDR among them), a HackRF transmitter. Bench and listening results come from there. No
-  usable IQ recordings so far. The Soapy HackRF sink runs only whole-MHz rates (2 to 20 Msps);
+  NESDR among them), a HackRF transmitter. Bench and listening results come from there. IQ
+  recordings so far: three from the car (December 2026). The Soapy HackRF sink runs only whole-MHz rates (2 to 20 Msps);
   a transmit flowgraph's rate variables must match the sink's (a stale 3.84 Msps once halved
   Crosby's deviation). The RTL-SDR clips often on medium wave (Clip % in the Advanced window).
 - Merges pull requests on GitHub. After each merge, give the update commands for both
