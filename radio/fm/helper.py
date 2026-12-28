@@ -149,6 +149,9 @@ class Helper:
 def _serve(kind):
     """The helper: samples in, samples out, until the pipe closes."""
     pipe_in, pipe_out = sys.stdin.buffer, sys.stdout.buffer
+    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))    # radio/
+    from winpower import full_speed
+    full_speed()                                  # (no window, no sound: Windows would slow it)
     if kind == 'echo':
         from echo import EchoCanceller
         core = EchoCanceller()

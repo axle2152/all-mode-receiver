@@ -48,6 +48,7 @@ from .theme import (
 from .tuning import Tuning
 from .vfd import MenuVfd, MonitorVfd, TunerVfd
 from .widgets import Key
+from ..winpower import full_speed
 
 
 # ---------------------------------------------------------------------------
@@ -732,6 +733,9 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
 
 def main():
     a = build_parser().parse_args()
+    if not full_speed():
+        print('Windows would not promise full speed: on battery, the sound may drop out when the '
+              'window is in the background')
 
     root = tk.Tk()
     TunerApp(root, scale=a.scale, freq=a.freq, rf_gain=a.gain,

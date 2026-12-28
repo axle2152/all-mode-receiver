@@ -23,21 +23,27 @@ microseconds later, which nobody hears). Checks:
   - what goes in in odd lumps comes out the same
   - the helper process: same samples as in-process; killed, the receiver's end says so once and
     returns None from then on
+  - Windows is asked not to slow the processes down (radio/winpower.py)
 """
 import contextlib
+import ctypes
 import io
 import os
 import sys
 import time
+import types
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'radio', 'fm'))      # (no GNU Radio)
+sys.path.append(os.path.join(os.path.dirname(HERE), 'radio'))
 
 import numpy as np
 
 from echo import EchoCanceller, gap_noise
 from helper import Helper
 from static import StaticRemover
+import winpower
 
 FS = 240000
 failed = 0
@@ -199,6 +205,28 @@ def main():
     one.mode = two.mode = 'on'
     a, b = one.process(z[:48000]), fed(two.process, z[:48000], lump=1777)
     check('odd lumps, same samples', len(a) == len(b) and np.allclose(a, b, atol=1e-5))
+
+    print('Full speed on Windows (a pretend one)')
+    asked = []
+
+    def pretend(version):
+        def set_info(proc, what, state, size):
+            s = ctypes.cast(state, ctypes.POINTER(winpower._State)).contents
+            asked.append((what, s.version, s.control, s.state, size))
+            return int(version >= 11 or not s.control & 4)
+        return lambda *a, **k: types.SimpleNamespace(
+            GetCurrentProcess=type('F', (), {'__call__': lambda self: -1})(),
+            SetProcessInformation=type('F', (), {'__call__': lambda self, *a: set_info(a[0], a[1], ctypes.cast(a[2], ctypes.c_void_p), a[3])})())
+    with mock.patch.object(winpower.os, 'name', 'nt'), \
+            mock.patch.object(ctypes, 'WinDLL', pretend(11), create=True):
+        ok = winpower.full_speed()
+    check('Windows 11: no slowing, no coarse timers', ok and asked == [(4, 1, 5, 0, 12)], str(asked))
+    asked.clear()
+    with mock.patch.object(winpower.os, 'name', 'nt'), \
+            mock.patch.object(ctypes, 'WinDLL', pretend(10), create=True):
+        ok = winpower.full_speed()
+    check('Windows 10: asked again without the timers', ok and asked[-1] == (4, 1, 1, 0, 12), str(asked))
+    check('elsewhere: nothing to ask', winpower.full_speed())
 
     print('The helper process')
     h = Helper('static', 8192)

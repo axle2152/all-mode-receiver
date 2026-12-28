@@ -57,7 +57,9 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
 - `radio/fm/echo.py` (echo canceller) and `radio/fm/static.py` (static cut): numpy only, tested
   without GNU Radio, each run by `radio/fm/helper.py` in a process of its own (in the receiver's
   process Python's lock made FM fall behind real time). A helper that fails says so once and the
-  signal passes on unchanged, equally late. `tb.close()` ends them. RDS, snapshots and add-ons get
+  signal passes on unchanged, equally late. `tb.close()` ends them. Windows slows background
+  processes on battery unless they play sound, and the helpers play none: each process asks for
+  full speed itself (`radio/winpower.py`). RDS, snapshots and add-ons get
   the composite without static cut.
 - `rx_check.py`: runs a receiver without the window and reports per-stage sample counts and a
   verdict. First thing to ask for when a receiver misbehaves on a machine you can't see.

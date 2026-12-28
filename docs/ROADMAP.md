@@ -1119,7 +1119,10 @@ helpers were missing. None of the three clips.
   what is mostly noise, band by band, in L+R and L-R.
 - [x] Both run in processes of their own (`radio/fm/helper.py`): in the receiver's, Python's one
   thread at a time couldn't keep up.
-- [ ] Bench and road: how it sounds, and whether the Linux laptop and Windows keep up
+- [ ] Bench and road: how it sounds, and whether the Linux laptop and Windows keep up. On the
+  owner's Windows 11 laptop FM dropped out on battery with the window in the background. Windows
+  spares processes that play sound, but the two helpers play none, so it probably slowed them;
+  now every process of the radio's asks for full speed (`radio/winpower.py`). To confirm there.
 - [ ] FM's AGC stops at 19.7 dB of gain, too little for a weak station: 97.1 came in at -24 to
   -37 dBFS with the noise floor set by the dongle's 8 bits, not the air
 
