@@ -249,9 +249,9 @@ def deemphasis():
 
 
 def echo_canceller():
-    """Settings > Echo canceller on a station with an echo (20 us, 6 dB down): OFF, nothing reaches
-    its learner (the dearest block FM has) and you hear the raw signal; AUTO, the learner runs
-    again from a clean start, learns the echo away and you hear what it makes of it."""
+    """Settings > Echo canceller on a station with an echo (20 us, 6 dB down): OFF, you hear the raw
+    signal; AUTO, it finds the echo, takes it out and you hear that. It and static cut run in helper
+    processes, which must be there, keep up, and be gone once the receiver closes."""
     tb = receiver('FM', 90.5e6, echo=(20e-6, 0.5 * np.exp(1j)))(freq=90.5e6, agc=False)
     tb.set_output_gain(0.5, 0.5)
     tb.set_tone(0, 0)
@@ -265,18 +265,20 @@ def echo_canceller():
             tb.update_blend()
             time.sleep(0.02)
     play(2.0)
-    n = tb.eq.nitems_read(0)
-    check('OFF: nothing reaches the learner', n == 0, f'{n} samples')
-    check('and you hear the raw signal', not tb.eq_active and tb.cnr_db < 12,
+    check('OFF: you hear the raw signal', not tb.eq_active and tb.cnr_db < 12,
           f'quality {tb.cnr_db:.1f} dB, echo canceller in {tb.eq_active}')
     tb.set_eq_mode('auto')
     play(3.0)
-    n = tb.eq.nitems_read(0)
-    check('AUTO: the learner runs again', n > 2 * tb.mpx_rate, f'{n / tb.mpx_rate:.1f} s of samples in 3 s')
-    check('and learns the echo away: you hear it', tb.eq_active and tb.eq_cnr_db > tb.pre_cnr_db + 10,
+    check('AUTO: takes the echo away: you hear it', tb.eq_active and tb.eq_cnr_db > tb.pre_cnr_db + 10,
           f'raw {tb.pre_cnr_db:.1f} dB, heard {tb.eq_cnr_db:.1f} dB, in {tb.eq_active}')
     tb.stop()
     tb.wait()
+    helpers = [h for h in (tb.echo.helper, tb.static.helper)]
+    check('the helper processes ran', all(h.state and not h.failed for h in helpers),
+          f"the canceller busy {100 * helpers[0].state.get('load', 0):.0f}% of the time")
+    procs = [h._proc for h in helpers]
+    tb.close()
+    check('and are gone with the receiver', all(q.poll() is not None for q in procs), '')
 
 
 def peak_mod():

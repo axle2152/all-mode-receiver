@@ -54,6 +54,11 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   windows `settings.py`, `advanced.py`), sharing state as attributes of self; the window's
   tables in `tables.py`; displays, widgets, artwork, fonts, theme, constants in their own
   modules.
+- `radio/fm/echo.py` (echo canceller) and `radio/fm/static.py` (static cut): numpy only, tested
+  without GNU Radio, each run by `radio/fm/helper.py` in a process of its own (in the receiver's
+  process Python's lock made FM fall behind real time). A helper that fails says so once and the
+  signal passes on unchanged, equally late. `tb.close()` ends them. RDS, snapshots and add-ons get
+  the composite without static cut.
 - `rx_check.py`: runs a receiver without the window and reports per-stage sample counts and a
   verdict. First thing to ask for when a receiver misbehaves on a machine you can't see.
 - `blanker_check.py`: records a few seconds of a noisy frequency from the dongle and reports the
@@ -132,6 +137,7 @@ Run before every commit:
     python3 tests/test_blanker.py
     python3 tests/test_nr.py
     python3 tests/test_hum.py
+    python3 tests/test_fm_dsp.py          # FM echo canceller, static cut and their helper processes
     python3 tests/test_code.py            # the source itself: no undefined name, unused import, method twice
     python3 tests/test_window.py          # needs a screen; headless Linux: xvfb-run -a ...
     python3 tests/test_gnuradio.py        # needs GNU Radio (apt install gnuradio gr-osmosdr)
@@ -148,7 +154,8 @@ Run before every commit:
 DejaVu set, or an empty folder). The stand-in tests and the trace tool ignore installed add-ons
 (PMDS, Crosby): they test the radio alone and bring pretend add-ons of their own.
 
-The owner has no usable IQ recordings, so a refactor is proven with
+The owner's first usable IQ recordings (December 2026: 98.1, 97.1 and 104.9 from a moving car) are
+in no repository: ask for them again for FM reception work. A refactor is proven with
 `tests/trace_receivers.py`: record a trace of the old code (check it out with
 `git worktree add`) and of the new, and `--compare` them. Identical means every block,
 setting and connection is unchanged (against code from before a receiver was added, it
@@ -206,6 +213,9 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 - The HackRF's RF amp: osmosdr's plain `set_gain(g)` on a HackRF *is* the amp (on at 14 dB or
   more). `DeviceSource` sets gain by stage name ('IF', 'BB') and the amp ('RF') only when
   Settings allows it; never call the plain one on a HackRF. The owner's amps are dead.
+- FM: a rounder circle is no proof of better sound (any filter rounds noise, and trimming a weak
+  subcarrier leaves a perfect circle too). Judge by the composite's empty stretches, both of them:
+  a Crosby subcarrier reaches into the upper one.
 - A GNU Radio 3.10 top block has no `close()`: stop() and wait(), then drop the last reference
   (the window's backend does, with gc.collect()) to release the device.
 - HD Radio (NRSC-5) and AMBE/IMBE voice (D-STAR, DMR, System Fusion, NXDN, P25): the owner has
@@ -217,8 +227,8 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 - New to git and GitHub. Explain git steps plainly and give exact commands.
 - Machines: Windows (radioconda) and a Linux laptop (Ubuntu). Both update with `git pull`.
 - Hardware is on the owner's bench, not in the cloud session: RTL-SDR receivers (a Nooelec
-  NESDR among them), a HackRF transmitter. Bench and listening results come from there. No
-  usable IQ recordings so far. The Soapy HackRF sink runs only whole-MHz rates (2 to 20 Msps);
+  NESDR among them), a HackRF transmitter. Bench and listening results come from there. IQ
+  recordings so far: three from the car (December 2026). The Soapy HackRF sink runs only whole-MHz rates (2 to 20 Msps);
   a transmit flowgraph's rate variables must match the sink's (a stale 3.84 Msps once halved
   Crosby's deviation). The RTL-SDR clips often on medium wave (Clip % in the Advanced window).
 - Merges pull requests on GitHub. After each merge, give the update commands for both

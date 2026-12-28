@@ -1106,6 +1106,23 @@ what rates, which is most of what another SDR needs.
   0.2 s ahead, the meters waiting for it), test_watchdog.py (all samples arriving: nothing
   said; 90%: said every 3 s or so; a recording playing behind: nothing said).
 
+## FM on the road (December 2026)
+
+Three IQ recordings the owner made in a moving car (the first usable ones) showed what FM's
+helpers were missing. None of the three clips.
+
+- [x] Echoes 20 and 57 us late, changing within milliseconds (98.1, near Clayton GA): the old
+  sample-by-sample equalizer never engaged. Now `radio/fm/echo.py` solves for its filter outright
+  every 2 ms, and is judged by the noise in the composite's empty stretches.
+- [x] Static cut never fired on that recording: it compared the noise with its own recent average,
+  so steady static was normal to it. Now `radio/fm/static.py` repairs the clicks and turns down
+  what is mostly noise, band by band, in L+R and L-R.
+- [x] Both run in processes of their own (`radio/fm/helper.py`): in the receiver's, Python's one
+  thread at a time couldn't keep up.
+- [ ] Bench and road: how it sounds, and whether the Linux laptop and Windows keep up
+- [ ] FM's AGC stops at 19.7 dB of gain, too little for a weak station: 97.1 came in at -24 to
+  -37 dBFS with the noise floor set by the dongle's 8 bits, not the air
+
 ## Phase 6D: A radio anyone can use (accessibility)
 
 Asked for in December 2026: a radio that's easy to use with impaired sight or hearing. Nearly

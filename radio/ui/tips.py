@@ -75,14 +75,14 @@ TIPS = dict(
              "read 30 dB or more.",
     echo="Distortion from the signal arriving by more than one path, bouncing off buildings and hills. "
          "It makes FM sound harsh and splattery, and a plain SDR can only play it back as-is.",
-    eqfix="The echo canceller learns the reflections and subtracts them, the way a car radio's DSP "
-          "tuner does. This is how much cleaner it makes the signal. It switches itself in only "
-          "when there are echoes to fix.",
+    eqfix="The echo canceller works out the reflections 500 times a second and takes them back out, "
+          "quickly enough for a moving car. This is how much noise it removes from the sound. It "
+          "switches itself in only when that helps.",
     nr="Removes hiss between words and notes on weak stations, using the empty parts of the FM "
        "signal to measure the noise. It stays out of the way on strong stations.",
-    static="When the signal briefly drops out, trims the treble and stereo for a few milliseconds so "
-           "the crackle doesn't come through. Quick bursts of multipath (picket fencing) pull just the "
-           "stereo, where that noise is loudest.",
+    static="Rebuilds the sound where a brief dropout made it click, then turns down whatever is "
+           "mostly static, pitch by pitch, moment by moment, in the stereo first, where it's loudest. "
+           "This is how much it's taking off the top end.",
     stereo="How much stereo separation is let through. Weak signals blend toward mono to stay quiet, "
            "like a car radio. 100% is full stereo.",
     treble="On noisy signals the highs roll off gently, where most of the hiss lives. 100% is full treble.",
@@ -157,7 +157,7 @@ TIPS = dict(
     ifeq="The channel spectrum as received (amber) and after the echo canceller (cyan). Multipath "
          "carves notches and ripple into a station; the equalizer flattens them. Grey is the "
          "equalizer's own response, on the scale at the right: the correction it is applying.",
-    echoprof="The reflections the equalizer has learned, worked out from its taps: each spike is an "
+    echoprof="The reflections the equalizer is undoing, worked out from its taps: each spike is an "
              "echo, plotted by how late it arrives. Every microsecond of delay is about 1,000 feet "
              "(0.19 mile) of extra path, so this shows how far away the reflecting hills or "
              "buildings are.",
@@ -236,7 +236,7 @@ TIPS = dict(
     sw_blend="Blend toward mono when the signal gets noisy, like a car radio.",
     sw_hicut="Roll off the treble when the signal gets noisy.",
     sw_nr="Spectral noise reduction on weak stations.",
-    sw_static="Trim treble and stereo during brief dropouts, and stereo during multipath bursts.",
+    sw_static="Repair the clicks of brief dropouts and turn static down wherever it outweighs the sound.",
     sw_eq="Echo canceller (adaptive equalizer). AUTO uses it only when it measurably helps. OFF also "
           "stops it learning, which saves a good share of the computer's effort on FM.",
     sw_bw="Broadcast FM's filter. AUTO narrows it only on weak stations, and never on loud music; "
@@ -258,7 +258,7 @@ TIPS = dict(
     lamp_rds="RDS data (station name, song text) is being decoded.",
     lamp_echo="The echo canceller is in use.",
     lamp_nr="Noise reduction is removing hiss.",
-    lamp_static="Static cut is trimming a dropout or a multipath burst.",
+    lamp_static="Static cut is taking static out.",
     lamp_mp="Echoes (multipath) detected on this station.",
     lamp_agc="Automatic gain control is setting the tuner gain.",
     lamp_clip="The tuner is overloading. AGC will back the gain off.",

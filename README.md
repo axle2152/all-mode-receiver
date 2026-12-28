@@ -23,16 +23,18 @@ arrives. This one handles a weak or difficult signal the way a good car radio do
 - **Blend and high-cut.** As a station gets noisy it blends toward mono and rolls off the
   treble, smoothly and only as much as needed, then lets go as soon as the signal recovers. It
   judges the signal by how clean the FM wave itself is, not by how loud the station is.
-- **Static cut.** When the signal drops out for a moment, it trims the treble and stereo for a
-  few milliseconds so the crackle doesn't come through. Quick bursts of multipath (picket
-  fencing) pull just the stereo, where that noise is loudest.
+- **Static cut.** When the signal drops out for a moment, FM crackles. This rebuilds the sound
+  across the click from what's good on either side, then listens for static that's left, pitch by
+  pitch and moment by moment, and turns down only what is mostly static. Stereo gets the most
+  help, since that's where FM static is loudest. A clean station passes through untouched.
 - **Noise reduction.** Takes the hiss out between words and notes on weak stations. It measures
   the noise in an empty part of the FM signal, so it can't mistake music for hiss, and it stays
   out of the way on strong stations.
 - **Echo canceller.** Signals bouncing off hills and buildings make FM sound harsh and
-  splattery. An adaptive equalizer learns the reflections and removes them, the way a car
-  radio's DSP tuner does, and switches itself in only when it measurably helps. Turning it off
-  in Settings also stops it learning, which saves a good share of the computer's effort on FM.
+  splattery. The radio works out the reflections afresh 500 times a second and removes them,
+  quickly enough to keep up in a moving car, and switches itself in only when it measurably
+  helps. It is the hardest work FM asks of the computer (about half of one processor core);
+  turning it off in Settings saves that.
 - **Adaptive filter width.** On a weak station the filter narrows to just the station to cut
   noise. It never narrows on loud music, and strong stations always stay wide.
 - **Smart gain control.** Sets the dongle's gain by whether more gain actually makes the station

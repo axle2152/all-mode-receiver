@@ -804,7 +804,7 @@ class AdvancedWindow:
             cv.create_line(*np.column_stack((bx, by)).ravel().tolist(), fill=EQ_RESP, dash=(3, 2))
             for v, t in ((20, '+20'), (0, '0'), (-20, '-20')):
                 cv.create_text(x1 + 3, ym - v / 20 * (IF_H / 2), text=t, anchor='w', font=('Courier', 7), fill='#7a7a7a')
-        state = 'equalizer in use' if tb.eq_active else ('equalizer learning' if tb.eq_gate else 'equalizer standby')
+        state = 'equalizer in use' if tb.eq_active else ('equalizer joining' if tb.eq_gate else 'equalizer standby')
         cv.create_text(x0 + 6, y0 + 4, anchor='nw', text='as received', font=('Courier', 8, 'bold'), fill=HIST_BEFORE)
         cv.create_text(x0 + 100, y0 + 4, anchor='nw', text='after', font=('Courier', 8, 'bold'), fill=HIST_AFTER)
         cv.create_text(x0 + 150, y0 + 4, anchor='nw', text='EQ response (right scale)', font=('Courier', 8, 'bold'),

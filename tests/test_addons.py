@@ -208,7 +208,7 @@ def stereo_tests(FM):
     tb, said = build(FM, freq=90.5e6)
     check("FM starts with no add-ons, prints nothing, and wires nothing extra",
           tb.addons == [] and said == '' and tb._stereo is None and run(tb) == '')
-    check("FM offers add-ons the composite", tb.addon_tap() == (tb.fm_demod, 0))
+    check("FM offers add-ons the composite", tb.addon_tap() == (tb.static, 1))
     tb.stop()
 
     install(EntryPoint('fm', FmOnly))

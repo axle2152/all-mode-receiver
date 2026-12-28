@@ -64,10 +64,9 @@ not taken for Crosby.
 - A Crosby signal is about 300 kHz wide and the radio's channel is 200 kHz, so its outer
   sidebands are trimmed. That costs very little sound. But it means the radio's signal quality
   reading tops out around 23 to 24 dB on a Crosby station, a little lower with a real dongle.
-- The echo canceller stays out. It judges by that same reading, and would take the trimmed
+- The echo canceller stays out. It works by making the signal round, and would take the trimmed
   sidebands for echoes and "fix" the subcarrier away.
-- Static cut listens for noise bursts above 88 kHz instead of 72 kHz, since the subcarrier
-  reaches up to 83 kHz.
+- Static cut stands aside: it would take the subcarrier for noise.
 
 Without the add-on, or on any other station, the radio does exactly what it always did.
 
