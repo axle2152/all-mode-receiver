@@ -221,7 +221,8 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
   Settings allows it; never call the plain one on a HackRF. The owner's amps are dead.
 - FM: a rounder circle is no proof of better sound (any filter rounds noise, and trimming a weak
   subcarrier leaves a perfect circle too). Judge by the composite's empty stretches, both of them:
-  a Crosby subcarrier reaches into the upper one.
+  a Crosby subcarrier reaches into the upper one. On Crosby the canceller costs the subcarrier a
+  quarter of its level, so AUTO asks for 3 dB there (`WIDE_ON_DB`), not 0.7.
 - A GNU Radio 3.10 top block has no `close()`: stop() and wait(), then drop the last reference
   (the window's backend does, with gc.collect()) to release the device.
 - HD Radio (NRSC-5) and AMBE/IMBE voice (D-STAR, DMR, System Fusion, NXDN, P25): the owner has

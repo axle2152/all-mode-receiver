@@ -47,6 +47,8 @@ class EchoCanceller:
     JUDGE_AVG = 0.04     # ...averaged over about 0.8 s
     LOOK_AVG = 0.3       # ...quicker while it only looks in now and then
     ON_DB, OFF_DB = 0.7, -0.5  # auto: in when the noise falls by this much, out when it makes it worse
+    WIDE_ON_DB, WIDE_OFF_DB = 3.0, 2.0   # ...the same for a stereo add-on's signal wider than the
+                         # channel (Crosby): it costs the subcarrier something, so only for a real echo
     FADE     = 10        # hops to fade between the raw signal and the filtered (20 ms)
     QUIET_DB = -50.0     # noise under this is nothing to fix: clean, the filter could only trim
     LOOK_ON, LOOK_OFF = 20, 60  # auto, with nothing to fix: hops working, hops resting
@@ -56,7 +58,7 @@ class EchoCanceller:
     def __init__(self, rate=240000):
         self.rate, L, H = rate, self.TAPS, self.HOP
         self.mode = 'auto'
-        self.allowed = True                      # False: auto stays out (a wide stereo add-on)
+        self.wide = False                        # a wide stereo add-on: auto needs more proof
         self.delay = self.MAIN + 3 * H // 2      # raw and filtered alike (samples)
         i, k = np.meshgrid(np.arange(L), np.arange(L), indexing='ij')
         ok = i + k < L
@@ -165,7 +167,7 @@ class EchoCanceller:
 
     def _resting(self):
         """Is this hop's solving skipped? Off: always. Auto: most of the time, while it's no help."""
-        if self.mode == 'off' or (self.mode == 'auto' and not self.allowed):
+        if self.mode == 'off':
             return True
         if self.mode == 'on' or self._want or self.mix > 0:
             return False
@@ -183,7 +185,7 @@ class EchoCanceller:
             self._hops, self._pow, self._want = [], None, False
             self._tail = [np.zeros(0, np.complex64)] * 2
             if self.mix == 0:
-                if self.mode == 'off' or not self.allowed:      # out altogether: nothing kept
+                if self.mode == 'off':           # out altogether: nothing kept
                     self.gain_db, self.w = 0.0, self._flat()
                 return raw
         old = self.w
@@ -203,7 +205,8 @@ class EchoCanceller:
             self._want = True
         else:                                    # (a clean signal reads no gain either way: out)
             self._judge(raw, eq)
-            self._want = self.gain_db > (self.OFF_DB if self._want else self.ON_DB) \
+            on, off = (self.WIDE_ON_DB, self.WIDE_OFF_DB) if self.wide else (self.ON_DB, self.OFF_DB)
+            self._want = self.gain_db > (off if self._want else on) \
                 and self.raw_db > self.QUIET_DB
         m0, m1 = self.mix, min(max((1.0 if self._want else 0.0), self.mix - 1.0 / self.FADE), self.mix + 1.0 / self.FADE)
         self.mix = m1

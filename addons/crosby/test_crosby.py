@@ -16,6 +16,7 @@ on pretend stations, each a few seconds:
   mono with a 67 kHz SCA    mono: a constant-amplitude subcarrier at 30%, but not at 50 kHz
   Crosby stereo, weak       found, blended part way to mono
   retune away and back      let go at once, found again
+  Crosby stereo and an echo the echo canceller comes in, and the stereo is back
   half the deviation        L+R raised to match the subcarrier, so still separated
 
 The pretend Crosby transmitter is crosby_tx.grc's design with the half-sample correction
@@ -53,7 +54,7 @@ class Station(gr.hier_block2):
     not a harmonic of the other, so distortion can't pass for crosstalk.
     cnr_db is the carrier-to-noise ratio in 200 kHz."""
 
-    def __init__(self, rate, kind, station_hz, cnr_db, deviation=75e3):
+    def __init__(self, rate, kind, station_hz, cnr_db, deviation=75e3, echo=None):
         gr.hier_block2.__init__(self, 'station', gr.io_signature(0, 0, 0),
                                 gr.io_signature(1, 1, gr.sizeof_gr_complex))
         self.station_hz = self.centre = station_hz
@@ -99,7 +100,11 @@ class Station(gr.hier_block2):
                                       math.sqrt(amp ** 2 * 10 ** (-cnr_db / 10) * rate / 200e3), 7)
         mix, add = blocks.multiply_cc(), blocks.add_cc()
         c(mpx, up, fm, (mix, 0)); c(self.lo, (mix, 1))
-        c(mix, blocks.multiply_const_cc(amp), (add, 0)); c(noise, (add, 1))
+        path = blocks.multiply_const_cc(amp)
+        if echo is not None:                        # (seconds later, how strong): multipath
+            d = int(round(echo[0] * rate))
+            path = filter.fir_filter_ccc(1, [amp] + [0.0] * (d - 1) + [amp * echo[1]])
+        c(mix, path, (add, 0)); c(noise, (add, 1))
         c(add, blocks.throttle(gr.sizeof_gr_complex, rate), self)
 
     def set_center_freq(self, f, *a):
@@ -135,7 +140,7 @@ class Speakers(gr.sync_block):
         return (np.concatenate([b[0] for b in got])[-n:], np.concatenate([b[1] for b in got])[-n:])
 
 
-def receiver(kind, cnr_db, deviation=75e3):
+def receiver(kind, cnr_db, deviation=75e3, echo=None):
     """The real FM receiver, the add-on plugged in, a pretend station and speakers."""
     import radio.addons
     from crosby_stereo import Addon
@@ -150,7 +155,7 @@ def receiver(kind, cnr_db, deviation=75e3):
 
     class Rx(FMStereoReceiver):
         def _make_source(self, args):
-            return Station(self.samp_rate, kind, 90.5e6, cnr_db, deviation)
+            return Station(self.samp_rate, kind, 90.5e6, cnr_db, deviation, echo)
 
         def _make_audio_sink(self, rate, device):
             return Speakers()
@@ -226,6 +231,23 @@ def main():
           'not found' if back is None else f"after {back:.2f} s")
     tb.stop()
     tb.wait()
+
+    print('The same station with an echo, 20 us late and 6 dB down')
+    q = {}
+    for mode in ('off', 'auto'):
+        tb = receiver('crosby', 25.0, echo=(20e-6, 0.5 * complex(math.cos(1), math.sin(1))))
+        tb.set_eq_mode(mode)
+        tb.start()
+        play(tb, 4.0)
+        L, R = tb.audio_sink.last(1.0, tb.audio_rate)
+        q[mode] = (tb.cnr_db, tb.current_blend, tb.eq_active, db(tone(L, 997.0), tone(R, 997.0)))
+        tb.stop()
+        tb.wait()
+        tb.close()
+    check('OFF: blended to mono', q['off'][1] < 0.1 and not q['off'][2],
+          f"quality {q['off'][0]:.1f} dB, blend {q['off'][1]:.2f}")
+    check('AUTO: the canceller in, stereo back', q['auto'][2] and q['auto'][1] > 0.9 and q['auto'][3] > 15,
+          f"quality {q['auto'][0]:.1f} dB, blend {q['auto'][1]:.2f}, separation {q['auto'][3]:.1f} dB")
 
     print('The same station switched to mono')
     tb, found = station('crosby_mono')

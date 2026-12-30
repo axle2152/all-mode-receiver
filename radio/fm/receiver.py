@@ -1297,8 +1297,8 @@ class FMStereoReceiver(Receiver):
         the C/N the rest of the control step judges, and the raw channel's (the AGC judges that)."""
         ec = self.echo
         # a stereo add-on's subcarrier spills past the channel, so the circle never closes: the
-        # canceller would take it for echoes and "fix" the subcarrier away
-        ec.allowed = self._stereo is None or not self._stereo_wide()
+        # canceller takes some of the subcarrier for echoes, and is worth that only for a real one
+        ec.wide = self._stereo is not None and self._stereo_wide()
         ep = self.eq_probe.level()
         e2, e4 = ep.real / self._circ_n, ep.imag / self._circ_n
         es = math.sqrt(max(2 * e2 * e2 - e4, 0.0))
