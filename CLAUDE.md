@@ -61,6 +61,10 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   processes on battery unless they play sound, and the helpers play none: each process asks for
   full speed itself (`radio/winpower.py`). RDS, snapshots and add-ons get
   the composite without static cut.
+- `radio/fm/sca.py`: SCA, the programs on 67 and 92 kHz subcarriers (numpy, in a Python block;
+  `tests/test_sca.py`): listens for both always, plays one in place of the main program (feature
+  `sca`; the window's `_sca*` in `bands_unit.py`). Built on simulated stations: not yet tried on
+  a real one.
 - `rx_check.py`: runs a receiver without the window and reports per-stage sample counts and a
   verdict. First thing to ask for when a receiver misbehaves on a machine you can't see.
 - `blanker_check.py`: records a few seconds of a noisy frequency from the dongle and reports the
@@ -144,6 +148,7 @@ Run before every commit:
     python3 tests/test_nr.py
     python3 tests/test_hum.py
     python3 tests/test_fm_dsp.py          # FM echo canceller, static cut and their helper processes
+    python3 tests/test_sca.py             # SCA; its second half needs GNU Radio
     python3 tests/test_code.py            # the source itself: no undefined name, unused import, method twice
     python3 tests/test_window.py          # needs a screen; headless Linux: xvfb-run -a ...
     python3 tests/test_gnuradio.py        # needs GNU Radio (apt install gnuradio gr-osmosdr)
@@ -219,6 +224,10 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 - The HackRF's RF amp: osmosdr's plain `set_gain(g)` on a HackRF *is* the amp (on at 14 dB or
   more). `DeviceSource` sets gain by stage name ('IF', 'BB') and the amp ('RF') only when
   Settings allows it; never call the plain one on a HackRF. The owner's amps are dead.
+- FM's CPU is mostly GNU Radio waking a hundred blocks, not their work: every block after a Python
+  block is woken as often as it hands samples on. `ECHO_HOPS`, `STATIC_HOPS`, `NR_HOPS`
+  (`radio/fm/blocks.py`) keep that at about 20 ms; larger saves more and runs the sound card's
+  samples in hand down.
 - FM: a rounder circle is no proof of better sound (any filter rounds noise, and trimming a weak
   subcarrier leaves a perfect circle too). Judge by the composite's empty stretches, both of them:
   a Crosby subcarrier reaches into the upper one. On Crosby the canceller costs the subcarrier a

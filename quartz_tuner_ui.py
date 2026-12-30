@@ -112,6 +112,12 @@ display shows above them
                     deviation. SSB 1.8, 2.4, 2.7, 3.0 kHz; CW 250, 500, 1000, 2400 Hz;
                     sync AM 3, 4.5, 6, 8 kHz. Each mode remembers its own. AM fades in
                     over a second when it starts.
+    SCA             some FM stations send another program on a subcarrier, at 67 or 92 kHz: a
+                    reading service, a second language, background music. When one is there, the
+                    last keys under the display are MAIN, SC67 and SC92: what plays. C steps
+                    through them. Another station goes back to MAIN. It plays in mono; the
+                    meters stay on the station's main program. It takes a strong signal.
+                    (Settings > Reception > SCA de-emphasis: 150 us suits most.)
     Squelch         - / +: narrow FM's squelch, off then levels 1 to 9 (Settings >
                     Reception too; 3 suits most). It keeps the speaker quiet between
                     transmissions.
@@ -172,7 +178,7 @@ Monitor (bottom unit)
 
 Keyboard: Left / Right tune, Shift+Left / Right search, 0 to 9 presets, M memory,
 F / A band (FM, AM), O mono, W the next filter, P power, D or Enter direct frequency entry,
-S signal meter (quality or S units), E enhancements on or off, R record (and stop).
+S signal meter (quality or S units), E enhancements on or off, C the next SCA program, R record (and stop).
 Mouse wheel over the tuner display tunes.
 
 Hand-drawn digits: vfd_0.png ... vfd_9.png in a 'vfd' folder next to this file

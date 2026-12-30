@@ -364,6 +364,8 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
             tb.set_nrsc_deemphasis(self.am_nrsc)
         if tb.has('am_stereo'):
             tb.set_stereo_system(self.am_stereo)
+        if tb.has('sca'):
+            tb.set_sca_deemphasis(self.sca_deemph)
         self._mode_applied = None                      # a new receiver: send it all (a new one can
         self._apply_mode(tb)                           # reuse a gone one's id, so never assume)
 
@@ -548,7 +550,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                        ('w', lambda: self._filter_step(+1, wrap=True)), ('p', self._toggle_power),
                        ('d', self._direct_toggle), ('i', self._addon_window),
                        ('s', self._meter_toggle), ('r', self._rec_key),
-                       ('e', self._toggle_enhance)):
+                       ('e', self._toggle_enhance), ('c', self._sca_key)):
             r.bind(ch, lambda e, fn=fn: fn())
             r.bind(ch.upper(), lambda e, fn=fn: fn())
         self._refresh_vfd(force=True)

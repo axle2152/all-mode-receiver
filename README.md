@@ -37,6 +37,12 @@ as you had it when you press it again.)
   quickly enough to keep up in a moving car, and switches itself in only when it measurably
   helps. It is the hardest work FM asks of the computer (about half of one processor core);
   turning it off in Settings saves that.
+- **SCA: the hidden programs.** Some FM stations carry a second program tucked above their
+  stereo signal, on a subcarrier at 67 or 92 kHz: often a reading service, with newspapers and
+  magazines read aloud for blind listeners, which used to need a special receiver. The radio
+  listens for both all the time. When one is there, MAIN, SC67 and SC92 appear at the end of the
+  Bands & Modes display, and the key under each plays it. These programs are faint by nature, so
+  they need a strong station.
 - **Adaptive filter width.** On a weak station the filter narrows to just the station to cut
   noise. It never narrows on loud music, and strong stations always stay wide.
 - **Smart gain control.** Sets the dongle's gain by whether more gain actually makes the station

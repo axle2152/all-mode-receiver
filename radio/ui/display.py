@@ -306,6 +306,10 @@ class TunerDisplay:
         no RadioText."""
         detail = '' if self.bands_on else self._mode_detail()
         fields, centre, rt = station if self.mode in BP.DATA_MODES else (None, '', '')
+        sca, heard = self._sca()
+        if sca:                                        # a subcarrier's program, and whose it is
+            name = ' '.join(f.strip() for f in (fields[0], fields[2]) if f.strip()) if fields else ''
+            return None, f'SCA {sca} kHz', name if sca in heard else 'NO SUBCARRIER'
         if fields is not None and not any(f.strip() for f in fields):
             fields = None                              # (no name or call letters yet)
         if fields is None and not centre:

@@ -228,6 +228,7 @@ SETTINGS = (
     _flag('dip_hicut', 'dip_hicut', True, head=True),
     _flag('noise_reduction', 'noise_red', True, head=True),
     _plain('badge', 'badge', BADGE_DEFAULT, lambda w, v: v[:24] if isinstance(v, str) else MISSING),
+    _choice('sca_deemph_us', 'sca_deemph', 150, (150, 75)),                  # subcarrier programs (SCA)
     _flag('monitor', 'monitor_on', True),
     _flag('bands', 'bands_on', True),
     _plain('ui_size', 'ui_size', 'fit', _ui_size),

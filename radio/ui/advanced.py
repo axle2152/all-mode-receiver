@@ -534,6 +534,7 @@ class AdvancedWindow:
             ('stereo', 'STEREO', SEG_ON['help'], TIPS['lamp_stereo']),
             ('rds', 'RDS', SEG_ON['help'], TIPS['lamp_rds'])]
             + [(f'data{i}', a.label, SEG_ON['help'], TIPS['lamp_fm_addon']) for i, a in enumerate(data)]
+            + ([('sca', 'SCA', SEG_ON['help'], TIPS['lamp_sca'])] if tb.has('sca') else [])
             + [('echo', 'ECHO FIX', SEG_ON['good'], TIPS['lamp_echo']),
             ('nr', 'NOISE RED', SEG_ON['good'], TIPS['lamp_nr']),
             ('mp', 'MULTIPATH', SEG_ON['fair'], TIPS['lamp_mp']),
@@ -548,6 +549,8 @@ class AdvancedWindow:
         self._lamps.show('rds', tb.rds_synced)
         for i, a in enumerate(data):                      # each lit by its own report
             self._lamps.show(f'data{i}', bool(a.data.get('synced')))
+        sca = tb.sca_heard() if tb.has('sca') else ()
+        self._lamps.show('sca', bool(sca))
         self._lamps.show('echo', tb.eq_active)
         self._lamps.show('nr', nr > 0.5)
         self._lamps.show('mp', tb.eq_gate or mp >= tb.EQ_MP_ON_DB)
@@ -563,6 +566,7 @@ class AdvancedWindow:
             ('dip', 'Static cut', 'help', TIPS['static'], None),
             ('st', 'Stereo', 'help', TIPS['stereo'], None)]
             + [(f'data{i}', m[0], 'help', TIPS['fm_addon'], None) for i, m in meters]
+            + [(f'sca{c}', f'SCA {c} kHz', 'help', TIPS['sca'], None) for c in sca]
             + [('tr', 'Treble', 'help', TIPS['treble'], None),
                ('bw', 'Bandwidth', 'help', TIPS['bw'], None),
                ('mod', 'Modulation', 'limit', TIPS['mod'], 0.75)])
@@ -582,6 +586,9 @@ class AdvancedWindow:
                           f"{100 * tb.current_blend:3.0f}%" if tb.stereo_indicator else 'mono')
         for i, m in meters:
             self._meters.show(f'data{i}', m[1], m[2])
+        for c in sca:
+            pct, cn = tb.sca_level(c)
+            self._meters.show(f'sca{c}', pct / 20, f'{pct:3.0f}%, {cn:.0f} dB')
         self._meters.show('tr', tb.current_treble, f"{100 * tb.current_treble:3.0f}%")
         ifk = tb.if_khz or tb.IF_WIDE_KHZ
         occ = tb.occupied_khz

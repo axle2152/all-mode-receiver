@@ -12,7 +12,7 @@ listeners alike.
 one). Phase 6D, a radio anyone can use, has begun: colour themes, high contrast, colour-blind
 themes and the glow fix are in (December 2026). Next there: larger text in the Settings and
 Advanced windows, then the radio speaking, then voice commands and captions. Then, in whatever
-order the owner picks: SCA on FM (Phase 6), and the rest of Phases 6 and 6B: noise reduction for
+order the owner picks: the rest of Phases 6 and 6B: noise reduction for
 SSB and CW, DCS for narrowband FM, and cancelling AM's neighbours either side. Phases 0 to 5 are
 done (regions and tuning steps in December 2026; the split layout for small screens is the one
 left), and Phase 6's HF and narrowband FM receivers and blankers.
@@ -780,7 +780,7 @@ the monitor, and modes on the tuner.
   2.5 kHz) and an Advanced dashboard. Still to come: AUTO width, DCS. To try on the bench:
   squelch levels against real stations, the AGC's targets, and 750 us against what local
   repeaters send.
-- [ ] SCA: the subcarriers some FM stations send above their stereo signal, at 67 and 92 kHz
+- [x] SCA: the subcarriers some FM stations send above their stereo signal, at 67 and 92 kHz
   (asked for in December 2026). Two NPR stations near the owner send them, to test on. On public
   stations an SCA is often a radio reading service: newspapers and magazines read aloud for
   blind and print-impaired listeners, who used to need a special receiver to hear it. So this
@@ -812,6 +812,16 @@ the monitor, and modes on the tuner.
        channel filter (+/-100 kHz) trims the outer sidebands of the 92 kHz one: measure that,
        and widen it for SCA if it helps.
   - Some subcarriers carry data, not audio: the radio should say so rather than play the noise.
+  - Done December 2026 (radio/fm/sca.py, tests/test_sca.py), on simulated stations; the owner's two
+    still to try. MAIN, SC67 and SC92 on the Bands & Modes unit when one is there (C steps
+    through them), an SCA lamp and meters in Advanced, de-emphasis 150 or 75 us in Settings. At 40 dB
+    C/N the 67 kHz program is about 34 dB over its noise and the 92 kHz one 27; at 24 dB, 26 and 14. The
+    channel filter opens from +/-100 to 110 kHz while one plays (1 to 2 dB better). An echo that
+    loses the 67 kHz one altogether is put right by the canceller, on AUTO. No false finds in the
+    owner's five recordings, none of which carries an SCA. The hiss reduction (radio/nr.py) is told
+    the noise from the composite's empty stretches.
+  - Still to do: say so when a subcarrier carries data, not audio (it needs a real one to learn
+    from; today it would play as noise), and an SCA transmitter for the HackRF.
   - Tested as Crosby and BTSC are: a pretend station with both SCAs through the real FM
     receiver. Measure each SCA's separation from the main audio, from RDS and from the other
     SCA, and its noise against C/N. Then the owner's two stations, and an SCA transmitter for the
@@ -1136,6 +1146,10 @@ helpers were missing. None of the three clips.
   an echo added to the recording (20 us, 6 dB down) it's worth it: without the canceller the radio
   blends to mono. So AUTO now comes in on Crosby too, but only when it takes 3 dB off the noise.
 - [x] The Enhance key (the owner's): every enhancement off at once, on any band, and back as set.
+- [x] FM's CPU: the blocks after the echo canceller, static cut and noise reduction are woken every
+  20 ms, not every 5 to 10. Most of FM's CPU was GNU Radio's waking of a hundred blocks: 80% of a
+  core became about 54 (the helpers aside), the sound card still about 150 ms ahead. Putting Crosby's
+  and BTSC's decoders to sleep on pilot stereo was the idea first; it would have saved about 6.
 - [ ] FM's AGC stops at 19.7 dB of gain, too little for a weak station: 97.1 came in at -24 to
   -37 dBFS, and 104.9 in a second recording at -41 to -48, with the noise floor set by the dongle's
   8 bits, not the air (both at that limit)

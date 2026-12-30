@@ -57,7 +57,7 @@ def time_python_blocks():
     for mod in (radio.agc, radio.blanker, radio.fm.blocks, radio.fm.rds, radio.hum, radio.meters,
                 radio.nr, radio.sync):
         for cls in vars(mod).values():
-            if isinstance(cls, type) and issubclass(cls, gr.sync_block) and 'work' in vars(cls):
+            if isinstance(cls, type) and issubclass(cls, (gr.sync_block, gr.decim_block)) and 'work' in vars(cls):
                 def work(self, i, o, _w=cls.work, _n=cls.__name__):
                     t = time.thread_time()
                     r = _w(self, i, o)

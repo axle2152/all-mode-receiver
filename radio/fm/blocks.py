@@ -1,17 +1,25 @@
 """
 radio/fm/blocks.py - the FM receiver's own GNU Radio blocks
 ===========================================================
-_EchoBlock (the echo canceller, echo.py), _StaticBlock (static cut, static.py) and _NoiseReducer
-(spectral noise reduction).
+_EchoBlock (the echo canceller, echo.py), _StaticBlock (static cut, static.py), _ScaBlock (the
+subcarriers' programs, sca.py) and _NoiseReducer (spectral noise reduction).
 """
 import math
 
 import numpy as np
 from gnuradio import gr
 
+from ..nr import NoiseReducerCore
 from .echo import EchoCanceller
 from .helper import Helper
+from .sca import ScaDecoder
 from .static import StaticRemover
+
+# How much each Python block takes a call, about 20 ms: every block after it is woken that often,
+# and GNU Radio waking a hundred blocks (each a thread) costs more than their work. At 5 to 10 ms
+# a call the FM receiver took 80% of a core; at 20, 54%. At 40 ms, 43%, but the sound card's
+# samples in hand fell from 175 ms to under 100 (at 20: about 150).
+ECHO_HOPS, STATIC_HOPS, NR_HOPS = 10, 2, 4
 
 
 class _EchoBlock(gr.sync_block):
@@ -21,7 +29,7 @@ class _EchoBlock(gr.sync_block):
     def __init__(self, rate):
         gr.sync_block.__init__(self, "fm_echo", [np.complex64], [np.complex64])
         self.latency = EchoCanceller.MAIN + 3 * EchoCanceller.HOP // 2
-        self.set_output_multiple(5 * EchoCanceller.HOP)     # whole hops: 10 ms a call
+        self.set_output_multiple(ECHO_HOPS * EchoCanceller.HOP)     # whole hops: 20 ms a call
         self.helper = Helper('echo', 5 * EchoCanceller.HOP)
         self.mode, self.wide = 'auto', False
         self._past = np.zeros(self.latency, np.complex64)
@@ -69,7 +77,7 @@ class _StaticBlock(gr.sync_block):
         gr.sync_block.__init__(self, "fm_static", [np.complex64, np.float32], [np.float32] * 2)
         c = StaticRemover
         self.latency = c.N - c.HOP + c.N2 - c.HOP2
-        self.set_output_multiple(c.HOP)
+        self.set_output_multiple(STATIC_HOPS * c.HOP)               # 17 ms
         self.helper = Helper('static', 4 * c.HOP)
         self.enabled = True
         self._past = np.zeros(self.latency, np.float32)
@@ -107,6 +115,30 @@ class _StaticBlock(gr.sync_block):
         return n
 
 
+class _ScaBlock(gr.decim_block):
+    """SCA (sca.py) in the flowgraph: the composite in at 240 ksps, the selected subcarrier's program
+    out at 48 (silence with none). It always listens for both."""
+
+    def __init__(self, rate):
+        gr.decim_block.__init__(self, "fm_sca", [np.float32], [np.float32], ScaDecoder.DEC)
+        self.set_output_multiple(960)                               # 20 ms
+        self.core = ScaDecoder(rate, NoiseReducerCore(rate // ScaDecoder.DEC, 1))
+        self.want, self.deemph_us, self.fresh = None, self.core.deemph_us, False
+
+    def work(self, input_items, output_items):
+        c = self.core                               # (asked from other threads, done in this one)
+        if self.fresh:
+            self.fresh = False
+            c.reset()
+        if self.want != c.selected:
+            c.select(self.want)
+        if self.deemph_us != c.deemph_us:
+            c.set_deemphasis(self.deemph_us)
+        out = output_items[0]
+        out[:] = c.process(input_items[0][:len(out) * c.DEC])
+        return len(out)
+
+
 class _NoiseReducer(gr.sync_block):
     """Spectral noise reduction for L+R and L-R (inputs: MPX reference, L-R
     reference, L+R audio, L-R audio; outputs: cleaned L+R, L-R). Per-bin SNR comes
@@ -121,6 +153,7 @@ class _NoiseReducer(gr.sync_block):
     def __init__(self, n, rate, alpha=0.98, close_ms=100.0):
         gr.sync_block.__init__(self, "fm_nr", [np.float32] * 4, [np.float32] * 2)
         self.n, self.hop, self.alpha = n, n // 4, alpha
+        self.set_output_multiple(NR_HOPS * self.hop)                # 21 ms
         self.a_close = 1 - math.exp(-(n // 4) / rate * 1000.0 / close_ms)
         k = np.arange(n)
         self.w = np.sqrt(0.5 - 0.5 * np.cos(2 * np.pi * k / n))     # sqrt periodic Hann

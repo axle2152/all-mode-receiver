@@ -126,6 +126,8 @@ class Receiver(gr.top_block):
     #   'fm_helpers'    set_enhancements(blend, hicut), set_dip_hicut(on), set_noise_reduction(on)
     #   'echo'          the echo canceller: set_eq_mode(mode), eq_taps()
     #   'fm_bandwidth'  broadcast FM's filter: set_if_mode('auto' | 'wide' | 'narrow')
+    #   'sca'           set_sca(None | 67 | 92), sca (what plays), sca_heard() (those there),
+    #                   sca_level(ch), set_sca_deemphasis(us): programs on FM's subcarriers
     #   'fm_deemphasis' set_deemphasis(us): broadcast FM's de-emphasis, 75 (the Americas) or 50
     #   'am_width'      set_auto_ceiling(hz), set_if_mode('auto' | 'fixed'), set_wide(on)
     #   'am_stereo'     set_stereo_system('auto' | 'cquam' | 'kahn'), set_stereo_blend(on)

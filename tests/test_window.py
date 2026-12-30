@@ -106,6 +106,7 @@ def child(appdir, band, fonts, secs):
                         and after[1 - mine] == before[1 - mine]):
                     problems.append(f'Settings: clicking {name} went {before} -> {after}')
         enhance_checks(problems)
+        sca_checks(problems)
         # Settings > Panel > Finish: all three panels redrawn in it, the printing to match, saved
         import json
         from radio.ui.theme import FINISHES
@@ -177,6 +178,49 @@ def child(appdir, band, fonts, secs):
             problems.append(f'Enhance on again: {look()}, was {was}')
         app.am_restore = False
         app._apply_enhancements(tb)
+
+    def sca_checks(problems):
+        """Broadcast FM's subcarrier programs: no keys for them until one is there; then MAIN and that
+        one's, which plays it; C steps round; the displays say so; the de-emphasis setting."""
+        tb = app.tb
+        rows = lambda: app._menu_state()['rows']
+        there = tb.sca_dec.core.there
+        app.menu_group = 'broadcast'
+        if 'MAIN' in rows()[3] or 'SCA' in rows()[2] or len(app._menu_items()) > 4:
+            problems.append(f'SCA: with none there the display has {rows()[2:]}')
+        app._sca_key()
+        if tb.sca is not None:
+            problems.append('SCA: C chose one that is not there')
+        there[67] = True
+        labels = [lab for lab, _, _ in app._menu_items()]
+        if labels[-3:] != ['MAIN', 'SC67', ''] or len(labels) != 10 or 'SCA HERE: 67' not in rows()[2]:
+            problems.append(f'SCA: 67 there gave keys {labels}, {rows()[2]!r}')
+        app._soft(8)
+        st, tuner = app._menu_state(), app._text_lines(tb, app._rds_fields(tb, time.monotonic()))
+        cur = st['cursor']
+        if (tb.sca, tuner[1], st['rows'][3][cur[0]:cur[0] + cur[1]]) != (67, 'SCA 67 kHz', 'SC67') \
+                or 'PLAYING SCA 67' not in st['rows'][2]:
+            problems.append(f'SCA: its key gave {tb.sca}, tuner {tuner}, {st}')
+        there[67] = False                               # it goes: still chosen, and says so
+        if app._text_lines(tb, (None, '', ''))[2] != 'NO SUBCARRIER' or 'SC67' not in rows()[3]:
+            problems.append('SCA: gone, but the display does not say so')
+        there[67] = there[92] = True
+        steps = []
+        for _ in range(3):
+            app._sca_key()
+            steps.append(tb.sca)
+        if steps != [92, None, 67]:
+            problems.append(f'SCA: C went {steps}')
+        app._soft(7)
+        there[67] = there[92] = False
+        if tb.sca is not None:
+            problems.append('SCA: MAIN did not go back')
+        app._sca_var.set(75)
+        app._sca_changed()
+        if (app.sca_deemph, tb.sca_dec.deemph_us) != (75, 75.0):
+            problems.append(f'SCA de-emphasis: {app.sca_deemph}, receiver {tb.sca_dec.deemph_us}')
+        app._sca_var.set(150)
+        app._sca_changed()
 
     def am_enhance():
         n = len(problems)

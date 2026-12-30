@@ -140,6 +140,14 @@ class SettingsWindow:
                                command=self._if_changed, **rb)
             w.pack(side=tk.LEFT, padx=1)
             tips.bind(w, TIPS['sw_bw'])
+        if band_has('FM', 'sca'):
+            r = row(t, 'SCA DE-EMPHASIS')
+            self._sca_var = tk.IntVar(value=self.sca_deemph)
+            for us in (150, 75):
+                w = tk.Radiobutton(r, text=f'{us} \u00b5s', value=us, variable=self._sca_var, width=7,
+                                   command=self._sca_changed, **rb)
+                w.pack(side=tk.LEFT, padx=1)
+                tips.bind(w, TIPS['sca_deemph'])
         r = row(t, 'AM DE-EMPHASIS')
         self._nrsc_var = tk.BooleanVar(value=self.am_nrsc)
         w = tk.Checkbutton(r, text='NRSC-1 (modified 75 \u00b5s)', variable=self._nrsc_var,
@@ -882,6 +890,12 @@ class SettingsWindow:
             self.tb.set_enhancements(blend=self._enh('blend_on'), hicut=self._enh('hicut_on'))
         if self.tb is not None and self.tb.has('echo'):
             self.tb.set_eq_mode(self._enh('eq_mode'))
+        self._save_settings()
+
+    def _sca_changed(self):
+        self.sca_deemph = int(self._sca_var.get())
+        if self.tb is not None and self.tb.has('sca'):
+            self.tb.set_sca_deemphasis(self.sca_deemph)
         self._save_settings()
 
     def _fm_assist_changed(self):

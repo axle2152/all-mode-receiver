@@ -16,6 +16,8 @@ MENU_GROUPS = (('broadcast', 'Broadcast'), ('shortwave', 'Shortwave'), ('amateur
 # neighbours (the dot matrix's 50 columns, 18 px apart at 100%)
 MENU_LABEL = {'AIR': 'AIR', 'MARINE': 'MAR', 'WX': 'WX', 'PUBLIC': 'POL', 'FRS': 'FRS', 'MURS': 'MURS',
               'PMR446': 'PMR', 'CBUK': 'UKCB'}
+SCA_SOFT = ((None, 'MAIN'), (67, 'SC67'), (92, 'SC92'))     # broadcast FM: what plays, the station's
+                                                            # program or one on a subcarrier
 MODE_SOFT = (('AM', 'AM'), ('SAM_U', 'SAMU'), ('SAM_L', 'SAML'), ('FM', 'FM'), ('NFM', 'NFM'),
              ('NFM2', 'NFMN'), ('USB', 'USB'), ('LSB', 'LSB'), ('CW', 'CW'))
 MORE = 'MORE'                           # the last key of a long group's page: the next page

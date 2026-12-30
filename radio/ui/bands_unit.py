@@ -10,7 +10,7 @@ from PIL import ImageTk
 from .constants import AM_WIDTHS, AM_WIDTHS_9
 from . import bandplan as BP
 from .theme import MENU_COLS, N_SOFT
-from .tables import MENU_GROUPS, MENU_LABEL, MODE_GLOSSARY, MODE_SOFT, MORE
+from .tables import MENU_GROUPS, MENU_LABEL, MODE_GLOSSARY, MODE_SOFT, MORE, SCA_SOFT
 
 
 class BandsUnit:
@@ -142,11 +142,52 @@ class BandsUnit:
         items = [(MENU_LABEL.get(b.key, b.label), (lambda key=b.key: self._band_key(key)), b.key)
                  for b in BP.BANDS if b.group == g]
         if len(items) <= N_SOFT:
-            return items
+            return items + self._sca_items(N_SOFT - len(items))
         per = N_SOFT - 1
         pages = [items[i:i + per] for i in range(0, len(items), per)]
         self.menu_page %= len(pages)
         return pages[self.menu_page] + [(MORE, self._menu_more, None)]
+
+
+    def _sca(self):
+        """(the subcarrier playing, or None; those there) on broadcast FM; (None, ()) elsewhere."""
+        tb = self.tb
+        if tb is None or self.band != 'FM' or not tb.has('sca'):
+            return None, ()
+        return tb.sca, tb.sca_heard()
+
+
+    def _sca_items(self, room):
+        """The last soft keys, on a station with a subcarrier program: MAIN, and each one there."""
+        playing, heard = self._sca()
+        if self.menu_group != BP.band(self.bandkey).group or not (heard or playing):
+            return []
+        keys = [(lab, (lambda c=c: self._sca_play(c)), f'sca{c}') if c in (None, playing) or c in heard
+                else ('', lambda: None, None) for c, lab in SCA_SOFT]
+        return [('', lambda: None, None)] * (room - len(keys)) + keys
+
+
+    def _sca_play(self, channel):
+        """Play a subcarrier's program (67, 92), or the station's own again (None)."""
+        tb = self.tb
+        if not self.power_on or tb is None or not tb.has('sca'):
+            return
+        tb.set_sca(channel)
+        self._message(f'SCA {channel} kHz' if channel else 'MAIN PROGRAM')
+        self._refresh_keys()
+
+
+    def _sca_key(self):
+        """C on the keyboard: the next of the station's programs, main, 67, 92, of those there."""
+        playing, heard = self._sca()
+        if self.band != 'FM':
+            self._message('SCA: BROADCAST FM ONLY')
+            return
+        ring = [None] + [c for c, _ in SCA_SOFT if c and (c in heard or c == playing)]
+        if len(ring) == 1:
+            self._message('NO SCA HERE')
+            return
+        self._sca_play(ring[(ring.index(playing) + 1) % len(ring)])
 
 
     def _menu_more(self):
@@ -263,6 +304,11 @@ class BandsUnit:
             level = self.squelch_level if self.squelch_on else 0
             sql = f"SQUELCH {'#' * level}{'-' * (9 - level)} {level}" if level else 'SQUELCH OFF'
             text = text.ljust(MENU_COLS - len(sql)) + sql
+        if self.band == 'FM':
+            playing, heard = self._sca()
+            if playing or heard:
+                sca = f'PLAYING SCA {playing}' if playing else 'SCA HERE: ' + ' '.join(str(c) for c in heard)
+                text = text.ljust(MENU_COLS - len(sca)) + sca
         return text[:MENU_COLS]
 
 
@@ -284,10 +330,11 @@ class BandsUnit:
         status = self._fit_row([name, self._mode_detail(), step])
         here = self.mode if self.menu_group == 'mode' else self.bandkey
         w = MENU_COLS // N_SOFT                         # the cells over each key
-        labels, cursor = '', None
+        labels, cursor, sca = '', None, self._sca()[0]
         for lab, _, ident in self._menu_items():
             cell = lab[:w - 1].center(w)
-            if ident == here:                           # underlined: the band or mode in use
+            if ident is not None and ident == (f'sca{sca}' if sca else here):    # underlined: the band,
+                # the mode or the subcarrier in use
                 cursor = (len(labels) + len(cell) - len(cell.lstrip()), len(lab[:w - 1]))
             labels += cell
         return {'rows': [status, self._menu_info(), self._menu_filter_row(), labels], 'cursor': cursor}

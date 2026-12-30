@@ -249,6 +249,15 @@ TIPS = dict(
           "WIDE leaves the whole channel open; NARROW holds it at \u00b135 kHz, for a weak station "
           "beside a strong one. This isn't narrowband FM (ham, NOAA weather), which will be a mode of "
           "its own. AM has its own width setting below.",
+    sca_deemph="The programs some FM stations send on subcarriers (SCA: reading services, second "
+               "languages, background music). 150 \u00b5s is the usual treble boost to undo; if one sounds "
+               "muffled, try 75. MAIN, SC67 and SC92 under the Bands & Modes display choose what plays, "
+               "on a station that has one; C steps through them.",
+    lamp_sca="A program on a subcarrier (SCA) is there: MAIN, SC67 and SC92 under the Bands & Modes "
+             "display choose what plays.",
+    sca="How much of the station's modulation the subcarrier takes (about 10% is usual), and how far "
+        "it stands over the noise up there. An SCA needs a much stronger station than stereo does: "
+        "under about 10 dB it's noisy.",
     bars="Overall reception, strength and quality together, like the bars on a phone. "
          "Five bars is a clean, strong station; one bar is barely there.",
     rds_ps="The station's name as it sends it over RDS (some stations scroll it), with the call "

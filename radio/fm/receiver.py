@@ -34,6 +34,10 @@ Echo canceller (radio/fm/echo.py)
     with and without it, not by the circle, which any filter flatters: used only when that
     falls (auto), on demand (on), or never (off); switching is a short crossfade, so no clicks.
 
+SCA (radio/fm/sca.py)
+    The programs some stations send on subcarriers at 67 and 92 kHz: listened for all the time,
+    played in place of the main program when chosen (set_sca).
+
 Static cut (radio/fm/static.py)
     Rebuilds the composite where a fade or a notch made the demodulator click, and turns down
     each band of L+R and L-R by the noise measured there in the same few milliseconds.
@@ -71,7 +75,7 @@ from gnuradio.filter import firdes
 from .. import meters as rx_meters
 from .. import devices
 from ..receiver import Receiver, _gain_table
-from .blocks import _EchoBlock, _NoiseReducer, _StaticBlock
+from .blocks import _EchoBlock, _NoiseReducer, _ScaBlock, _StaticBlock
 from .rds import RdsDecoder
 
 W = filter.window.WIN_HAMMING          # the MPX, RDS and audio filters' window
@@ -87,7 +91,8 @@ def smoothstep(x, lo, hi):
 
 class FMStereoReceiver(Receiver):
     BAND = 'FM'
-    FEATURES = frozenset({'mono', 'fm_helpers', 'echo', 'fm_bandwidth', 'rds', 'fm_deemphasis'})
+    FEATURES = frozenset({'mono', 'fm_helpers', 'echo', 'fm_bandwidth', 'rds', 'fm_deemphasis',
+                          'sca'})
     SEEK_MIN_DB = 6.0                # seek stops, and TUNED lights, this far over the noise (dB)
 
     # ------------------------------------------------------------------
@@ -127,6 +132,8 @@ class FMStereoReceiver(Receiver):
     BLEND_SLEW_DOWN   = 20.0   # max blend change per second going down (~70 ms full swing)
     BLEND_SLEW_UP     = 20.0    # and going up
 
+    CHANNEL_HZ        = 100e3  # the channel filter's half-width (-6 dB)...
+    CHANNEL_SCA_HZ    = 110e3  # ...while a subcarrier plays: the 92 kHz one's outer sidebands
     MPX_FULL          = 1.8    # composite units: this much is 75 kHz deviation
     PILOT_ON          = 0.035  # coherent pilot amplitude, MPX units (about 3.9% injection)
     PILOT_OFF         = 0.025
@@ -278,8 +285,8 @@ class FMStereoReceiver(Receiver):
     def _build_channel(self):
         """The channel filter 960 kHz -> 240 kHz (the station sits LO_NUDGE below the LO), the
         equalizer, and the circle C/N of each."""
-        ch_taps = firdes.low_pass(1.0, self.samp_rate, 100e3, 20e3, filter.window.WIN_HAMMING)
-        self.rf_filter = filter.freq_xlating_fir_filter_ccf(self.samp_rate // self.mpx_rate, ch_taps,
+        self.rf_filter = filter.freq_xlating_fir_filter_ccf(self.samp_rate // self.mpx_rate,
+                                                             self._ch_taps(self.CHANNEL_HZ),
                                                              -self.LO_NUDGE, self.samp_rate)
         # (time-domain FIR: its taps can change without dropping samples;
         # GNU Radio's FFT filter loses its overlap buffer on every set_taps)
@@ -304,6 +311,10 @@ class FMStereoReceiver(Receiver):
         self.ch_pack  = blocks.float_to_complex(1)
         self.circ_probe = blocks.probe_signal_c()
 
+    def _ch_taps(self, hz):
+        """The channel filter, +/- hz."""
+        return firdes.low_pass(1.0, self.samp_rate, hz, 20e3, filter.window.WIN_HAMMING)
+
     def _build_demod(self):
         """FM demodulation (scale kept from the original so listening level matches), static
         cut, noise reduction, and the measuring demodulator."""
@@ -312,6 +323,8 @@ class FMStereoReceiver(Receiver):
         self.static = _StaticBlock(self.mpx_rate)    # out: the composite without its static; as it was
         self.static.enabled = self.DIP_HICUT
         self.static_raw = blocks.null_sink(gr.sizeof_float)
+        self.sca_dec = _ScaBlock(self.mpx_rate)      # a subcarrier's program, at the audio rate...
+        self.sca_l, self.sca_r = blocks.multiply_const_ff(0.0), blocks.multiply_const_ff(0.0)   # ...its volume
         nr_taps = firdes.low_pass(1.0, self.mpx_rate, 22800, 1200, filter.window.WIN_HAMMING)   # to 22 kHz
         self.nr_ref_m = filter.fir_filter_fff(self.mpx_rate // self.audio_rate, nr_taps)
         self.nr_ref_s = filter.fir_filter_fff(self.mpx_rate // self.audio_rate, nr_taps)
@@ -630,6 +643,9 @@ class FMStereoReceiver(Receiver):
         for i, out in enumerate((self.nr_l, self.nr_r)):
             c((self.nr, 0), (out, 0))
             c((self.nr, 1), (out, 1))
+        c((self.static, 1), self.sca_dec)        # the composite with its static: SCA sits above the main
+        c(self.sca_dec, self.sca_l, (self.nr_l, 2))     # program, and stands in for it here
+        c(self.sca_dec, self.sca_r, (self.nr_r, 2))
         for idx, ch in enumerate(("l", "r")):
             self._connect_tone(getattr(self, f"nr_{ch}"), ch, idx)
 
@@ -697,6 +713,7 @@ class FMStereoReceiver(Receiver):
         self._snr_inst     = deque(maxlen=20)   # per-snapshot SNR, last ~2 s
         self._q_win        = deque()          # (t, q) for the smart release
         self.dip_hicut     = self.DIP_HICUT
+        self.sca           = None             # the subcarrier playing (67, 92), or None: the main program
         self.noise_reduction = self.NOISE_REDUCTION
         self._dev_snaps    = deque(maxlen=25) # (program RMS deviation kHz, L-R share), ~5 s
         self._dev_last     = None
@@ -881,6 +898,8 @@ class FMStereoReceiver(Receiver):
             if self._muted:
                 self.vol_gain_l.set_k(0.0)
                 self.vol_gain_r.set_k(0.0)
+                self.sca_l.set_k(0.0)
+                self.sca_r.set_k(0.0)
 
     def _deemph_taps(self, us):
         """A first-order de-emphasis (time constant `us` microseconds) at mpx_rate, by the bilinear
@@ -917,6 +936,35 @@ class FMStereoReceiver(Receiver):
                 self.eq_mode = mode
                 self.echo.mode = mode
 
+    SCA_STAY_HZ = 50e3               # a retune further than this goes back to the main program
+
+    def set_sca(self, channel):
+        """Play the program on a subcarrier, 67 or 92 (kHz), in place of the main one; None: the main one.
+        The channel filter opens a little and the IF filter stays wide meanwhile."""
+        with self._lock:
+            channel = channel if channel in self.sca_dec.core.CHANNELS else None
+            if channel == self.sca:
+                return
+            self.sca = self.sca_dec.want = channel
+            self.rf_filter.set_taps(self._ch_taps(self.CHANNEL_HZ if channel is None else self.CHANNEL_SCA_HZ))
+            self._if_apply(self.IF_NARROW_KHZ if self.if_mode == 'narrow' else self.IF_WIDE_KHZ)
+
+    def set_sca_deemphasis(self, us):
+        """150 us (usual for an SCA) or 75."""
+        self.sca_dec.deemph_us = float(us)
+
+    def sca_heard(self):
+        """The subcarriers there now, as (67, 92), (67,)... None on a station that uses the composite for
+        a stereo add-on's system."""
+        if isinstance(self._stereo_source(), dict):
+            return ()
+        return tuple(c for c, there in self.sca_dec.core.there.items() if there)
+
+    def sca_level(self, channel):
+        """(injection in percent of 75 kHz, dB over the noise in its own width)."""
+        c = self.sca_dec.core
+        return c.level[channel], c.cn_db[channel]
+
     def eq_reset(self):
         """The echo canceller starts clean."""
         self.echo.restart()
@@ -940,7 +988,10 @@ class FMStereoReceiver(Receiver):
     def set_freq(self, freq):
         with self._lock:
             now = time.monotonic()
+            if self.sca is not None and abs(freq - self.freq) > self.SCA_STAY_HZ:
+                self.set_sca(None)
             self.freq = freq
+            self.sca_dec.fresh = True
             self.src.set_center_freq(self.rf_freq(freq) + self.LO_NUDGE)
             self._tune_cnr = []
             self.rds.request_reset()
@@ -985,6 +1036,7 @@ class FMStereoReceiver(Receiver):
 
     def set_noise_reduction(self, on):
         self.noise_reduction = bool(on)
+        self.sca_dec.core.nr_on = self.noise_reduction
 
     @property
     def nr_reduction_db(self):
@@ -1054,6 +1106,8 @@ class FMStereoReceiver(Receiver):
         return [float(v) for v in h]
 
     def _if_apply(self, khz):
+        if self.sca is not None:              # a subcarrier needs the whole channel
+            khz = self.IF_WIDE_KHZ
         self._if_cur = khz
         self.if_khz = khz
         self.if_filter.set_taps(self._if_taps(khz))
@@ -1112,7 +1166,7 @@ class FMStereoReceiver(Receiver):
         else:
             self._edge_hold = max(float(edge), self._edge_hold - 0.25 * self.IF_EDGE_DECAY)
         self.occupied_khz = self._edge_hold
-        if self.if_mode == 'wide':
+        if self.if_mode == 'wide' or self.sca is not None:
             tgt = self.IF_WIDE_KHZ
         elif self.if_mode == 'narrow':
             tgt = self.IF_NARROW_KHZ
@@ -1425,15 +1479,18 @@ class FMStereoReceiver(Receiver):
         self.treble_lp_scale_l.set_k(1.0 - self.current_treble)
         self.treble_lp_scale_r.set_k(1.0 - self.current_treble)
         vk = 0.0 if self._muted else self.current_vol
-        self.vol_gain_l.set_k(vk * self._out_gain[0])
-        self.vol_gain_r.set_k(vk * self._out_gain[1])
+        main = vk if self.sca is None else 0.0
+        self.vol_gain_l.set_k(main * self._out_gain[0])
+        self.vol_gain_r.set_k(main * self._out_gain[1])
+        self.sca_l.set_k((vk - main) * self._out_gain[0])
+        self.sca_r.set_k((main - vk) * self._out_gain[1])     # (subtracted, in the right channel's sum)
         return src
 
     def _ctl_indicator(self, now, src):
         """The STEREO indicator with hysteresis and dwell: lit while any stereo is blended in;
         INDICATOR_ON/OFF at 0 = pilot only."""
         want = self._ind_on
-        if src is None or self.current_blend < self.INDICATOR_OFF:
+        if src is None or self.sca is not None or self.current_blend < self.INDICATOR_OFF:
             want = False
         elif self.current_blend >= self.INDICATOR_ON:
             want = True
