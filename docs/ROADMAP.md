@@ -1123,6 +1123,10 @@ helpers were missing. None of the three clips.
   owner's Windows 11 laptop FM dropped out on battery with the window in the background. Windows
   spares processes that play sound, but the two helpers play none, so it probably slowed them;
   now every process of the radio's asks for full speed (`radio/winpower.py`). To confirm there.
+- [x] Static cut a shade gentler: the owner found it worked well but took some of the level with
+  the static. On weak signals it did (up to 3 dB off the stereo, 2 off the treble, in the worst
+  moments): its gain went for the least error, which turns program down with noise. Now it keeps a
+  band as loud as its program was, and only falls away where there's hardly any program.
 - [ ] FM's AGC stops at 19.7 dB of gain, too little for a weak station: 97.1 came in at -24 to
   -37 dBFS with the noise floor set by the dongle's 8 bits, not the air
 

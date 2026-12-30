@@ -180,6 +180,13 @@ def main():
     a, b = error_db(m, x, 4000, 15000), error_db(r, x, 4000, 15000, late=st.delay)
     check('constant static: the top end 3 dB better or more', b[0] < a[0] - 3 and st.activity > 0.1,
           f'error {a[0]:.1f} -> {b[0]:.1f} dB, taking off {100 * st.activity:.0f}%')
+    n = min(len(r) - st.delay, len(x))
+    sent, got = band(x[:n], 23000, 53000)[FS:], band(r[st.delay:][:n], 23000, 53000)[FS:]
+    k = 10 * np.log10(max(np.dot(got, sent) / np.dot(sent, sent), 1e-3)) * 2
+    check('and the stereo program kept within 2 dB of its level', abs(k) < 2.0, f'{k:+.1f} dB')
+    g = StaticRemover()._gain(np.array([0.05, 0.5, 0.9]))
+    check('level kept where there is program, static cut where not', g[0] < 0.05 and g[1] > 0.6 and g[2] > 0.9,
+          f'gains {g.round(2)} for 5, 50, 90% program')
 
     z = air(x, ((0, 1),), 40, steady=1.0)
     dip = np.ones(len(z))
