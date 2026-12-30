@@ -622,7 +622,7 @@ class AMReceiver(ChannelReceiver):
         self.channel_dbfs, self.composite_dbfs, self.clip_pct = -100.0, -100.0, 0.0
         self.pilot_level, self.pilot_ratio_db = 0.0, -99.0
         self.pilot_on, self.stereo_indicator = False, False
-        self.wide, self.force_mono = False, False
+        self.wide, self.force_mono, self.stereo_blend = False, False, True
         self.stereo_mode, self.stereo_system, self.pilot_hz = 'auto', 'cquam', 25   # auto: by the pilot
         self.detector, self.sync_k, self.sync_want = 'auto', 0.0, False   # envelope / synchronous
         self._sync_amps, self._fade_until, self._sync_t = [], -1e9, None
@@ -1030,6 +1030,10 @@ class AMReceiver(ChannelReceiver):
     def set_force_mono(self, on):
         """Mono: ignore the C-QUAM stereo (the blend goes to mono, STEREO goes out)."""
         self.force_mono = bool(on)
+
+    def set_stereo_blend(self, on):
+        """Blend toward mono as the signal gets noisy, or (off) full stereo whenever the pilot is there."""
+        self.stereo_blend = bool(on)
 
     def set_if_mode(self, mode):
         """'auto': the filter narrows by itself on noise and loud neighbours, never wider
@@ -1499,7 +1503,7 @@ class AMReceiver(ChannelReceiver):
         tb = 0.0
         if self.pilot_on and self._cnr_slow is not None and not self.force_mono:
             tb = (self._cnr_slow - self.STEREO_MONO_DB) / (self.STEREO_FULL_DB - self.STEREO_MONO_DB)
-            tb = min(max(tb, 0.0), 1.0)
+            tb = min(max(tb, 0.0), 1.0) if self.stereo_blend else 1.0
         self.current_blend += max(-0.04, min(0.04, tb - self.current_blend))
         self.blend_k.set_k(self.current_blend)
         self.glitch.core.counting = self.current_blend > 0     # a glitch is news only in stereo

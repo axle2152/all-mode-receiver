@@ -48,6 +48,11 @@ Tuner (top unit)
                     narrow FM 500 Hz, FM 5 kHz); the next ordinary step comes back onto them
     Mono            latching Stereo key, both bands: FM mono, or AM with the
                     C-QUAM stereo ignored
+    Enhance         latching, every band: down, the radio's enhancements work as Settings
+                    has them; up, none of them do, and you hear the station as it arrives
+                    (no stereo blend, treble cut, noise reduction, static cut, echo
+                    canceller, filters narrowing by themselves, synchronous detection on AM
+                    broadcasts, AM enhancer, hum filter or blankers). The settings are kept.
     Direct          direct frequency entry, down while you type:
                     then digits (preset keys, keyboard or keypad),
                     Enter to tune, Esc to cancel, Backspace to correct. FM: 885 =
@@ -167,7 +172,7 @@ Monitor (bottom unit)
 
 Keyboard: Left / Right tune, Shift+Left / Right search, 0 to 9 presets, M memory,
 F / A band (FM, AM), O mono, W the next filter, P power, D or Enter direct frequency entry,
-S signal meter (quality or S units), R record (and stop).
+S signal meter (quality or S units), E enhancements on or off, R record (and stop).
 Mouse wheel over the tuner display tunes.
 
 Hand-drawn digits: vfd_0.png ... vfd_9.png in a 'vfd' folder next to this file

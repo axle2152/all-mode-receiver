@@ -105,6 +105,7 @@ def child(appdir, band, fonts, secs):
                 if not (isinstance(after[mine], bool) and after[mine] == (not before[mine])
                         and after[1 - mine] == before[1 - mine]):
                     problems.append(f'Settings: clicking {name} went {before} -> {after}')
+        enhance_checks(problems)
         # Settings > Panel > Finish: all three panels redrawn in it, the printing to match, saved
         import json
         from radio.ui.theme import FINISHES
@@ -130,6 +131,59 @@ def child(appdir, band, fonts, secs):
         real_print('INFO Settings clicks:', 'ok' if not problems else '; '.join(problems))
         if band == 'FM':
             device_checks()
+
+    def enhance_checks(problems):
+        """The Enhance key: every enhancement off in the receiver and none of the settings changed; a
+        setting changed meanwhile waits; pressed again, all as set."""
+        import json
+        tb = app.tb
+        if tb is None:
+            problems.append('Enhance: no receiver to try it on')
+            return
+        what = (('blend_enabled', 'hicut_enabled', 'eq_mode', 'dip_hicut', 'noise_reduction', 'if_mode')
+                if band == 'FM' else ('stereo_blend', 'detector', 'restore_on', 'nr_on', 'hum_on', 'if_mode'))
+        none = ((False, False, 'off', False, False, 'wide') if band == 'FM' else
+                (False, 'envelope', False, False, False, 'fixed'))
+        names = ('enhance', 'if_mode') + tuple(app.BYPASSED)
+        look = lambda: tuple(getattr(tb, k) for k in what)
+        app.am_restore = True
+        app._apply_enhancements(tb)
+        was, kept = look(), [getattr(app, k) for k in names[1:]]
+        blank = [a for a, b in zip(was, none) if a == b]
+        if blank:
+            problems.append(f'Enhance: on, the receiver already had {was}')
+        key = next(k for k in app.keys if k.on_press == app._toggle_enhance)
+        saved = lambda: json.load(open(os.path.join(appdir, 'quartz_tuner_settings.json'))).get('enhancements')
+        app._toggle_enhance()
+        if (look(), key.latched(), app._enhance_var.get(), saved()) != (none, False, False, False):
+            problems.append(f'Enhance off: receiver {look()}, key {key.latched()}, saved {saved()}')
+        if [getattr(app, k) for k in names[1:]] != kept:
+            problems.append('Enhance off: changed the settings themselves')
+        if band == 'FM':
+            app._filter_step(+1)
+            if app.if_mode != kept[0] or 'AUTO' in app._filter_text():
+                problems.append(f'Enhance off: Filter wider made {app.if_mode}, reads {app._filter_text()}')
+            app._blend_var.set(False)
+            app._enh_changed()
+            app._blend_var.set(True)
+            app._enh_changed()
+        else:
+            app._amnr_var.set(True)
+            app._am_nr_changed()
+        if look() != none:
+            problems.append(f'Enhance off: a setting got through to the receiver: {look()}')
+        app._toggle_enhance()
+        if (look(), key.latched(), saved()) != (was, True, True):
+            problems.append(f'Enhance on again: {look()}, was {was}')
+        app.am_restore = False
+        app._apply_enhancements(tb)
+
+    def am_enhance():
+        n = len(problems)
+        app._toggle_settings()                          # (its variables are made with the window)
+        enhance_checks(problems)
+        app._toggle_settings()
+        real_print('INFO Enhance on AM:', 'ok' if len(problems) == n else '; '.join(problems[n:]))
 
     def theme_checks(find, drawn, problems):
         """Settings > Colours > Theme: HIGH CONTRAST (every display plain, the panels black, the
@@ -1142,6 +1196,8 @@ def child(appdir, band, fonts, secs):
     if band == 'FM' and not fm_addon:
         root.after(2000, settings_clicks)
     if not (addon or fm_addon):
+        if band == 'AM':
+            root.after(3000, am_enhance)
         root.after(6000, meter_checks)
         done['keys'] = False
         root.after(7500, key_checks)

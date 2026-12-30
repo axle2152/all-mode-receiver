@@ -18,7 +18,9 @@ like. Digital modes are on the way (see [Where it's going](#where-its-going)).
 ### FM
 
 **Listening on weak or difficult stations.** Most SDR programs play FM back exactly as it
-arrives. This one handles a weak or difficult signal the way a good car radio does:
+arrives. This one handles a weak or difficult signal the way a good car radio does. (To hear what
+it's doing for you, press **Enhance**: every enhancement, on any band, goes off at once, and back on
+as you had it when you press it again.)
 
 - **Blend and high-cut.** As a station gets noisy it blends toward mono and rolls off the
   treble, smoothly and only as much as needed, then lets go as soon as the signal recovers. It

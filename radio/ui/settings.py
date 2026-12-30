@@ -108,6 +108,12 @@ class SettingsWindow:
     def _settings_helpers(self, t, kit):
         """Reception: FM's helpers, its echo canceller and bandwidth, and AM's de-emphasis."""
         tips, P, rb, cb, lab, row = kit
+        r = row(t, 'ENHANCEMENTS')
+        self._enhance_var = tk.BooleanVar(value=self.enhance)
+        w = tk.Checkbutton(r, text='On, as set below (the Enhance key). Off: none of them, on any band',
+                           variable=self._enhance_var, command=self._toggle_enhance, **cb)
+        w.pack(side=tk.LEFT)
+        tips.bind(w, TIPS['enhance'])
         r = row(t, 'HELPERS')
         self._blend_var = tk.BooleanVar(value=self.blend_on)
         self._hicut_var = tk.BooleanVar(value=self.hicut_on)
@@ -803,31 +809,31 @@ class SettingsWindow:
     def _blankers_changed(self):
         self.am_ib, self.am_nb = bool(self._ib_var.get()), self._amnb_var.get()
         if self.tb is not None and self.tb.has('blankers'):
-            self.tb.set_blankers(impulse=self.am_ib, noise=self.am_nb)
+            self.tb.set_blankers(impulse=self._enh('am_ib'), noise=self._enh('am_nb'))
         self._save_settings()
 
     def _am_restore_changed(self):
         self.am_restore = bool(self._amrest_var.get())
         if self.tb is not None and self.tb.has('am_restore'):
-            self.tb.set_restore_highs(self.am_restore)
+            self.tb.set_restore_highs(self._enh('am_restore'))
         self._save_settings()
 
     def _am_nr_changed(self):
         self.am_nr = bool(self._amnr_var.get())
         if self.tb is not None and self.tb.has('am_nr'):
-            self.tb.set_noise_reduction(self.am_nr)
+            self.tb.set_noise_reduction(self._enh('am_nr'))
         self._save_settings()
 
     def _am_hum_changed(self):
         self.am_hum = bool(self._amhum_var.get())
         if self.tb is not None and self.tb.has('am_hum'):
-            self.tb.set_hum_filter(self.am_hum)
+            self.tb.set_hum_filter(self._enh('am_hum'))
         self._save_settings()
 
     def _am_detector_changed(self):
         self.am_detector = self._amdet_var.get()
         if self.tb is not None and self.tb.has('am_sync'):
-            self.tb.set_detector(self.am_detector)
+            self.tb.set_detector(self._enh('am_detector'))
         self._save_settings()
 
     def _am_stereo_changed(self):
@@ -841,7 +847,7 @@ class SettingsWindow:
         self.am_auto_width = bool(self._amauto_var.get())
         if self.tb is not None and self.tb.has('am_width'):
             self.tb.set_auto_ceiling(self._am_width())
-            self.tb.set_if_mode('auto' if self.am_auto_width else 'fixed')
+            self.tb.set_if_mode('auto' if self._enh('am_auto_width') else 'fixed')
         self._save_settings()
 
     def _nrsc_changed(self):
@@ -873,22 +879,22 @@ class SettingsWindow:
         self.blend_on, self.hicut_on = self._blend_var.get(), self._hicut_var.get()
         self.eq_mode = self._eq_var.get()
         if self.tb is not None and self.tb.has('fm_helpers'):
-            self.tb.set_enhancements(blend=self.blend_on, hicut=self.hicut_on)
+            self.tb.set_enhancements(blend=self._enh('blend_on'), hicut=self._enh('hicut_on'))
         if self.tb is not None and self.tb.has('echo'):
-            self.tb.set_eq_mode(self.eq_mode)
+            self.tb.set_eq_mode(self._enh('eq_mode'))
         self._save_settings()
 
     def _fm_assist_changed(self):
         self.dip_hicut, self.noise_red = self._nb_var.get(), self._nr_var.get()
         if self.tb is not None and self.tb.has('fm_helpers'):
-            self.tb.set_dip_hicut(self.dip_hicut)
-            self.tb.set_noise_reduction(self.noise_red)
+            self.tb.set_dip_hicut(self._enh('dip_hicut'))
+            self.tb.set_noise_reduction(self._enh('noise_red'))
         self._save_settings()
 
     def _if_changed(self):
         self.if_mode = self._if_var.get()                 # FM only; AM has its own width settings
         if self.tb is not None and self.tb.has('fm_bandwidth'):
-            self.tb.set_if_mode(self.if_mode)
+            self.tb.set_if_mode(self._enh('if_mode'))
         self._save_settings()
 
     def _finish_changed(self):

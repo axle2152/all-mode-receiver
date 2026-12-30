@@ -233,6 +233,12 @@ TIPS = dict(
     theme_reset="This display's colours back to the theme's.",
     rdsscale="How RDS injection is scaled. IEC 62106: the peak of the standard RDS waveform. "
              "STEREO TOOL: about 1.24 times that, which matches Stereo Tool's RDS level setting.",
+    enhance="Every enhancement at once, on every band: stereo blend, treble cut, noise reduction, static "
+            "cut, the echo canceller, the filters that narrow by themselves, synchronous detection on "
+            "AM broadcasts, the AM enhancer, hiss reduction, the hum filter and the blankers. Off, you "
+            "hear the station as it arrives; each setting is kept for when it's on again. The Enhance "
+            "key and E do the same. The tuner's gain, squelch, Mono and a filter width you choose "
+            "yourself aren't touched.",
     sw_blend="Blend toward mono when the signal gets noisy, like a car radio.",
     sw_hicut="Roll off the treble when the signal gets noisy.",
     sw_nr="Spectral noise reduction on weak stations.",

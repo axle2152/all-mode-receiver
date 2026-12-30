@@ -110,6 +110,9 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   backend thread once a receiver has started and cleared before it stops, both under
   `_rec_lock`; `_rec_attach` carries a recording into the next receiver. While IQ records,
   `_iq_locked()` refuses anything that would retune the dongle.
+- The Enhance key: the window sends an enhancement's setting through `self._enh(name)`, never the
+  attribute itself, so the key can bypass it. A new enhancement joins `BYPASSED` and
+  `_apply_enhancements` in `app.py`.
 - `fonts.UI_FAMILY` and `fonts.FACE_FONT` are reassigned at start-up (Nimbus Sans): read them
   through the module, never `from .fonts import UI_FAMILY`.
 
@@ -156,7 +159,7 @@ Run before every commit:
 DejaVu set, or an empty folder). The stand-in tests and the trace tool ignore installed add-ons
 (PMDS, Crosby): they test the radio alone and bring pretend add-ons of their own.
 
-The owner's first usable IQ recordings (December 2026: 98.1, 97.1 and 104.9 from a moving car) are
+The owner's first usable IQ recordings (December 2026: 98.1, 97.1 and two of 104.9 from a moving car) are
 in no repository: ask for them again for FM reception work. A refactor is proven with
 `tests/trace_receivers.py`: record a trace of the old code (check it out with
 `git worktree add`) and of the new, and `--compare` them. Identical means every block,
@@ -230,7 +233,7 @@ compares the sessions both have). A change that inserts blocks into a path: `--c
 - Machines: Windows (radioconda) and a Linux laptop (Ubuntu). Both update with `git pull`.
 - Hardware is on the owner's bench, not in the cloud session: RTL-SDR receivers (a Nooelec
   NESDR among them), a HackRF transmitter. Bench and listening results come from there. IQ
-  recordings so far: three from the car (December 2026). The Soapy HackRF sink runs only whole-MHz rates (2 to 20 Msps);
+  recordings so far: four from the car (December 2026). The Soapy HackRF sink runs only whole-MHz rates (2 to 20 Msps);
   a transmit flowgraph's rate variables must match the sink's (a stale 3.84 Msps once halved
   Crosby's deviation). The RTL-SDR clips often on medium wave (Clip % in the Advanced window).
 - Merges pull requests on GitHub. After each merge, give the update commands for both

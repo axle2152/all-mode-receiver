@@ -1126,9 +1126,12 @@ helpers were missing. None of the three clips.
 - [x] Static cut a shade gentler: the owner found it worked well but took some of the level with
   the static. On weak signals it did (up to 3 dB off the stereo, 2 off the treble, in the worst
   moments): its gain went for the least error, which turns program down with noise. Now it keeps a
-  band as loud as its program was, and only falls away where there's hardly any program.
+  band as loud as its program was, and only falls away where there's hardly any program. On his
+  recording of it (104.9), the stereo's loss went from 0.8 dB (1.7 at worst) to 0.3 (0.7).
+- [x] The Enhance key (the owner's): every enhancement off at once, on any band, and back as set.
 - [ ] FM's AGC stops at 19.7 dB of gain, too little for a weak station: 97.1 came in at -24 to
-  -37 dBFS with the noise floor set by the dongle's 8 bits, not the air
+  -37 dBFS, and 104.9 in a second recording at -41 to -48, with the noise floor set by the dongle's
+  8 bits, not the air (both at that limit)
 
 ## Phase 6D: A radio anyone can use (accessibility)
 
