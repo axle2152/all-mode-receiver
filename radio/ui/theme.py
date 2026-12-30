@@ -171,6 +171,7 @@ PAD_ROWS   = ((51, 87), (97, 133))
 MEM_KEY    = (866, 159, 930, 185)
 MONO_KEY   = (938, 159, 998, 185)
 METER_KEY  = (1006, 159, 1070, 185)     # S units (or signal quality) on the signal bar
+ENH_KEY    = (1078, 159, 1158, 185)     # every enhancement at once: on (down) or bypassed
 TUNE_DOWN  = (1192, 51, 1314, 83)
 TUNE_UP    = (1328, 51, 1450, 83)
 DIRECT_KEY = (1370, 107, 1450, 133)     # type a frequency on the preset keys

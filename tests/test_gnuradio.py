@@ -271,6 +271,12 @@ def echo_canceller():
     play(3.0)
     check('AUTO: takes the echo away: you hear it', tb.eq_active and tb.eq_cnr_db > tb.pre_cnr_db + 10,
           f'raw {tb.pre_cnr_db:.1f} dB, heard {tb.eq_cnr_db:.1f} dB, in {tb.eq_active}')
+    tb.set_eq_mode('off')
+    play(1.5)
+    h, k = tb.eq_taps()
+    check('OFF again: out of it, back to the raw signal', not tb.eq_active and k == 0.0 and tb.cnr_db < 12,
+          f'quality {tb.cnr_db:.1f} dB, mix {k:.1f}')
+    check('...and the response it shows is flat', np.count_nonzero(h) == 1, f'{np.count_nonzero(h)} tap of {len(h)}')
     tb.stop()
     tb.wait()
     helpers = [h for h in (tb.echo.helper, tb.static.helper)]

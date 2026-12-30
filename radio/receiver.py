@@ -128,7 +128,7 @@ class Receiver(gr.top_block):
     #   'fm_bandwidth'  broadcast FM's filter: set_if_mode('auto' | 'wide' | 'narrow')
     #   'fm_deemphasis' set_deemphasis(us): broadcast FM's de-emphasis, 75 (the Americas) or 50
     #   'am_width'      set_auto_ceiling(hz), set_if_mode('auto' | 'fixed'), set_wide(on)
-    #   'am_stereo'     set_stereo_system('auto' | 'cquam' | 'kahn')
+    #   'am_stereo'     set_stereo_system('auto' | 'cquam' | 'kahn'), set_stereo_blend(on)
     #   'am_sync'       set_detector('auto' | 'envelope' | 'sync'), sync_k (0 envelope .. 1 sync)
     #   'am_restore'    set_restore_highs(on)
     #   'am_nr'         set_noise_reduction(on), nr_reduction_db (what it takes off just now)

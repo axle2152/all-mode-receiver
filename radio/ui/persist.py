@@ -216,6 +216,7 @@ SETTINGS = (
             lambda w: {key: [w._channel_text(c) for c in lst] for key, lst in w.presets.items() if any(lst)}),
     Setting('channels', None, None, _channels, None),                        # (an older file's presets)
     _flag('fm_mono', 'fm_mono', False),
+    _flag('enhancements', 'enhance', True),                                 # the Enhance key: all or none
     _flag('power', 'power_on', True),
     _number('output_db', 'output_db', OUTPUT_DB_DEFAULT, -40, 6),
     _flag('agc', 'agc_on', True, head=True),

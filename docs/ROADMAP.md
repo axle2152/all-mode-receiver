@@ -251,7 +251,7 @@ the blanker row), and clicking Noise reduction switched static cut on.
   which plays only on a station with no 19 kHz pilot, and only when the add-on finds its
   subcarrier. Crosby's is a 50 kHz FM subcarrier: enough injection, a constant envelope, and
   centred on 50 kHz (so a 67 kHz SCA on a mono station isn't taken for it). L+R comes up 6 dB to
-  make up for its 50% injection; the echo canceller stays out while it plays.
+  make up for its 50% injection; the echo canceller stays out while it plays, but for a real echo.
   Checked in GNU Radio with simulated stations through the real FM receiver: separation 64 dB
   at 1 kHz and 54 dB at 10 kHz (52 and 39 dB with both channels at 90%), the same loudness in
   stereo and mono, ordinary stereo and SCA stations untouched. Without the add-on, the FM receiver's
@@ -1123,8 +1123,22 @@ helpers were missing. None of the three clips.
   owner's Windows 11 laptop FM dropped out on battery with the window in the background. Windows
   spares processes that play sound, but the two helpers play none, so it probably slowed them;
   now every process of the radio's asks for full speed (`radio/winpower.py`). To confirm there.
+- [x] Static cut a shade gentler: the owner found it worked well but took some of the level with
+  the static. On weak signals it did (up to 3 dB off the stereo, 2 off the treble, in the worst
+  moments): its gain went for the least error, which turns program down with noise. Now it keeps a
+  band as loud as its program was, and only falls away where there's hardly any program. On his
+  recording of it (104.9), the stereo's loss went from 0.8 dB (1.7 at worst) to 0.3 (0.7).
+- [x] The echo canceller, switched off while it was working, stayed in on its last taps (the owner
+  saw its response in the Advanced window): AUTO's judge put it back each time. Now OFF fades it
+  out in 20 ms, and the response reads flat whenever it's out.
+- [x] Crosby and the echo canceller. On the owner's recording of his Crosby transmitter (90.5, December
+  2026) the canceller, switched ON, took the subcarrier from 49% to about 37%; AUTO stayed out. With
+  an echo added to the recording (20 us, 6 dB down) it's worth it: without the canceller the radio
+  blends to mono. So AUTO now comes in on Crosby too, but only when it takes 3 dB off the noise.
+- [x] The Enhance key (the owner's): every enhancement off at once, on any band, and back as set.
 - [ ] FM's AGC stops at 19.7 dB of gain, too little for a weak station: 97.1 came in at -24 to
-  -37 dBFS with the noise floor set by the dongle's 8 bits, not the air
+  -37 dBFS, and 104.9 in a second recording at -41 to -48, with the noise floor set by the dongle's
+  8 bits, not the air (both at that limit)
 
 ## Phase 6D: A radio anyone can use (accessibility)
 

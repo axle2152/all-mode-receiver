@@ -180,6 +180,13 @@ def main():
     a, b = error_db(m, x, 4000, 15000), error_db(r, x, 4000, 15000, late=st.delay)
     check('constant static: the top end 3 dB better or more', b[0] < a[0] - 3 and st.activity > 0.1,
           f'error {a[0]:.1f} -> {b[0]:.1f} dB, taking off {100 * st.activity:.0f}%')
+    n = min(len(r) - st.delay, len(x))
+    sent, got = band(x[:n], 23000, 53000)[FS:], band(r[st.delay:][:n], 23000, 53000)[FS:]
+    k = 10 * np.log10(max(np.dot(got, sent) / np.dot(sent, sent), 1e-3)) * 2
+    check('and the stereo program kept within 2 dB of its level', abs(k) < 2.0, f'{k:+.1f} dB')
+    g = StaticRemover()._gain(np.array([0.05, 0.5, 0.9]))
+    check('level kept where there is program, static cut where not', g[0] < 0.05 and g[1] > 0.6 and g[2] > 0.9,
+          f'gains {g.round(2)} for 5, 50, 90% program')
 
     z = air(x, ((0, 1),), 40, steady=1.0)
     dip = np.ones(len(z))
@@ -191,6 +198,33 @@ def main():
     r = fed(st.process, z, m)
     a, b = error_db(m, x), error_db(r, x, late=st.delay)
     check("a strong station's dips: still clean", b[1] < -38, f'error {a[1]:.1f} -> {b[1]:.1f} dB')
+
+    print("A wide stereo add-on's station (Crosby): only for a real echo")
+    for echo, cnr, wide, want in ((.05, 25, False, 1.0), (.05, 25, True, 0.0), (.6, 25, True, 1.0)):
+        ec = EchoCanceller()
+        ec.wide = wide
+        fed(ec.process, air(x, ((0, 1), (20, echo)), cnr, steady=1.0))
+        check(f"echo {20 * np.log10(echo):.0f} dB, {'wide' if wide else 'ordinary'}: {'in' if want else 'out'}",
+              ec.mix == want, f'{ec.gain_db:.1f} dB off the noise')
+
+    print('Switched off while working')
+    z = air(x, ((0, 1), (20, .7), (57, .5)), 25)
+    ec, h = EchoCanceller(), len(z) // 2
+    a = fed(ec.process, z[:h])
+    was, ec.mode = ec.mix, 'off'
+    y = np.concatenate([a, fed(ec.process, z[h:])])
+    n = h + 15 * ec.HOP                                   # the fade out, 20 ms, and what was in hand
+    w = np.array(ec.report()['taps'])
+    check('the canceller: out, sample for sample', was == 1.0 and ec.mix == 0.0
+          and np.array_equal(y[n:], z[n - ec.delay:len(y) - ec.delay]), f'mix {was:.0f}, then {ec.mix:.0f}')
+    check('...and its response reads flat', w[0].sum() == w[0].max() == 1 and not w[1].any())
+    st, m = StaticRemover(), demod(z)
+    a = fed(st.process, z[:h], m[:h])
+    was, st.enabled = st.activity, False
+    r = np.concatenate([a, fed(st.process, z[h:], m[h:])])
+    n = h + 2 * st.delay
+    check('static cut: out, sample for sample', was > 0.01
+          and np.abs(r[n:] - m[n - st.delay:len(r) - st.delay]).max() < 1e-5, f'taking off {100 * was:.0f}% before')
 
     print('Off, and in lumps')
     ec, st = EchoCanceller(), StaticRemover()

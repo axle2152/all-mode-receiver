@@ -40,6 +40,8 @@ class StaticRemover:
     SLOW      = 0.10                              # rest an average that learns this fast when clean
     FLOOR_M   = 0.18                              # never under -15 dB on L+R (a hole is worse)
     FLOOR_S   = 0.03
+    LET_GO    = 0.02                              # a band's program share under about the root of
+                                                  # this is turned down harder than its level asks
     OPEN      = 0.5                               # gains fall at once and come back this fast
 
     def __init__(self, rate=240000):
@@ -131,6 +133,13 @@ class StaticRemover:
             x = np.fft.irfft(np.fft.rfft(v + w * (y - v)) * B, N)
         return x
 
+    def _gain(self, r):
+        """A band's gain from the share of its power that is program. The least error would be r
+        itself, but that turns the program down with the noise (the owner heard it: the level
+        sagged); its root leaves the band as loud as its program was. Where there's hardly any
+        program, in the pauses, it falls away faster, so the static still goes."""
+        return np.sqrt(r) * (1 + self.LET_GO) * r * r / (r * r + self.LET_GO)
+
     def _suppress(self, x, raw):
         nb = self._nb
         n = self._noise(raw)
@@ -152,7 +161,7 @@ class StaticRemover:
         for e, p, slow, old, floor in ((em, pm, self._Pm, self._gm, self.FLOOR_M),
                                        (es, ps, self._Ps, self._gs, self.FLOOR_S)):
             s = self.NOW * np.minimum(e, 8 * slow + 1e-12) + (1 - self.NOW) * np.minimum(slow, 4 * p)
-            v = np.maximum(s / (s + n + 1e-20), floor)
+            v = np.maximum(self._gain(s / (s + n + 1e-20)), floor)
             if n * k < self._clean:
                 v = np.ones(nb)
             g.append(np.where(v < old, v, old + self.OPEN * (v - old)))

@@ -46,9 +46,9 @@ class BandsUnit:
         if self.band == 'AM':
             if self.am_wide:
                 return 'FILTER WIDE'
-            return f"FILTER {'AUTO ' if self.am_auto_width else ''}{self._am_width() / 1000:g} kHz"
+            return f"FILTER {'AUTO ' if self._enh('am_auto_width') else ''}{self._am_width() / 1000:g} kHz"
         if self.band == 'FM':
-            return f'FILTER {self.if_mode.upper()}'
+            return f"FILTER {self._enh('if_mode').upper()}"
         if self.band == 'HF':
             w = self.hf_widths[self._hf_mode()]
             return f'FILTER {w / 1000:g} kHz' if w >= 1000 else f'FILTER {w} Hz'
@@ -60,7 +60,7 @@ class BandsUnit:
         if self.band == 'AM':
             return list(self._am_widths()) + ['WIDE'], 'WIDE' if self.am_wide else self._am_width()
         if self.band == 'FM':
-            return ['narrow', 'auto', 'wide'], self.if_mode
+            return ['narrow', 'auto', 'wide'] if self.enhance else ['narrow', 'wide'], self._enh('if_mode')
         if self.band == 'NFM':
             return ['NFM2', 'NFM'], self._nfm_width()
         m = self._hf_mode()
@@ -88,9 +88,10 @@ class BandsUnit:
             if getattr(self, '_amw_var', None) is not None:
                 self._amw_var.set(self.am_normal_hz)
         elif self.band == 'FM':
-            self.if_mode = new
+            if new != cur:                             # (bypassed, AUTO reads as wide: kept)
+                self.if_mode = new
             if tb is not None and tb.has('fm_bandwidth'):
-                tb.set_if_mode(self.if_mode)
+                tb.set_if_mode(self._enh('if_mode'))
             if getattr(self, '_if_var', None) is not None:
                 self._if_var.set(self.if_mode)
         elif self.band == 'NFM':
@@ -255,7 +256,7 @@ class BandsUnit:
         item = lambda c: f'[{lab(c)}]' if c == cur else f' {lab(c)} '
         if self.band == 'AM':                          # the widths in kHz, then Wide
             text = 'FILTER ' + ''.join(item(c) for c in choices[:-1]) + ' kHz ' + item('WIDE') \
-                + ('  AUTO' if self.am_auto_width else '')
+                + ('  AUTO' if self._enh('am_auto_width') else '')
         else:
             text = 'FILTER ' + ''.join(item(c) for c in choices) + unit
         if self.band == 'NFM':

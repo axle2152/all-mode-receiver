@@ -41,7 +41,7 @@ from .theme import (
     COLOR_DEFAULTS, COLOR_PANEL, CRT_BOX, CRT_WIN, FILTER_DN, FILTER_UP, GROUP_KEYS, MENU_BOX,
     MENU_WIN, N_SOFT, PLAIN_FINISH, theme_colors, theme_plain,
     REV_KEY, SOFT_X0, SOFT_X1, SOFT_Y, SQL_DN, SQL_UP, TONE_KEY, ECHO_KEY, FINISHES, FREEZE_KEY,
-    HOLD_KEY, IF_KEY, KEY_PX, LABEL_PX, LABEL_Y, LOWER_LABEL_Y, MEM_KEY, METER_KEY, MONITOR_KEY,
+    ENH_KEY, HOLD_KEY, IF_KEY, KEY_PX, LABEL_PX, LABEL_Y, LOWER_LABEL_Y, MEM_KEY, METER_KEY, MONITOR_KEY,
     MONO_KEY, MPX_KEY, PAD_GAP, PAD_PX, PAD_ROWS, PAD_W, PAD_X, PLAY_KEY, POWER_KEY, PPM_KEY,
     RACK_GAP, REC_KEY, RESET_KEY, ROW3_LABEL_Y, STOP_KEY, SET_KEY, SMALL_PX, SS, TUNE_DOWN,
     TUNE_UP, VFD_BOX, VU_KEY, WIN)
@@ -302,35 +302,68 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
             g = 10 ** (self.output_db / 20)
             self.tb.set_output_gain(g, g)
 
+    # What each enhancement's setting counts as while the Enhance key is up. The settings themselves
+    # stay as they are, for when it's down again. (A filter width chosen by hand isn't one.)
+    BYPASSED = dict(blend_on=False, hicut_on=False, eq_mode='off', dip_hicut=False, noise_red=False,
+                    am_detector='envelope', am_restore=False, am_nr=False, am_hum=False, am_ib=False,
+                    am_nb='off', am_auto_width=False)
+
+    def _enh(self, name):
+        """An enhancement's setting as it counts now: its own, or none with the Enhance key up."""
+        v = getattr(self, name)
+        if self.enhance:
+            return v
+        if name == 'if_mode':                          # broadcast FM's filter: no narrowing by itself
+            return 'wide' if v == 'auto' else v
+        return self.BYPASSED[name]
+
+    def _apply_enhancements(self, tb):
+        """Every enhancement the receiver has, set as the settings and the Enhance key say."""
+        if tb.has('fm_helpers'):
+            tb.set_enhancements(blend=self._enh('blend_on'), hicut=self._enh('hicut_on'))
+            tb.set_dip_hicut(self._enh('dip_hicut'))
+            tb.set_noise_reduction(self._enh('noise_red'))
+        if tb.has('echo'):
+            tb.set_eq_mode(self._enh('eq_mode'))
+        if tb.has('fm_bandwidth'):
+            tb.set_if_mode(self._enh('if_mode'))
+        if tb.has('am_width'):
+            tb.set_if_mode('auto' if self._enh('am_auto_width') else 'fixed')
+        if tb.has('am_stereo'):
+            tb.set_stereo_blend(self.enhance)
+        if tb.has('am_sync'):
+            tb.set_detector(self._enh('am_detector'))
+        if tb.has('am_restore'):
+            tb.set_restore_highs(self._enh('am_restore'))
+        if tb.has('am_nr'):
+            tb.set_noise_reduction(self._enh('am_nr'))
+        if tb.has('am_hum'):
+            tb.set_hum_filter(self._enh('am_hum'))
+        if tb.has('blankers'):
+            tb.set_blankers(impulse=self._enh('am_ib'), noise=self._enh('am_nb'))
+
+    def _toggle_enhance(self):
+        """The Enhance key, E, or Settings > Reception: every enhancement as set, or none at all."""
+        self.enhance = not self.enhance
+        if self.tb is not None:
+            self._apply_enhancements(self.tb)
+        self._message('ENHANCEMENTS ON' if self.enhance else 'ENHANCEMENTS OFF')
+        if getattr(self, '_enhance_var', None) is not None:
+            self._enhance_var.set(self.enhance)
+        self._refresh_keys()
+        self._save_settings()
+
     def _apply_dsp(self, tb):
         """Every setting the receiver has a feature for (Receiver.FEATURES)."""
-        if tb.has('fm_helpers'):
-            tb.set_enhancements(blend=self.blend_on, hicut=self.hicut_on)
-        if tb.has('echo'):
-            tb.set_eq_mode(self.eq_mode)
         if tb.has('am_width'):
-            tb.set_auto_ceiling(self._am_width())
-            tb.set_if_mode('auto' if self.am_auto_width else 'fixed')
+            tb.set_auto_ceiling(self._am_width())       # (first: fixed or AUTO starts from it)
+        self._apply_enhancements(tb)
+        if tb.has('am_width'):
             tb.set_wide(self.am_wide)
-        if tb.has('fm_bandwidth'):
-            tb.set_if_mode(self.if_mode)
-        if tb.has('fm_helpers'):
-            tb.set_dip_hicut(self.dip_hicut)
-            tb.set_noise_reduction(self.noise_red)
         if tb.has('nrsc'):
             tb.set_nrsc_deemphasis(self.am_nrsc)
         if tb.has('am_stereo'):
             tb.set_stereo_system(self.am_stereo)
-        if tb.has('am_sync'):
-            tb.set_detector(self.am_detector)
-        if tb.has('am_restore'):
-            tb.set_restore_highs(self.am_restore)
-        if tb.has('am_nr'):
-            tb.set_noise_reduction(self.am_nr)
-        if tb.has('am_hum'):
-            tb.set_hum_filter(self.am_hum)
-        if tb.has('blankers'):
-            tb.set_blankers(impulse=self.am_ib, noise=self.am_nb)
         self._mode_applied = None                      # a new receiver: send it all (a new one can
         self._apply_mode(tb)                           # reuse a gone one's id, so never assume)
 
@@ -454,6 +487,8 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         K(c, MONO_KEY, legend='Mono', size=KEY_PX, on_press=self._toggle_mono, latched=lambda: self.fm_mono)
         K(c, METER_KEY, legend='S units', size=KEY_PX - 1, on_press=self._meter_toggle,
           latched=lambda: self.meter_view.get(self.band, 'Q') == 'S')
+        K(c, ENH_KEY, legend='Enhance', size=KEY_PX - 1, on_press=self._toggle_enhance,
+          latched=lambda: self.enhance)
         K(c, TUNE_DOWN, legend='Down', icon='left', size=KEY_PX,
           on_press=lambda: self._tune_press(-1), on_release=self._tune_release)
         K(c, TUNE_UP, legend='Up', icon='right', size=KEY_PX,
@@ -512,7 +547,8 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                        ('a', lambda: self._band_key('MW')), ('o', self._toggle_mono),
                        ('w', lambda: self._filter_step(+1, wrap=True)), ('p', self._toggle_power),
                        ('d', self._direct_toggle), ('i', self._addon_window),
-                       ('s', self._meter_toggle), ('r', self._rec_key)):
+                       ('s', self._meter_toggle), ('r', self._rec_key),
+                       ('e', self._toggle_enhance)):
             r.bind(ch, lambda e, fn=fn: fn())
             r.bind(ch.upper(), lambda e, fn=fn: fn())
         self._refresh_vfd(force=True)
@@ -592,7 +628,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         lab, small = font('label', LABEL_PX * k), font('label', SMALL_PX * k)
         self._draw_bezel(d, WIN)
         boxes = [POWER_KEY, BANDS_KEY, MONITOR_KEY, REC_KEY, PLAY_KEY, STOP_KEY, ADV_KEY, SET_KEY,
-                 MEM_KEY, MONO_KEY, METER_KEY,
+                 MEM_KEY, MONO_KEY, METER_KEY, ENH_KEY,
                  TUNE_DOWN, TUNE_UP, FINE_DN, FINE_UP, DIRECT_KEY] + list(TUNER_BAND_KEYS)
         for i in range(10):
             row, col = divmod(i, 5)
@@ -604,6 +640,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
                            (REC_KEY[0], LOWER_LABEL_Y, 'Recorder'), (ADV_KEY[0], ROW3_LABEL_Y, 'Open'),
                            (PAD_X, LABEL_Y, 'Presets 1-24'),
                            (MONO_KEY[0], ROW3_LABEL_Y, 'Stereo'), (METER_KEY[0], ROW3_LABEL_Y, 'Display'),
+                           (ENH_KEY[0], ROW3_LABEL_Y, 'Processing'),
                            (TUNE_DOWN[0], LABEL_Y, 'Tuning'), (FINE_DN[0], LOWER_LABEL_Y, 'Fine tune'),
                            (TUNER_BAND_KEYS[0][0], ROW3_LABEL_Y, 'Band'),
                            (DIRECT_KEY[0], LOWER_LABEL_Y, 'Frequency')):

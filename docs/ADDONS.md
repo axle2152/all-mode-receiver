@@ -158,7 +158,7 @@ joins the matrix, and a station plays through the one that reports `stereo`.
 | `out` | `(block, port)`: its L-R, real, at `rx.mpx_rate`, at the scale of the main channel: (L-R)/2 x `MPX_FULL`, where L and R are 1 at full deviation |
 | `main_gain` | how much to raise the main channel (L+R) while its stereo is on. Crosby: 2, since its L+R rides at 50%. 1 if left out. |
 | `mpx_top` | the highest composite frequency its signal uses, in Hz (for the record: the receiver no longer needs it) |
-| `wide` | True if its signal is wider than the receiver's 200 kHz channel (Crosby's is about 300 kHz): the echo canceller then stays out while its stereo plays. False if left out. |
+| `wide` | True if its signal is wider than the receiver's 200 kHz channel (Crosby's is about 300 kHz): the echo canceller then (in auto) wants proof of a real echo while its stereo plays. False if left out. |
 | `noise_reduction` | True if its signal leaves the composite's 16-18.5 kHz and 19.6-22 kHz empty, where the noise reduction measures the noise. False if left out: the noise reduction then stays out while its stereo plays (it would take the program for noise). |
 
 Its L-R must reach the matrix lined up with L+R, which arrives `len(rx.stereo_lowpass()) - 1`
@@ -180,10 +180,10 @@ What the radio does with it:
 - The L-R source changes only at full mono, so switching between decoders can't click.
 - Static cut stands aside while an add-on's stereo plays: it knows where an ordinary station's
   program lies in the composite and would take the add-on's subcarrier for noise.
-- For a `wide` decoder, the echo canceller stays out (in auto): it works by making the FM
-  circle round, which a signal wider than the receiver's 200 kHz channel never is, and would
-  "fix" the trimmed sidebands away. For any station it judges itself by the noise in the
-  composite's 16.3-18.2 and 19.8-22.3 kHz, whichever is quieter.
+- For a `wide` decoder, the echo canceller needs more proof (in auto): it works by making the FM
+  circle round, which a signal wider than the receiver's 200 kHz channel never quite is, so it
+  takes something off the subcarrier. It comes in only when it takes 3 dB or more off the noise in
+  the composite's 16.3-18.2 and 19.8-22.3 kHz, whichever is quieter: a real echo.
 - Each add-on's reports are kept apart (`stereo`, `stereo_quality`, `main_gain` and `synced`
   are read from its own), so one reporting `stereo: False` can't hide another's stereo.
 - A retune puts the radio's own decoder back and the level back to normal at once, and the

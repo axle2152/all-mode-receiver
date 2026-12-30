@@ -23,7 +23,7 @@ class _EchoBlock(gr.sync_block):
         self.latency = EchoCanceller.MAIN + 3 * EchoCanceller.HOP // 2
         self.set_output_multiple(5 * EchoCanceller.HOP)     # whole hops: 10 ms a call
         self.helper = Helper('echo', 5 * EchoCanceller.HOP)
-        self.mode, self.allowed = 'auto', True
+        self.mode, self.wide = 'auto', False
         self._past = np.zeros(self.latency, np.complex64)
 
     @property
@@ -55,7 +55,7 @@ class _EchoBlock(gr.sync_block):
         z = input_items[0][:n]
         raw = np.concatenate([self._past, z])
         self._past = raw[n:].copy()
-        self.helper.settings = dict(mode=self.mode, allowed=self.allowed)
+        self.helper.settings = dict(mode=self.mode, wide=self.wide)
         y = self.helper.process(z)
         output_items[0][:] = raw[:n] if y is None else np.frombuffer(y, np.complex64)
         return n
