@@ -112,7 +112,8 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   `_iq_locked()` refuses anything that would retune the dongle.
 - The Enhance key: the window sends an enhancement's setting through `self._enh(name)`, never the
   attribute itself, so the key can bypass it. A new enhancement joins `BYPASSED` and
-  `_apply_enhancements` in `app.py`.
+  `_apply_enhancements` in `app.py`. Test that it switches off while it's working, not only from the
+  start: the echo canceller once stayed in after OFF, its AUTO judge putting it back.
 - `fonts.UI_FAMILY` and `fonts.FACE_FONT` are reassigned at start-up (Nimbus Sans): read them
   through the module, never `from .fonts import UI_FAMILY`.
 

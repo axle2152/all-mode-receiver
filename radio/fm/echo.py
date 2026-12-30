@@ -71,8 +71,7 @@ class EchoCanceller:
 
     def reset(self):
         """Start clean (a new station)."""
-        self.w = np.zeros(self.TAPS, np.complex64)
-        self.w[self.MAIN] = 1
+        self.w = self._flat()
         self._pow = None
         self._hops = []                          # the last two hops' samples and correlations
         self.mix = 0.0                           # 0 raw .. 1 filtered, what is heard
@@ -82,15 +81,22 @@ class EchoCanceller:
         self._tail = [np.zeros(0, np.complex64)] * 2
         self._want = False
 
+    def _flat(self):
+        """The taps that change nothing."""
+        w = np.zeros(self.TAPS, np.complex64)
+        w[self.MAIN] = 1
+        return w
+
     def forget(self):
         """A new station: what was learnt of the last one goes, the samples in flight stay."""
         self.reset()
 
     def report(self):
-        """What the receiver shows of it."""
+        """What the receiver shows of it: the taps as heard, so flat while it's out."""
+        w = self.w if self.mix > 0 else self._flat()
         return dict(mix=self.mix, want=bool(self._want), gain_db=round(self.gain_db, 2),
                     load=round(self.load, 3), effort=self.effort,
-                    taps=[self.w.real.tolist(), self.w.imag.tolist()])
+                    taps=[w.real.tolist(), w.imag.tolist()])
 
     def _corr(self, x):
         """Sum over a hop of conj(X[n-i]) X[n-j]: the first row outright, the rest from it by the
@@ -172,16 +178,16 @@ class EchoCanceller:
         s = L - 1 + H // 2                       # the hop out, in x
         raw = x[s - m:s - m + H]
         self._hop += 1
-        if self._resting():
+        rest = self._resting()
+        if rest:
             self._hops, self._pow, self._want = [], None, False
             self._tail = [np.zeros(0, np.complex64)] * 2
-            self.mix = 0.0 if self.mix == 0 else max(0.0, self.mix - 1.0 / self.FADE)
             if self.mix == 0:
-                if self.mode == 'off' or not self.allowed:
-                    self.gain_db = 0.0
+                if self.mode == 'off' or not self.allowed:      # out altogether: nothing kept
+                    self.gain_db, self.w = 0.0, self._flat()
                 return raw
         old = self.w
-        if self._resting():
+        if rest:
             pass                                 # fading out on the taps it had
         elif self.effort or self._hop % 2:
             self.w = self._solve(x)
@@ -190,10 +196,13 @@ class EchoCanceller:
         X = x[s - L + 1:s + H]
         a, b = np.convolve(X, old, 'valid'), np.convolve(X, self.w, 'valid')
         eq = a + self._ramp * (b - a)
-        self._judge(raw, eq)
-        if self.mode == 'on':
+        if rest:
+            pass                                 # switched off: not for the judge to undo
+        elif self.mode == 'on':
+            self._judge(raw, eq)
             self._want = True
         else:                                    # (a clean signal reads no gain either way: out)
+            self._judge(raw, eq)
             self._want = self.gain_db > (self.OFF_DB if self._want else self.ON_DB) \
                 and self.raw_db > self.QUIET_DB
         m0, m1 = self.mix, min(max((1.0 if self._want else 0.0), self.mix - 1.0 / self.FADE), self.mix + 1.0 / self.FADE)

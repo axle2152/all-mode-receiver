@@ -199,6 +199,30 @@ def main():
     a, b = error_db(m, x), error_db(r, x, late=st.delay)
     check("a strong station's dips: still clean", b[1] < -38, f'error {a[1]:.1f} -> {b[1]:.1f} dB')
 
+    print('Switched off while working')
+    z = air(x, ((0, 1), (20, .7), (57, .5)), 25)
+    for how in ('off', 'not allowed'):
+        ec, h = EchoCanceller(), len(z) // 2
+        a = fed(ec.process, z[:h])
+        was = ec.mix
+        if how == 'off':
+            ec.mode = 'off'
+        else:
+            ec.allowed = False
+        y = np.concatenate([a, fed(ec.process, z[h:])])
+        n = h + 15 * ec.HOP                               # the fade out, 20 ms, and what was in hand
+        w = np.array(ec.report()['taps'])
+        check(f'the canceller, {how}: out, sample for sample', was == 1.0 and ec.mix == 0.0
+              and np.array_equal(y[n:], z[n - ec.delay:len(y) - ec.delay]), f'mix {was:.0f}, then {ec.mix:.0f}')
+        check('...and its response reads flat', w[0].sum() == w[0].max() == 1 and not w[1].any())
+    st, m = StaticRemover(), demod(z)
+    a = fed(st.process, z[:h], m[:h])
+    was, st.enabled = st.activity, False
+    r = np.concatenate([a, fed(st.process, z[h:], m[h:])])
+    n = h + 2 * st.delay
+    check('static cut: out, sample for sample', was > 0.01
+          and np.abs(r[n:] - m[n - st.delay:len(r) - st.delay]).max() < 1e-5, f'taking off {100 * was:.0f}% before')
+
     print('Off, and in lumps')
     ec, st = EchoCanceller(), StaticRemover()
     ec.mode, st.enabled = 'off', False
