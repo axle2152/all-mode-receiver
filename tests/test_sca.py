@@ -151,6 +151,20 @@ def decoder():
     check('the hiss reduction helps, the program keeps its level', b < a - 0.5 and off < 1.5,
           f'{a:.1f} -> {b:.1f} dB, tones within {off:.1f} dB')
 
+    print('The noise reduction is told of the clicks (20 dB C/N, the 92 kHz subcarrier silent)')
+    kept, SCA[92] = SCA[92], ()
+    x = demod(channel(station(3), 20))
+    SCA[92] = kept
+    d = sca.ScaDecoder(nr=NoiseReducerCore(48000, 1))
+    d.NR_DB = 0.0                                             # (told, and taking nothing off)
+    d.select(92)
+    y = np.concatenate([d.process(x[i:i + 4800]) for i in range(0, len(x) // 4800 * 4800, 4800)])[72000:]
+    P = np.mean(np.abs(np.fft.rfft(np.lib.stride_tricks.sliding_window_view(y, 1024)[::512] * d.nr.w)) ** 2, axis=0)
+    there, told = np.bincount(d.nr.band, weights=P, minlength=d.nr.nb), d.nr.noise
+    off = [10 * math.log10(there[a:b].sum() / told[a:b].sum()) for a, b in ((3, 9), (9, 15), (15, 19))]
+    check('within 6 dB below 1 kHz, to 2.7 and to 6', d.there[92] and max(map(abs, off)) < 6,
+          ' '.join(f'{v:+.1f}' for v in off) + ' dB (hiss alone told: +6 and more at the bottom)')
+
     print('A noisy station with a faint echo (20 dB C/N; 25 us late, 20 dB down), as 90.1 was')
     q = channel(z, 20, echo=(25e-6, 0.1 * np.exp(1j)))
     ec = EchoCanceller()

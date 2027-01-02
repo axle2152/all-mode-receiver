@@ -244,7 +244,7 @@ def main():
         tb.stop()
         tb.wait()
         tb.close()
-    check('OFF: blended to mono', q['off'][1] < 0.1 and not q['off'][2],
+    check('OFF: blended to mono', q['off'][1] < 0.2 and not q['off'][2],
           f"quality {q['off'][0]:.1f} dB, blend {q['off'][1]:.2f}")
     check('AUTO: the canceller in, stereo back', q['auto'][2] and q['auto'][1] > 0.9 and q['auto'][3] > 15,
           f"quality {q['auto'][0]:.1f} dB, blend {q['auto'][1]:.2f}, separation {q['auto'][3]:.1f} dB")

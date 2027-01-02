@@ -133,6 +133,7 @@ class FMStereoReceiver(Receiver):
     BLEND_SLEW_UP     = 20.0    # and going up
 
     CHANNEL_HZ        = 100e3  # the channel filter's half-width (-6 dB)...
+    SCA_RATE          = 480_000
     CHANNEL_SCA_HZ    = 110e3  # ...while a subcarrier plays: the 92 kHz one's outer sidebands
     MPX_FULL          = 1.8    # composite units: this much is 75 kHz deviation
     PILOT_ON          = 0.035  # coherent pilot amplitude, MPX units (about 3.9% injection)
@@ -315,6 +316,11 @@ class FMStereoReceiver(Receiver):
         """The channel filter, +/- hz."""
         return firdes.low_pass(1.0, self.samp_rate, hz, 20e3, filter.window.WIN_HAMMING)
 
+    def _sca_taps(self, channel):
+        """The channel a subcarrier is taken from: wider while the 92 kHz one plays, not so wide as
+        HD Radio's sidebands (from 129 kHz; on some stations from 101)."""
+        return firdes.low_pass(1.0, self.SCA_RATE, 125e3 if channel == 92 else 110e3, 30e3, W)
+
     def _build_demod(self):
         """FM demodulation (scale kept from the original so listening level matches), static
         cut, noise reduction, and the measuring demodulator."""
@@ -323,7 +329,15 @@ class FMStereoReceiver(Receiver):
         self.static = _StaticBlock(self.mpx_rate)    # out: the composite without its static; as it was
         self.static.enabled = self.DIP_HICUT
         self.static_raw = blocks.null_sink(gr.sizeof_float)
-        self.sca_dec = _ScaBlock(self.mpx_rate)      # a subcarrier's program, at the audio rate...
+        # a subcarrier's program, at the audio rate. It gets a composite of its own, demodulated at 480
+        # ksps: at 240, and through the main channel filter, the 92 kHz one's outer sidebands are lost
+        r = self.SCA_RATE
+        self.sca_xlate = filter.freq_xlating_fir_filter_ccf(
+            self.samp_rate // r, firdes.low_pass(1.0, self.samp_rate, 200e3, 160e3, W), -self.LO_NUDGE, self.samp_rate)
+        self.sca_chan = filter.fir_filter_ccf(1, self._sca_taps(None))
+        self.sca_demod = analog.quadrature_demod_cf(r / (2 * math.pi * 1000.0))     # kHz
+        self.sca_lp = filter.fir_filter_fff(r // self.mpx_rate, firdes.low_pass(1.0, r, 112e3, 20e3, W))
+        self.sca_dec = _ScaBlock(self.mpx_rate, r)
         self.sca_l, self.sca_r = blocks.multiply_const_ff(0.0), blocks.multiply_const_ff(0.0)   # ...its volume
         nr_taps = firdes.low_pass(1.0, self.mpx_rate, 22800, 1200, filter.window.WIN_HAMMING)   # to 22 kHz
         self.nr_ref_m = filter.fir_filter_fff(self.mpx_rate // self.audio_rate, nr_taps)
@@ -644,7 +658,8 @@ class FMStereoReceiver(Receiver):
             c((self.nr, 0), (out, 0))
             c((self.nr, 1), (out, 1))
         c((self.static, 1), (self.sca_dec, 0))   # the composite with its static: SCA sits above the main
-        c(self.wb_demod, (self.sca_dec, 1))      # (and as received: no echo canceller, no IF filter)
+        c(self.dc_sub, self.sca_xlate, self.sca_chan, self.sca_demod, self.sca_lp,
+          (self.sca_dec, 1))                     # (and as received: no echo canceller, no IF filter)
         c(self.sca_dec, self.sca_l, (self.nr_l, 2))     # program, and stands in for it here
         c(self.sca_dec, self.sca_r, (self.nr_r, 2))
         for idx, ch in enumerate(("l", "r")):
@@ -947,6 +962,7 @@ class FMStereoReceiver(Receiver):
             if channel == self.sca:
                 return
             self.sca = self.sca_dec.want = channel
+            self.sca_chan.set_taps(self._sca_taps(channel))
             self.rf_filter.set_taps(self._ch_taps(self.CHANNEL_HZ if channel is None else self.CHANNEL_SCA_HZ))
             self._if_apply(self.IF_NARROW_KHZ if self.if_mode == 'narrow' else self.IF_WIDE_KHZ)
 

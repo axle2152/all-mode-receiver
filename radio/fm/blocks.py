@@ -120,10 +120,10 @@ class _ScaBlock(gr.decim_block):
     as received, in kHz of deviation; out, the selected subcarrier's program at 48 (silence with
     none). It always listens for both."""
 
-    def __init__(self, rate):
+    def __init__(self, rate, raw_rate):
         gr.decim_block.__init__(self, "fm_sca", [np.float32] * 2, [np.float32], ScaDecoder.DEC)
         self.set_output_multiple(960)                               # 20 ms
-        self.core = ScaDecoder(rate, NoiseReducerCore(rate // ScaDecoder.DEC, 1))
+        self.core = ScaDecoder(rate, NoiseReducerCore(rate // ScaDecoder.DEC, 1), raw_rate)
         self.eq_in = False                          # the canceller is at work
         self.want, self.deemph_us, self.fresh = None, self.core.deemph_us, False
 

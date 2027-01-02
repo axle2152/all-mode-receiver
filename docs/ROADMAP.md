@@ -838,6 +838,12 @@ the monitor, and modes on the tuner.
     6.5% to under 1%. Now it listens without a break and measures steadiness better: found in the first
     second and held, either way, and played from the composite as received when the canceller has hurt
     it. That recording has no 92 kHz one.
+  - His second (92.9, January 2027) has both, and its 92 kHz one sounded very bad. Partly ours: its outer
+    sidebands were cut (+/-110 kHz, demodulated at 240 ksps). Now the SCA decoder has a composite of its
+    own at 480 ksps, +/-125 kHz while 92 plays, and a tighter filter on the subcarrier itself: a third of
+    the clicks (1,050 a second to about 300). And the noise reduction is told of the clicks, not the
+    hiss alone. On a simulated 20 dB station the 92 kHz program is 6 dB cleaner. The rest is in the
+    signal. Tried and worse: weighting by the envelope, bridging the clicks, a sharper channel filter.
   - Still to do: say so when a subcarrier carries data, not audio (it needs a real one to learn
     from; today it would play as noise), and an SCA transmitter for the HackRF.
   - Tested as Crosby and BTSC are: a pretend station with both SCAs through the real FM

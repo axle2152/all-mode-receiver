@@ -71,7 +71,9 @@ class Ear:
     OFF_HZ   = 2500.0                             # centred within this
     FIND_N, LOSE_N = 2, 8                         # medians that must agree: found, gone
 
-    def __init__(self, rate):
+    def __init__(self, rate, demod_rate=None):
+        """rate: the composite's; demod_rate: the rate it was demodulated at, if another."""
+        self.demod_rate = demod_rate or rate
         self.rate, self.n = rate, int(round(self.LOOK_S * rate))
         self.m = self.n // 10                     # samples a look after its channel is cut out (24 ksps)
         self.bin = rate / self.n                  # Hz
@@ -80,6 +82,7 @@ class Ear:
         k = np.arange(-self.m // 2, self.m // 2)
         w = np.clip((self.HALF_HZ + self.EDGE_HZ / 2 - np.abs(k * self.bin)) / self.EDGE_HZ, 0, 1)
         self._w, self._k = np.sin(np.pi / 2 * w), k % self.m
+        self.width = float(np.sum(self._w ** 2)) * self.bin       # of noise it takes in (Hz)
         self._mid = {c: int(round(fc / self.bin)) for c, fc in CHANNELS.items()}
         self.reset()
 
@@ -89,7 +92,6 @@ class Ear:
         self.cn_db = {c: -20.0 for c in CHANNELS}         # over the noise in its own width
         self.steady = {c: 3.0 for c in CHANNELS}          # 1 a pure carrier, 2 noise
         self.offset_hz = {c: 0.0 for c in CHANNELS}
-        self.power = {c: (0.0, 0.0) for c in CHANNELS}    # its own, and the noise's per Hz
         self._looks = {c: [] for c in CHANNELS}
         self._run = {c: 0 for c in CHANNELS}
         self._parts, self._have = [], 0
@@ -125,10 +127,9 @@ class Ear:
             return
         total, noise, kurt, off = np.median(self._looks[c], axis=0)
         own = max(total - noise, 0.0)
-        self.power[c] = (own, n0 / self.bin)
         self.cn_db[c] = max(10 * math.log10(max(own, 1e-20) / max(noise, 1e-20)), -20.0)
         # (the demodulator reads the change across a sample: less of it, the higher the frequency)
-        self.level[c] = 100 * 2 * math.sqrt(own) / FULL / float(np.sinc(CHANNELS[c] / self.rate))
+        self.level[c] = 100 * 2 * math.sqrt(own) / FULL / float(np.sinc(CHANNELS[c] / self.demod_rate))
         self.steady[c], self.offset_hz[c] = float(kurt), float(off)
         there = self.there[c]
         ok = (kurt < (self.UNSTEADY if there else self.STEADY)
@@ -147,24 +148,30 @@ class Ear:
 
 class ScaDecoder:
     CHANNELS = CHANNELS
-    HALF_HZ  = {67: 7600.0, 92: 9500.0}           # each one's filter, -6 dB: RDS under the first
+    HALF_HZ  = {67: 7600.0, 92: 7200.0}           # each one's filter, -6 dB: RDS under the first; tight for
+                                                  # the second, whose noise is the most (9.5 kHz: twice the clicks)
     EDGE_HZ  = {67: 1800.0, 92: 3000.0}           # ...and how fast it falls
     DEC      = 5                                  # 240 -> 48 ksps
     DEV_HZ   = 6000.0                             # this deviation plays at full level
     TOP_HZ   = 5000.0                             # audio
     LEVEL    = 0.9                                # the main program at 75 kHz deviation: this
     # playing
-    NR_DB    = 10.0                               # hiss reduction, at most
+    NR_DB    = 10.0                               # noise reduction, at most
+    HISS     = 0.55                               # the hiss against the textbook's (measured)
+    CLICKS   = 0.8                                # ...and the clicks
+    BY_STEADY = 0.5                               # rho: this much from the steadiness, the rest from the noise
+                                                  # in the empty stretches (either alone over- or undershoots)
+    SWING_HZ = 1200.0                             # a program's average deviation: it brings on more clicks
     BETTER   = 0.06                               # steadier by this in the other composite: play that one
     FADE     = 0.02                               # the mute opens and shuts over this (s)
 
-    def __init__(self, rate=240000, nr=None):
-        """nr: a noise reducer for 48 ksps mono (radio/nr.py's core), or None."""
+    def __init__(self, rate=240000, nr=None, raw_rate=None):
+        """raw_rate: the rate the composite as received was demodulated at, if not rate; nr: a noise reducer for 48 ksps mono (radio/nr.py's core), or None."""
         self.rate, self.out_rate = rate, rate // self.DEC
         self.nr, self.nr_on = nr, True
         self._first = lowpass(24000.0, 28000.0, rate)         # nothing past 38 kHz folds in
         self._own = {c: lowpass(self.HALF_HZ[c], self.EDGE_HZ[c], self.out_rate) for c in self.CHANNELS}
-        self.ears = (Ear(rate), Ear(rate))    # the composite as the canceller made it, and as received
+        self.ears = (Ear(rate), Ear(rate, raw_rate))    # the composite as the canceller made it, and as received
         self.set_deemphasis(150.0)
         self.selected = None
         self.reset()
@@ -231,17 +238,25 @@ class ScaDecoder:
         elif src != self.src:
             self.src, self._chain = src, None
         if self.nr is not None:
-            own, n0 = self.ears[self.src].power[c]
-            self._tell_noise(n0, own)
+            self._tell_noise(c, self.ears[self.src])
 
-    def _tell_noise(self, n0, own):
-        """The hiss to expect in the audio: a carrier of power own in noise of density n0 (per Hz,
-        two-sided) demodulates to frequency noise of f^2 n0 / own Hz^2 per Hz."""
+    def _tell_noise(self, c, ear):
+        """The noise to expect in the audio, from how well the subcarrier stands (rho, its power over
+        what disturbs it, in its own width: BY_STEADY). Two kinds: hiss, which rises as f squared, and the clicks
+        of an FM signal near its noise (S. O. Rice, 1963: each a whole turn of phase, so as strong at
+        low frequencies as high). On a poor subcarrier the clicks are nearly all there is below 1 kHz:
+        told of the hiss alone, the noise reduction let them through."""
+        r = math.sqrt(max(2.0 - ear.steady[c], 1e-3))
+        heard, mine = ear.width, float(np.sum(self._own[c] ** 2)) * self.out_rate         # Hz
+        rho = min(r / max(1.0 - r, 1e-3), 1e3)
+        rho = (rho ** self.BY_STEADY * 10 ** (ear.cn_db[c] / 10 * (1 - self.BY_STEADY))) * heard / mine
         f = self.nr.f
+        hiss = self.HISS * f * f / (rho * mine)                                   # Hz^2 per Hz, two-sided
+        clicks = self.CLICKS * (mine / math.sqrt(12) * math.erfc(math.sqrt(rho)) + self.SWING_HZ * math.exp(-rho))
         H = np.abs(np.fft.rfft(self._h_audio, 2 * (len(f) - 1))) ** 2
-        inside = f < self.HALF_HZ[self.selected]
-        self.nr.set_noise(np.where(inside, f * f * n0 / max(own, 1e-12), 0.0) * H * (self.LEVEL / self.DEV_HZ) ** 2)
-        self.nr.depth_db = self.NR_DB if self.nr_on else 0.0
+        inside = f < self.HALF_HZ[c]
+        self.nr.set_noise(np.where(inside, hiss + clicks, 0.0) * H * (self.LEVEL / self.DEV_HZ) ** 2)
+        self.nr.depth_db = self.NR_DB if self.nr_on and rho < 1e3 else 0.0
 
     # ---- play it
     def process(self, x, raw=None, eq_in=True):
