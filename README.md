@@ -59,7 +59,7 @@ as you had it when you press it again.)
   plays it in stereo, as loud as an FM station, and shows BTSC STEREO.
 
 **RDS and RBDS.** Station name, RadioText, program type (North America's list or the
-international one, by your region) and program type name, call letters
+international one, by your region) and program type name, US call letters
 worked out from the station's code (even when a station's encoder is set to the international
 mode by mistake), traffic flags, music or speech, alternate frequencies and the station's clock.
 It also shows how many data groups arrive each second and how many are lost.

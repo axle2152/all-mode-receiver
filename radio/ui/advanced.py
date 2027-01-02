@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image, ImageTk
 
 from .. import devices
+from . import bandplan as BP
 from . import fonts
 from .backend import pi_call_candidates
 from .constants import ADV_TICK_MS, FREQ_PEAK_RATE, PEAK_STEP, PILOT_COMP
@@ -313,8 +314,10 @@ class AdvancedWindow:
                         ('POOR', 'WEAK', 'FAIR', 'GOOD', 'EXCELLENT')[n - 1])
 
     def _call_for(self, tb):
+        """The station's call letters, from its PI code: on FM that's how the US makes the codes, and
+        nobody else (52A1, a code for anyone elsewhere, would read KZGB), so only in the Americas."""
         pi = tb.rds_pi
-        if pi is None:
+        if pi is None or (self.band == 'FM' and BP.REGION != 'americas'):
             return ''
         key = f'{pi:04X}'
         if key in self.pi_calls:

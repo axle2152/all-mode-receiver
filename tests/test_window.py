@@ -107,6 +107,7 @@ def child(appdir, band, fonts, secs):
                     problems.append(f'Settings: clicking {name} went {before} -> {after}')
         enhance_checks(problems)
         sca_checks(problems)
+        call_checks(problems)
         # Settings > Panel > Finish: all three panels redrawn in it, the printing to match, saved
         import json
         from radio.ui.theme import FINISHES
@@ -178,6 +179,30 @@ def child(appdir, band, fonts, secs):
             problems.append(f'Enhance on again: {look()}, was {was}')
         app.am_restore = False
         app._apply_enhancements(tb)
+
+    def call_checks(problems):
+        """Call letters from an FM station's PI code: only in the Americas, kept ones too; an AM
+        add-on's own wherever you are."""
+        from types import SimpleNamespace
+        from radio.ui import bandplan as BP
+        st = SimpleNamespace(rds_pi=0x52A1, rds_call='KZGB', rds_ps='', rds_rt='')
+        known = SimpleNamespace(rds_pi=0x54A8, rds_call=None, rds_ps='', rds_rt='')
+        was, kept = app.band, dict(app.pi_calls)
+        app.pi_calls['54A8'] = 'WAAA'
+        got = {}
+        try:
+            for region in ('americas', 'europe', 'japan'):
+                BP.set_region(region)
+                got[region] = [app._call_for(st), app._call_for(known)]
+            app.band = 'AM'
+            got['AM'] = app._call_for(st)
+        finally:
+            app.band = was
+            app.pi_calls.clear()
+            app.pi_calls.update(kept)
+            BP.set_region('americas')
+        if got != {'americas': ['KZGB', 'WAAA'], 'europe': ['', ''], 'japan': ['', ''], 'AM': 'KZGB'}:
+            problems.append(f'Call letters by region: {got}')
 
     def sca_checks(problems):
         """Broadcast FM's subcarrier programs: no keys for them until one is there; then MAIN and that
