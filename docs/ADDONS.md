@@ -125,7 +125,7 @@ whatever an add-on reports stays in `rx.station`.
 | `rt` | `rds_rt` | text: what's playing, or a message |
 | `pi` | `rds_pi` | station code |
 | `call` | `rds_call` | call letters |
-| `pty` | `rds_pty` | program type (RBDS number) |
+| `pty` | `rds_pty` | program type (the North American, RBDS, number, whatever the listener's region) |
 | `synced` | `rds_synced` | data is being decoded |
 | `tp`, `ta` | `rds_tp`, `rds_ta` | traffic program, traffic announcement |
 | `af` | `rds_af` | other frequencies with the same station |

@@ -239,8 +239,8 @@ DOT_PITCH, DOT_SIZE = 3, 2
 DOT_X0, DOT_COLS = 20, 31             # both rows: 31 character cells from x = 20
 DOT_TOP, LINE2_TOP = 100, 125         # the station row and the second row (RadioText)
 LINE2_N     = DOT_COLS
-# The station row: call letters at the left, the programme type in the middle ('Religious Music',
-# the longest, is 15), the station name at the right. Anything else there (the band, a stereo
+# The station row: call letters at the left, the programme type in the middle ('Serious Classical',
+# the longest, is 17), the station name at the right. Anything else there (the band, a stereo
 # system, a preset's name, a message) is centred on the whole row.
 DOT_FIELDS  = (('call', 0, 4), ('pty', 5, 17), ('ps', 23, 8))   # name, first cell, characters
 PRESET_NAME_N = 17                    # a preset's name, at most (centred on the station row)

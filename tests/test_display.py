@@ -8,7 +8,7 @@ a screen.
 Checks what the digits show for broadcast, shortwave, amateur and microwave frequencies at
 their tuning steps, off the step, and at the limits (kHz below 30 MHz, MHz above, small
 digits below 1 kHz), and the S-meter's arithmetic (S units both sides of 30 MHz, the bar,
-calibration), then draws the tuner's display for each reading and both meter views.
+calibration), the RDS programme types of each region, then draws the tuner's display for each reading and both meter views.
 """
 import os
 import sys
@@ -20,6 +20,31 @@ from radio.ui import smeter  # noqa: E402
 from radio.ui.frequency import N_BIG, N_FINE, as_text, freq_digits  # noqa: E402
 
 failed = 0
+
+
+def programme_types():
+    """RDS programme types: each region's list, every code, all that fit the tuner's row."""
+    from radio.ui import bandplan as BP
+    from radio.ui.theme import DOT_FIELDS
+    from radio.ui.tips import PTY_RBDS, PTY_RDS, _pty_name
+    room = next(n for name, _, n in DOT_FIELDS if name == 'pty')
+    try:
+        for region, want in (('americas', {2: 'Information', 10: 'Country', 24: 'Spanish Talk', 25: 'Spanish Music',
+                                           26: 'Hip-Hop', 27: 'PTY 27', 29: 'Weather', 31: 'Emergency'}),
+                             ('europe', {2: 'Current Affairs', 10: 'Pop Music', 24: 'Jazz', 26: 'National Music',
+                                         29: 'Documentary', 31: 'Alarm'})):
+            BP.set_region(region)
+            got = {n: _pty_name(n) for n in want}
+            check(f'programme types, {region}', got == want, str({n: v for n, v in got.items() if v != want[n]} or ''))
+        for region in BP.REGION_KEYS[2:]:
+            BP.set_region(region)
+            check(f'  {region}: the international list', _pty_name(10) == 'Pop Music')
+        check("an AM add-on's are North American anywhere", _pty_name(26, True) == 'Hip-Hop')
+        names = [n for n in PTY_RBDS + PTY_RDS if n]
+        check('32 of each, all fitting the tuner', len(PTY_RBDS) == len(PTY_RDS) == 32
+              and max(map(len, names)) <= room, f'the longest {max(map(len, names))} of {room}')
+    finally:
+        BP.set_region('americas')
 
 
 def check(name, ok, detail=''):
@@ -145,6 +170,7 @@ def main():
         check('its printing stands out on every finish', min(contrast.values()) > 90,
               ', '.join(f'{k} {v:.0f}' for k, v in contrast.items()))
 
+    programme_types()
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0
 

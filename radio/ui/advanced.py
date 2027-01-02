@@ -331,7 +331,7 @@ class AdvancedWindow:
         """Station data an add-on decodes on AM, laid out the way RDS is on FM."""
         khz = f"{self.freq / 1e3:.0f} kHz"
         call = self._call_for(tb)
-        pty = _pty_name(tb.rds_pty) if tb.rds_pty else ''
+        pty = _pty_name(tb.rds_pty, True) if tb.rds_pty else ''
         ptyn = tb.rds_ptyn
         if ptyn and ptyn.lower() != pty.lower():
             pty = f"{pty} ({ptyn})" if pty else ptyn

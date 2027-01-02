@@ -369,7 +369,7 @@ class TunerDisplay:
             return None, f'{st} STEREO' if st and tb.stereo_indicator else '', ''
         call = (self._call_for(tb) or '')[:4]
         pty = tb.rds_pty
-        pty = _pty_name(pty).upper() if pty else ''
+        pty = _pty_name(pty, True if self.band == 'AM' else None).upper() if pty else ''
         ps = (tb.rds_ps or '').strip()[:8]
         alert = tb.station.get('alert', 0)              # an add-on's alert: blink ALERT or TEST
         if alert:                                       # over the station name

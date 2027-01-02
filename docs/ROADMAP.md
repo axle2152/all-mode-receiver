@@ -634,6 +634,10 @@ the monitor, and modes on the tuner.
 - [x] Narrow FM's squelch tail (the owner's, January 2027: long on 2 m, at any level). Its gate was set
   from the window's clock, between the dongle's lumps of samples: 20 to 200 ms of noise after each
   transmission. Now it's in the signal path, sharing the air band's: no tail, open within 10 ms.
+- [x] RDS programme types by region (the owner's, January 2027: 26 showed as a number). Both lists
+  whole: North America's (RBDS: NRSC-4-B, where 24 Spanish Talk, 25 Spanish Music and 26 Hip-Hop
+  came in 2011) for the Americas, the international one everywhere else. Not told apart: a Latin
+  American station using the international list.
 - [ ] The military airband (the owner's, December 2026): 225 to 400 MHz, AM, 25 kHz channels, the
   UHF band air forces use worldwide (NATO's, and also the US, Japanese, Australian and New
   Zealand forces'), a classic scanner band. A Public group key (MIL) in every region where it

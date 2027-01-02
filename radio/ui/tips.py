@@ -4,18 +4,30 @@ radio/ui/tips.py - Words the window shows: tooltips and RDS program type names.
 
 
 
-_PTY_NAMES = ['None', 'News', 'Information', 'Sports', 'Talk', 'Rock', 'Classic Rock',
-              'Adult Hits', 'Soft Rock', 'Top 40', 'Country', 'Oldies', 'Soft',
-              'Nostalgia', 'Jazz', 'Classical', 'R&B', 'Soft R&B', 'Language',
-              'Religious Music', 'Religious Talk', 'Personality', 'Public', 'College']
+from . import bandplan as BP
+
+# RDS programme types, by number. North America has a list of its own (RBDS: NRSC-4-B, table F.2;
+# 24 to 26 came in 2011); everywhere else uses the international one (IEC 62106). Only 0, 1 and the
+# emergency pair mean the same in both. 17 characters at most: the tuner's row (theme.DOT_FIELDS).
+PTY_RBDS = ('None', 'News', 'Information', 'Sports', 'Talk', 'Rock', 'Classic Rock', 'Adult Hits',
+            'Soft Rock', 'Top 40', 'Country', 'Oldies', 'Soft', 'Nostalgia', 'Jazz', 'Classical',
+            'R&B', 'Soft R&B', 'Foreign Language', 'Religious Music', 'Religious Talk', 'Personality', 'Public', 'College',
+            'Spanish Talk', 'Spanish Music', 'Hip-Hop', None, None, 'Weather', 'Emergency Test', 'Emergency')
+PTY_RDS = ('None', 'News', 'Current Affairs', 'Information', 'Sport', 'Education', 'Drama', 'Culture',
+           'Science', 'Varied', 'Pop Music', 'Rock Music', 'Easy Listening', 'Light Classical',
+           'Serious Classical', 'Other Music', 'Weather', 'Finance', "Children's", 'Social Affairs', 'Religion', 'Phone In',
+           'Travel', 'Leisure', 'Jazz', 'Country', 'National Music', 'Oldies', 'Folk Music',
+           'Documentary', 'Alarm Test', 'Alarm')
 
 
-def _pty_name(pty):
+def _pty_name(pty, rbds=None):
+    """A programme type's name in the region's list (Settings > Region); rbds True: the North
+    American one wherever you are (an AM add-on's: docs/ADDONS.md)."""
     if pty is None:
         return '--'
-    if pty < len(_PTY_NAMES):
-        return _PTY_NAMES[pty]
-    return {29: 'Weather', 30: 'Emergency Test', 31: 'Emergency'}.get(pty, str(pty))
+    names = PTY_RBDS if (BP.REGION == 'americas' if rbds is None else rbds) else PTY_RDS
+    name = names[pty] if 0 <= pty < len(names) else None
+    return name or f'PTY {pty}'                          # (27 and 28 mean nothing yet in RBDS)
 
 
 TIPS = dict(
@@ -54,7 +66,8 @@ TIPS = dict(
     region="Where you listen. The bands follow its plans: medium wave in 10 kHz steps in the Americas, "
            "9 kHz elsewhere; FM's band, steps and de-emphasis (Japan's 76-95 MHz); the amateur bands and "
            "repeater offsets; the airband's channels (8.33 kHz in Europe); marine channel numbers; CB, "
-           "PMR446, UHF CB and the rest of personal radio; analog TV's channels (NTSC or PAL). A band "
+           "PMR446, UHF CB and the rest of personal radio; analog TV's channels (NTSC or PAL); RDS "
+           "programme types (North America has its own list). A band "
            "the region doesn't have isn't offered.",
     ssbstep="How far the tuning keys move on SSB and CW (and the raster they keep to): 10 Hz to creep "
             "onto a voice, 1 kHz to cross a band quickly. Held, they search as ever.",
