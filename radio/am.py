@@ -62,7 +62,7 @@ from .blanker import BlankerBlock, GlitchGateBlock, GlitchGateCore, describe
 from .sync import SyncLevelBlock
 from .nr import NoiseReducerBlock
 from .hum import HumFinderBlock, HumFinderCore, notch_taps
-from .squelch import CarrierSquelchBlock, CarrierSquelchCore
+from .squelch import LEVEL_DB, CarrierSquelchCore, SquelchBlock
 from . import devices
 from .receiver import ChannelReceiver
 
@@ -519,8 +519,7 @@ class AMReceiver(ChannelReceiver):
         self.mat_l, self.mat_r = blocks.add_ff(1), blocks.sub_ff(1)
         lag = (self.ib.core.delay + (self.IF_TAPS - 1) // 2 + (self.KAHN_HILBERT_N - 1) // 2
                + GlitchGateCore.hold_for(self.ch_rate) + self.nr.core.N)
-        self.squelch = CarrierSquelchBlock(self.ch_rate, lag)
-        self.squelch.set_output_multiple(self.ch_rate // 100)
+        self.squelch = SquelchBlock('am_squelch', CarrierSquelchCore(self.ch_rate, lag), 2, np.complex64)
         c((self.nr, 0), (self.mat_l, 0))
         c(self.blend_k, (self.mat_l, 1))
         c((self.nr, 0), (self.mat_r, 0))
@@ -1055,7 +1054,7 @@ class AMReceiver(ChannelReceiver):
     def set_squelch(self, level):
         """0: open; 1..9: shut until a carrier this far over the noise is heard (LEVEL_DB in
         radio/squelch.py)."""
-        level = int(min(max(level, 0), len(CarrierSquelchCore.LEVEL_DB) - 1))
+        level = int(min(max(level, 0), len(LEVEL_DB) - 1))
         with self._lock:
             was, self.squelch.level = self.squelch.level, level
             if bool(was) != bool(level) and not self._car_fast:
@@ -1067,7 +1066,7 @@ class AMReceiver(ChannelReceiver):
     def SEEK_MIN_DB(self):
         """Search stops, and TUNED lights, on a carrier this far above the noise; with the squelch
         on, on one that opens it."""
-        return CarrierSquelchCore.LEVEL_DB[self.squelch.level] or self.SEEK_DB
+        return LEVEL_DB[self.squelch.level] or self.SEEK_DB
 
     @property
     def squelch_level(self):

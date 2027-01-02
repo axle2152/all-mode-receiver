@@ -25,9 +25,9 @@ Signal chain (960 ksps from the RTL -> 48 kHz complex channel)
                 filters in use). That "quieting" follows the carrier-to-noise ratio in 12.5 kHz
                 almost dB for dB from 3 to 40 dB, whatever the gain, so the squelch levels are
                 set in dB of C/N, and the same figure is the signal quality the window shows.
-                The gate opens and closes in a few ms without a click; it closes before the
-                noise burst at the end of a transmission reaches the speaker (the voice filter
-                holds the audio back about 47 ms)
+                The gate is in the signal path (radio/squelch.py) and hears the noise 45 ms
+                before the audio reaches it (the voice filter's delay), so it opens with the
+                first word and has shut when the noise after a transmission gets there
   CTCSS         the discriminator below 300 Hz at 1 kHz, half a second at a time (stepping
                 every 128 ms): the strongest line from 60 to 260 Hz, its frequency to a fraction
                 of a hertz, standing clear of its neighbourhood, within 0.8 Hz of a standard tone.
@@ -45,6 +45,7 @@ from gnuradio import gr, blocks, filter, analog
 
 from . import meters as rx_meters
 from .receiver import ChannelReceiver, TunerGain
+from .squelch import LEVEL_DB, NoiseSquelchCore, SquelchBlock
 
 # The EIA / TIA-603 CTCSS tones, Hz (the 50 in common use)
 CTCSS_TONES = (67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0,
@@ -101,11 +102,9 @@ class NFMReceiver(TunerGain, ChannelReceiver):
     RESAMPLE_TAPS    = 63           # down to 12 kHz and back: flat to 3.4 kHz, 70 dB from 9 kHz
     RESAMPLE_HZ      = 6000.0
     NFM_AUDIO_GAIN   = 0.5          # full deviation at 1 kHz -> half the sound card's range
-    GATE_S           = 0.003        # the squelch gate's ramp
 
     # ---- squelch ----
-    SQUELCH_DB       = (None, 4.0, 6.0, 8.0, 10.0, 13.0, 16.0, 19.0, 22.0, 25.0)
-    SQUELCH_HYST_DB  = 3.0          # closes this far below where it opened
+    SQUELCH_DB       = LEVEL_DB     # (radio/squelch.py, which also says how far under it shuts)
     SQ_WIN           = 480          # 10 ms noise windows
     TUNE_SETTLE_S    = 0.15
 
@@ -176,11 +175,10 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         self.voice = filter.fir_filter_fff(1, _floats(_kaiser_bp(self.AUDIO_LO_HZ, self.AUDIO_HI_HZ, vr,
                                                                   self.VOICE_TAPS)))
         self.voice_up = filter.interp_fir_filter_fff(self.VOICE_DECIM, _floats(lp * self.VOICE_DECIM))
-        self.gate_src = analog.sig_source_f(self.ch_rate, analog.GR_CONST_WAVE, 0, 0.0, 0.0)
-        self.gate_ramp = filter.single_pole_iir_filter_ff(1 - math.exp(-1.0 / (self.GATE_S * self.ch_rate)))
-        self.gate = blocks.multiply_ff(1)
+        # the squelch gate (radio/squelch.py): the audio comes this many samples behind its noise band
+        lag = (self.RESAMPLE_TAPS - 1 + (self.VOICE_TAPS - 1) // 2 * self.VOICE_DECIM) - (self.NOISE_TAPS - 1) // 2
+        self.gate = SquelchBlock('nfm_squelch', NoiseSquelchCore(self.ch_rate, lag), 1, np.float32)
         c(self.demod, self.norm, self.deemph, self.voice_dn, self.voice, self.voice_up, (self.gate, 0))
-        c(self.gate_src, self.gate_ramp, (self.gate, 1))
         self._out_gain, self._muted = (1.0, 1.0), False
         hr = 10 ** (-self._tone_atten_db(0, 0) / 20)
         self.audio_sink = self._make_audio_sink(self.audio_rate, audio_device)
@@ -202,6 +200,7 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         c(self.sq_bp, (self.sq_sq, 0))
         c(self.sq_bp, (self.sq_sq, 1))
         c(self.sq_sq, self.sq_int, self.sq_probe)
+        c(self.sq_sq, (self.gate, 1))
 
     def _build_ctcss(self):
         """CTCSS: below 300 Hz, at 1 kHz."""
@@ -332,10 +331,12 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         self.vol_l.set_k(k * gl)
         self.vol_r.set_k(k * gr_)
 
-    def _set_gate(self, on):
-        if on != self.gate_open:
-            self.gate_open = on
-            self.gate_src.set_amplitude(1.0 if on else 0.0)
+    def _set_gate(self):
+        """What the gate goes by; whether it's open now, for the readout."""
+        self.gate.level = self.squelch_level
+        self.gate.tell.update(tone_on=self.tone_squelch is not None, tone_ok=self.tone_ok)
+        self.gate_open = ((self.squelch_level == 0 or self.squelch_open)
+                          and (self.tone_squelch is None or self.tone_ok))
 
     # --------------------------------------------------------------- controls
     def set_width(self, mode):
@@ -348,7 +349,7 @@ class NFMReceiver(TunerGain, ChannelReceiver):
             self.if_filter.set_taps(_floats(_kaiser_lp(hw, self.ch_rate, self.IF_TAPS)))
             self.sq_bp.set_taps(_floats(_kaiser_bp(band[0], band[1], self.ch_rate, self.NOISE_TAPS)))
             self.norm.set_k(1000.0 / dev)
-            self._noise_reference(mode)
+            self.gate.tell['ref'] = self._noise_reference(mode)
             self.dev_khz = dev / 1e3
             self.if_khz = hw / 1e3
             self.bw = hw
@@ -386,7 +387,8 @@ class NFMReceiver(TunerGain, ChannelReceiver):
         self._ct_miss = 0
         self._q_slow = None
         self._tune_cnr = []
-        self._set_gate(self.squelch_level == 0 and self.tone_squelch is None)
+        self.gate.fresh, self.gate.tell['hold'] = True, True      # (until it has settled: _measure)
+        self._set_gate()
 
     def readout(self):
         """ADV text for narrow FM."""
@@ -445,14 +447,9 @@ class NFMReceiver(TunerGain, ChannelReceiver):
                 self._q_slow = q if self._q_slow is None else self._q_slow + 0.2 * (q - self._q_slow)
                 self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._q_slow
                 self._note_cnr(q)
-            thr = self.SQUELCH_DB[self.squelch_level] if self.squelch_level else 0.0
             was = self.squelch_open
-            if not settled:
-                self.squelch_open = False
-            elif self.squelch_open:
-                self.squelch_open = q >= thr - self.SQUELCH_HYST_DB
-            else:
-                self.squelch_open = q >= thr
+            self.gate.tell['hold'] = not settled
+            self.squelch_open = settled and (self.gate.core.open if self.squelch_level else True)
             if was and not self.squelch_open:            # the station went: start the tone afresh
                 self.ctcss_hz, self.ctcss_line_hz, self.ctcss_khz = None, None, 0.0
                 self.tone_ok = False
@@ -478,8 +475,7 @@ class NFMReceiver(TunerGain, ChannelReceiver):
                 self._ct_buf = np.concatenate((self._ct_buf, np.asarray(ct, np.float32)))[-self.CT_WIN:]
                 self._ctcss()
 
-        heard = self.squelch_level == 0 or self.squelch_open
-        self._set_gate(heard and (self.tone_squelch is None or self.tone_ok))
+        self._set_gate()
 
     def _ctcss(self):
         """The tone in the last half second, if it's a standard one standing clear."""

@@ -631,6 +631,9 @@ the monitor, and modes on the tuner.
   a carrier up to 4 kHz off still opens it. It opens about 60 ms after the key, once the level has
   settled, and shuts within 20 ms of its going. Built on simulated transmissions; for the bench:
   level 3 against real aircraft, whose signals flutter and fade.
+- [x] Narrow FM's squelch tail (the owner's, January 2027: long on 2 m, at any level). Its gate was set
+  from the window's clock, between the dongle's lumps of samples: 20 to 200 ms of noise after each
+  transmission. Now it's in the signal path, sharing the air band's: no tail, open within 10 ms.
 - [ ] The military airband (the owner's, December 2026): 225 to 400 MHz, AM, 25 kHz channels, the
   UHF band air forces use worldwide (NATO's, and also the US, Japanese, Australian and New
   Zealand forces'), a classic scanner band. A Public group key (MIL) in every region where it
@@ -818,8 +821,8 @@ the monitor, and modes on the tuner.
        channel filter (+/-100 kHz) trims the outer sidebands of the 92 kHz one: measure that,
        and widen it for SCA if it helps.
   - Some subcarriers carry data, not audio: the radio should say so rather than play the noise.
-  - Done December 2026 (radio/fm/sca.py, tests/test_sca.py), on simulated stations; the owner's two
-    still to try. MAIN, SC67 and SC92 on the Bands & Modes unit when one is there (C steps
+  - Done December 2026 (radio/fm/sca.py, tests/test_sca.py), on simulated stations; on the air the
+    owner finds it works well (January 2027). MAIN, SC67 and SC92 on the Bands & Modes unit when one is there (C steps
     through them), an SCA lamp and meters in Advanced, de-emphasis 150 or 75 us in Settings. At 40 dB
     C/N the 67 kHz program is about 34 dB over its noise and the 92 kHz one 27; at 24 dB, 26 and 14. The
     channel filter opens from +/-100 to 110 kHz while one plays (1 to 2 dB better). An echo that

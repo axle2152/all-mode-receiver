@@ -54,10 +54,11 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   windows `settings.py`, `advanced.py`), sharing state as attributes of self; the window's
   tables in `tables.py`; displays, widgets, artwork, fonts, theme, constants in their own
   modules.
-- `radio/squelch.py`: the AM receiver's squelch (feature `am_squelch`) for the air band and CB: a
-  carrier's line against the noise beside it, every 10 ms, in a Python block after the matrix that
-  sees the channel before the audio (`lag`: change a delay in AM's chain and it follows from there).
-  With it on, `am.py` runs the carrier average fast and keeps the last transmission's C/N.
+- `radio/squelch.py`: the squelch gates, in the signal path (a Python block): narrow FM's, on the
+  discriminator's noise, and the AM receiver's (feature `am_squelch`, the air band and CB), on a
+  carrier's line against the noise beside it. Each hears its channel `lag` samples before the audio
+  reaches it (worked out from the chain's delays in `nfm.py`, `am.py`: keep it right). Never gate
+  audio from `update_blend`: the dongle's lumps (136 ms) made a tail of up to 200 ms. With AM's on, `am.py` runs the carrier average fast and keeps the last transmission's C/N.
 - `radio/fm/echo.py` (echo canceller) and `radio/fm/static.py` (static cut): numpy only, tested
   without GNU Radio, each run by `radio/fm/helper.py` in a process of its own (in the receiver's
   process Python's lock made FM fall behind real time). A helper that fails says so once and the
@@ -67,8 +68,8 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   the composite without static cut.
 - `radio/fm/sca.py`: SCA, the programs on 67 and 92 kHz subcarriers (numpy, in a Python block;
   `tests/test_sca.py`): listens for both always, plays one in place of the main program (feature
-  `sca`; the window's `_sca*` in `bands_unit.py`). Built on simulated stations: not yet tried on
-  a real one.
+  `sca`; the window's `_sca*` in `bands_unit.py`). Built on simulated stations; works well on the
+  owner's (January 2027).
 - `rx_check.py`: runs a receiver without the window and reports per-stage sample counts and a
   verdict. First thing to ask for when a receiver misbehaves on a machine you can't see.
 - `blanker_check.py`: records a few seconds of a noisy frequency from the dongle and reports the
@@ -152,7 +153,7 @@ Run before every commit:
     python3 tests/test_nr.py
     python3 tests/test_hum.py
     python3 tests/test_fm_dsp.py          # FM echo canceller, static cut and their helper processes
-    python3 tests/test_am_squelch.py      # the air band's squelch; its second half needs GNU Radio
+    python3 tests/test_squelch.py         # the squelches; its second half needs GNU Radio
     python3 tests/test_sca.py             # SCA; its second half needs GNU Radio
     python3 tests/test_code.py            # the source itself: no undefined name, unused import, method twice
     python3 tests/test_window.py          # needs a screen; headless Linux: xvfb-run -a ...
