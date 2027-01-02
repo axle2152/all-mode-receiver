@@ -138,7 +138,8 @@ FRS/GMRS, MURS and public safety.
 - **Squelch**, like a scanner's: the speaker stays quiet until someone transmits, and the noise
   burst at the end of a transmission never reaches the speaker. It judges a signal by how clean
   it is, not how loud, so it works the same whatever the dongle's gain. Pick how weak a station
-  may be and still open it (off, or levels 1 to 9) with its - and + keys.
+  may be and still open it (off, or levels 1 to 9) with its - and + keys. The air band and CB,
+  which are AM, have it too, with a level of their own.
 - **PL tones (CTCSS).** It names the tone a repeater sends under its audio (PL 100.0, say) and
   keeps that tone out of the speaker. The **Tone** key then plays only the transmissions that
   carry it, so a busy channel shared by several repeaters plays just the one you want.

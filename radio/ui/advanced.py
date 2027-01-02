@@ -440,6 +440,7 @@ class AdvancedWindow:
         blank = tb.has('blankers')
         data = [a for a in tb.addons if a.alive]          # add-ons decoding on this receiver
         meter = data[0].meter() if data else None
+        sql = tb.has('am_squelch') and tb.squelch_level > 0
         self._lamps.set_lamps([
             ('lock', 'LOCKED', SEG_ON['good'], TIPS['lamp_lock'])]
             + ([('sync', 'SYNC', SEG_ON['help'], TIPS['lamp_amsync'])] if tb.has('am_sync') else [])
@@ -450,11 +451,14 @@ class AdvancedWindow:
             + [('agc', 'AGC', SEG_ON['good'], TIPS['lamp_agc'])]
             + ([('blank', 'BLANKER', SEG_ON['fair'], TIPS['lamp_blank'])] if blank else [])
             + ([('hum', 'HUM', SEG_ON['fair'], TIPS['lamp_hum'])] if tb.has('am_hum') else [])
+            + ([('sql', 'STATION', SEG_ON['good'], TIPS['lamp_sql'])] if sql else [])
             + [('clip', 'CLIP', SEG_ON['poor'], TIPS['lamp_clip'])])
         if data:
             self._lamps.show('data', tb.rds_synced)
             self._lamps.show('alert', bool(tb.station.get('alert', 0)))
         self._lamps.show('lock', tb.locked)
+        if sql:
+            self._lamps.show('sql', tb.squelch_open)
         if tb.has('am_sync'):
             self._lamps.show('sync', tb.sync_k >= 0.5)
         self._lamps.show('amst', tb.stereo_indicator)

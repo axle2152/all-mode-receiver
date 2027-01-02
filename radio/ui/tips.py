@@ -19,7 +19,8 @@ def _pty_name(pty):
 
 
 TIPS = dict(
-    squelch="Narrow FM's squelch keeps the speaker quiet between transmissions. Level 1 opens on a "
+    squelch="Squelch keeps the speaker quiet between transmissions: on narrow FM, and on AM for the air "
+            "band and CB, each with its own level. Level 1 opens on a "
             "weak station (4 dB above the noise), 9 only on a strong one (25 dB); 3 suits most "
             "listening. Squelch - and + on the Bands & Modes unit set it too (- from 1: off).",
     nfm_quality="How clean the narrow FM station is: how far it quiets the receiver's noise, which "

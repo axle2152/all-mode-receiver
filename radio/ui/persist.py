@@ -212,6 +212,8 @@ SETTINGS = (
     _choice('ssb_fine', 'ssb_fine', BP.FINE_STEP['USB'], SSB_FINES),         # ...and Fine tune
     _flag('squelch', 'squelch_on', True),                                    # narrow FM: the Squelch key
     _plain('squelch_level', 'squelch_level', SQUELCH_DEFAULT, _squelch_level, int),   # ...and its level
+    _flag('am_squelch', 'am_squelch_on', True),                              # ...and the air band's, CB's (AM)
+    _plain('am_squelch_level', 'am_squelch_level', SQUELCH_DEFAULT, _squelch_level, int),
     Setting('presets', 'presets', lambda w, s: w._presets_from(s.get('channels')) or w._seed_presets(), _presets,
             lambda w: {key: [w._channel_text(c) for c in lst] for key, lst in w.presets.items() if any(lst)}),
     Setting('channels', None, None, _channels, None),                        # (an older file's presets)

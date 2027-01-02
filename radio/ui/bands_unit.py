@@ -7,7 +7,7 @@ import time
 
 from PIL import ImageTk
 
-from .constants import AM_WIDTHS, AM_WIDTHS_9
+from .constants import AM_SQUELCH_HZ, AM_WIDTHS, AM_WIDTHS_9
 from . import bandplan as BP
 from .theme import MENU_COLS, N_SOFT
 from .tables import MENU_GROUPS, MENU_LABEL, MODE_GLOSSARY, MODE_SOFT, MORE, SCA_SOFT
@@ -105,20 +105,37 @@ class BandsUnit:
         self._save_settings()
 
 
+    def _squelch(self):
+        """The squelch the channel tuned has: 'squelch' (narrow FM) or 'am_squelch' (AM above
+        26.5 MHz but for broadcast: the air band, CB), the settings' names, or None."""
+        if self.band == 'NFM':
+            return 'squelch'
+        if self.band == 'AM' and self.freq > AM_SQUELCH_HZ and self._plan().group not in ('broadcast', 'shortwave'):
+            return 'am_squelch'
+        return None
+
+
+    def _squelch_now(self):
+        """Its level now, 0 for off or none."""
+        k = self._squelch()
+        return getattr(self, k + '_level') if k and getattr(self, k + '_on') else 0
+
+
     def _squelch_step(self, direction):
-        """Squelch - / +: narrow FM's squelch off, then levels 1 to 9 (Settings > Reception too)."""
+        """Squelch - / +: off, then levels 1 to 9 (Settings > Reception too), narrow FM's or AM's."""
         if not self.power_on:
             return
-        if self.band != 'NFM':
-            self._message('SQUELCH: NARROW FM ONLY')
+        k = self._squelch()
+        if k is None:
+            self._message('SQUELCH: NFM, AIR BAND, CB')
             return
-        level = self.squelch_level if self.squelch_on else 0
-        level = min(max(level + direction, 0), 9)
-        self.squelch_on = level > 0
+        level = min(max(self._squelch_now() + direction, 0), 9)
+        setattr(self, k + '_on', level > 0)
         if level:
-            self.squelch_level = level
-        if getattr(self, '_sql_var', None) is not None:
-            self._sql_var.set(self.squelch_level)
+            setattr(self, k + '_level', level)
+        var = getattr(self, {'squelch': '_sql_var', 'am_squelch': '_amsql_var'}[k], None)
+        if var is not None:
+            var.set(getattr(self, k + '_level'))
         if not self.bands_on:
             self._message(f'SQUELCH {level}' if level else 'SQUELCH OFF')
         self._apply_mode()
@@ -300,8 +317,12 @@ class BandsUnit:
                 + ('  AUTO' if self._enh('am_auto_width') else '')
         else:
             text = 'FILTER ' + ''.join(item(c) for c in choices) + unit
+        if self._squelch() == 'am_squelch':             # (short: the widths fill the row)
+            level = self._squelch_now()
+            sql = f' SQL {level}' if level else ' SQL OFF'
+            text = text[:MENU_COLS - len(sql)].ljust(MENU_COLS - len(sql)) + sql
         if self.band == 'NFM':
-            level = self.squelch_level if self.squelch_on else 0
+            level = self._squelch_now()
             sql = f"SQUELCH {'#' * level}{'-' * (9 - level)} {level}" if level else 'SQUELCH OFF'
             text = text.ljust(MENU_COLS - len(sql)) + sql
         if self.band == 'FM':

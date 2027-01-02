@@ -38,6 +38,8 @@ Signal chain (960 ksps from the RTL -> 48 kHz complex channel)
                 (radio/hum.py), the same on L+R and L-R
   noise         the hiss inside the station's width, bin by bin (radio/nr.py), told the noise
   reduction     from the C/N reading and the filters; L+R, and L-R while stereo plays
+  squelch       for the air band and CB: shut until a carrier is heard (radio/squelch.py),
+                off on broadcast
   audio         low-pass at the IF bandwidth, then the same bass / treble,
                 make-up gain, volume / balance and mute as the FM side
 
@@ -60,6 +62,7 @@ from .blanker import BlankerBlock, GlitchGateBlock, GlitchGateCore, describe
 from .sync import SyncLevelBlock
 from .nr import NoiseReducerBlock
 from .hum import HumFinderBlock, HumFinderCore, notch_taps
+from .squelch import CarrierSquelchBlock, CarrierSquelchCore
 from . import devices
 from .receiver import ChannelReceiver
 
@@ -69,7 +72,7 @@ W = filter.window.WIN_HAMMING
 class AMReceiver(ChannelReceiver):
     BAND = 'AM'
     FEATURES = frozenset({'mono', 'am_width', 'am_stereo', 'nrsc', 'blankers', 'am_sync', 'am_restore',
-                          'am_nr', 'am_hum', 'am_spacing'})
+                          'am_nr', 'am_hum', 'am_spacing', 'am_squelch'})
     LAG_TAP, SNAP_DETAIL = 'notch_l', 'snap_pll'   # ChannelReceiver: the meters' tap; 'pre'/'post': after the carrier lock
 
     # ---- source ----
@@ -215,7 +218,7 @@ class AMReceiver(ChannelReceiver):
 
     # ---- level / UI ----
     AM_AUDIO_GAIN    = 1.4          # 100% modulation -> about the FM side's level
-    SEEK_MIN_DB      = 17.5         # seek stops on a carrier this far above the noise
+    SEEK_DB          = 17.5         # seek stops on a carrier this far above the noise
     # Noise floor: this percentile of the wideband spectrum's bins. For noise alone a bin's power
     # is exponentially distributed, so the percentile sits at -ln(1 - p) of the mean (0.357 for
     # 30%); dividing by that gives the floor itself. Without it C/N read 4.5 dB high.
@@ -226,6 +229,12 @@ class AMReceiver(ChannelReceiver):
     # would hold the last station's level. So it runs fast until it has the station's level,
     # then at its usual pace; and at start the sound fades in once it has settled.
     CAR_SLOW_S       = 0.25         # the carrier estimate's time constant
+    SQ_CAR_S         = 0.015        # ...with the squelch on: a transmission starts from nothing and
+                                    # must be at its level in 50 ms (voice has no bass to spoil)
+    SQ_REACH_HZ      = 3500.0       # ...and its carrier may be this far off: aircraft, old dongles
+    SQ_OFF_HZ        = 150.0        # ...put right from this far: nearer, the envelope doesn't care
+    SQ_CLEAR         = 300.0        # ...on a line standing this far out of the look's median
+    SQ_START_DB      = 15.0         # the C/N the hiss reduction, filter and so on assume till one is heard
     CAR_FAST_S       = 0.01         # ... for its first moments, after start and each retune,
     CAR_FAST_FOR_S   = 0.2          # that long once samples arrive (after a retune, once the
                                     # new station's samples are through: TUNE_SETTLE_S more)
@@ -506,12 +515,19 @@ class AMReceiver(ChannelReceiver):
         c(self.glitch, *self.hum_d)
         c(self.hum_d[-1], (self.nr, 1))
         c((self.nr, 1), self.blend_k)
-        # matrix
+        # matrix, and the squelch on what comes out of it: this many samples behind the channel
         self.mat_l, self.mat_r = blocks.add_ff(1), blocks.sub_ff(1)
+        lag = (self.ib.core.delay + (self.IF_TAPS - 1) // 2 + (self.KAHN_HILBERT_N - 1) // 2
+               + GlitchGateCore.hold_for(self.ch_rate) + self.nr.core.N)
+        self.squelch = CarrierSquelchBlock(self.ch_rate, lag)
+        self.squelch.set_output_multiple(self.ch_rate // 100)
         c((self.nr, 0), (self.mat_l, 0))
         c(self.blend_k, (self.mat_l, 1))
         c((self.nr, 0), (self.mat_r, 0))
         c(self.blend_k, (self.mat_r, 1))
+        c(self.mat_l, (self.squelch, 0))
+        c(self.mat_r, (self.squelch, 1))
+        c(self.rot, (self.squelch, 2))
 
     def _build_audio(self, audio_device):
         """The audio back end, each side: the audio filter, restoring the highs, de-emphasis, the
@@ -523,7 +539,7 @@ class AMReceiver(ChannelReceiver):
         self.restore_on, self.restore_band, self._restore_k = False, None, 0.0   # restore highs
         hr = 10 ** (-self._tone_atten_db(0, 0) / 20)
         self.audio_sink = self._make_audio_sink(self.audio_rate, audio_device)
-        for idx, (ch, src) in enumerate((("l", self.mat_l), ("r", self.mat_r))):
+        for idx, (ch, src) in enumerate((("l", (self.squelch, 0)), ("r", (self.squelch, 1)))):
             lp = filter.fir_filter_fff(1, self._lp_taps(self.bw))
             vol = blocks.multiply_const_ff(0.5 * self.AM_AUDIO_GAIN)
             nrsc = filter.iir_filter_ffd([1.0, 0.0], [1.0, 0.0], False)   # NRSC de-emphasis, off until set
@@ -624,6 +640,8 @@ class AMReceiver(ChannelReceiver):
         self.pilot_on, self.stereo_indicator = False, False
         self.wide, self.force_mono, self.stereo_blend = False, False, True
         self.stereo_mode, self.stereo_system, self.pilot_hz = 'auto', 'cquam', 25   # auto: by the pilot
+        self._sq_steered = True
+        self._sq_was = False                          # the squelch was open at the last look
         self.detector, self.sync_k, self.sync_want = 'auto', 0.0, False   # envelope / synchronous
         self._sync_amps, self._fade_until, self._sync_t = [], -1e9, None
         self._cnr_hold = -99.0
@@ -722,7 +740,7 @@ class AMReceiver(ChannelReceiver):
             return
         if self._car_fast and now >= self._car_fast_until:
             self._car_fast = False
-            self.car.set_taps(self._car_alpha(self.CAR_SLOW_S))
+            self.car.set_taps(self._car_alpha(self.SQ_CAR_S if self.squelch.level else self.CAR_SLOW_S))
         if self._fade_k < 1.0 and not self._car_fast:
             if self._fade_t0 is None:
                 self._fade_t0 = now
@@ -941,6 +959,7 @@ class AMReceiver(ChannelReceiver):
             self._sync_amps, self._fade_until, self._cnr_hold = [], -1e9, -99.0
             self._set_sync_k(1.0 if self.detector == 'sync' else 0.0)    # a new station: start clean
             self.ib.core.reset()
+            self.squelch.fresh, self._sq_was = True, False
             self._reset_addons()
 
     def set_wide(self, on):
@@ -991,7 +1010,9 @@ class AMReceiver(ChannelReceiver):
         if self._cnr_slow is not None:
             self._cnr_hold = max(self._cnr_slow, self._cnr_hold - self.SYNC_CNR_FALL * dt)
         carrier = self._cnr_hold >= self.SYNC_MIN_CNR_DB
-        want = self.detector == 'sync' or (self.detector == 'auto' and now < self._fade_until and carrier)
+        # (with the squelch on, transmissions coming and going aren't fading)
+        want = self.detector == 'sync' or (self.detector == 'auto' and now < self._fade_until and carrier
+                                           and not self.squelch.level)
         self.sync_want = bool(want and not self.pilot_on)
         target = 1.0 if self.sync_want else 0.0
         if self.sync_k != target:
@@ -1030,6 +1051,32 @@ class AMReceiver(ChannelReceiver):
     def set_force_mono(self, on):
         """Mono: ignore the C-QUAM stereo (the blend goes to mono, STEREO goes out)."""
         self.force_mono = bool(on)
+
+    def set_squelch(self, level):
+        """0: open; 1..9: shut until a carrier this far over the noise is heard (LEVEL_DB in
+        radio/squelch.py)."""
+        level = int(min(max(level, 0), len(CarrierSquelchCore.LEVEL_DB) - 1))
+        with self._lock:
+            was, self.squelch.level = self.squelch.level, level
+            if bool(was) != bool(level) and not self._car_fast:
+                self.car.set_taps(self._car_alpha(self.SQ_CAR_S if level else self.CAR_SLOW_S))
+            if bool(was) != bool(level):
+                self._cnr_slow, self._psd, self._sq_was = None, None, False
+
+    @property
+    def SEEK_MIN_DB(self):
+        """Search stops, and TUNED lights, on a carrier this far above the noise; with the squelch
+        on, on one that opens it."""
+        return CarrierSquelchCore.LEVEL_DB[self.squelch.level] or self.SEEK_DB
+
+    @property
+    def squelch_level(self):
+        return self.squelch.level
+
+    @property
+    def squelch_open(self):
+        """Somebody is heard (with the squelch on)."""
+        return bool(self.squelch.level and self.squelch.core.open)
 
     def set_stereo_blend(self, on):
         """Blend toward mono as the signal gets noisy, or (off) full stereo whenever the pilot is there."""
@@ -1108,9 +1155,11 @@ class AMReceiver(ChannelReceiver):
         hum = ('hum filter off' if not self.hum_on else
                f"hum: {self.hum_mains:.2f} Hz mains, notches at {' '.join(f'{f:.0f}' for f in notches)} Hz"
                if notches else 'no hum found')
+        lv = self.squelch.level
+        sq = f"   squelch {lv}, {'station heard' if self.squelch_open else 'shut'}" if lv else ''
         return (f"C/N      {self.cnr_db:5.1f} dB in 10 kHz   carrier {self.channel_dbfs:6.1f} dBFS"
                 + (f"   audio {20 * math.log10(self._quiet_k):+.0f} dB (noise)" if self._quiet_k < 0.99 else '')
-                + f"{'  (PLL locked)' if self.locked else ''}\n"
+                + (sq or f"{'  (PLL locked)' if self.locked else ''}") + "\n"
                 f"IF       {bw:23s} {mode:8s}  station {occ}  neighbours {adj}"
                 f"   carrier offset {self.carrier_hz:+6.1f} Hz\n"
                 f"Stereo   {'Kahn ISB' if self.stereo_system == 'kahn' else 'C-QUAM'} {st}   "
@@ -1312,6 +1361,8 @@ class AMReceiver(ChannelReceiver):
             dt = 1e3
         lo, hi = self.QUIET_CNR_DB
         frac = min(max((self._cnr_slow - lo) / (hi - lo), 0.0), 1.0)
+        if self.squelch.level:                           # the squelch decides, all or nothing
+            frac = 1.0
         target = 10 ** (-self.QUIET_DB * (1.0 - frac) / 20)
         k = self._quiet_k + (1 - math.exp(-max(dt, 0.0) / self.QUIET_S)) * (target - self._quiet_k)
         if abs(target - k) < 2e-3:
@@ -1392,6 +1443,19 @@ class AMReceiver(ChannelReceiver):
             for ch in ('l', 'r'):
                 getattr(self, f"rk_{ch}").set_k(g)
 
+    def _measure_squelched(self):
+        """The C/N with the squelch on, from its own look at the channel (a carrier off frequency
+        counts). Between transmissions the readings show an empty channel, but what follows the C/N
+        (the hiss reduction, the filter) keeps the last one's, ready for the next."""
+        q, heard = self.squelch.core.cn_db, self.squelch_open
+        self._note_cnr(q)
+        if self._cnr_slow is None:
+            self._cnr_slow = self.SQ_START_DB
+        if heard:
+            self._cnr_slow = q if not self._sq_was else self._cnr_slow + 0.1 * (q - self._cnr_slow)
+        self._sq_was = heard
+        self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._cnr_slow if heard else q
+
     def _measure(self, now):
         self._detector_update(now, self.sync.core.carrier)    # the carrier through the narrow filter
         # carrier-to-noise, 20 ms windows
@@ -1404,9 +1468,12 @@ class AMReceiver(ChannelReceiver):
             if self._n0_hz and now >= self._blank_until:
                 q = 10 * math.log10(max(C, 1e-20) / (self._n0_hz * 1e4))
                 q = min(max(q, -10.0), 80.0)
-                self._note_cnr(q)
-                self._cnr_slow = q if self._cnr_slow is None else self._cnr_slow + 0.1 * (q - self._cnr_slow)
-                self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._cnr_slow
+                if self.squelch.level:
+                    self._measure_squelched()
+                else:
+                    self._note_cnr(q)
+                    self._cnr_slow = q if self._cnr_slow is None else self._cnr_slow + 0.1 * (q - self._cnr_slow)
+                    self.cnr_db = self.raw_cnr_db = self.pre_cnr_db = self.spec_snr_db = self._cnr_slow
 
         # channel spectrum: carrier offset, adjacent carriers
         ch = self.snap_ch.level()
@@ -1414,9 +1481,12 @@ class AMReceiver(ChannelReceiver):
                 and np.any(np.asarray(ch)):
             self._last_ch = ch[0]
             X = np.abs(np.fft.fftshift(np.fft.fft(np.asarray(ch) * self._hann))) ** 2 / self._hann_wp
-            self._psd = X if self._psd is None else 0.7 * self._psd + 0.3 * X
+            on, heard = self.squelch.level > 0, self.squelch_open
+            self._psd = X if self._psd is None or (on and not self._sq_was) else 0.7 * self._psd + 0.3 * X
             fr, P = self._fr, self._psd
-            near = np.where(np.abs(fr) < 400)[0]
+            if on:                                       # one look: a transmission's first must do
+                P = X
+            near = np.where(np.abs(fr) < (self.SQ_REACH_HZ if on else 400))[0]
             i = near[np.argmax(P[near])]
             if 0 < i < len(P) - 1:                       # parabolic peak
                 a, b, c = np.log(P[i - 1] + 1e-30), np.log(P[i] + 1e-30), np.log(P[i + 1] + 1e-30)
@@ -1426,16 +1496,24 @@ class AMReceiver(ChannelReceiver):
                 off = fr[i]
             self.carrier_hz = off
             own = P[i]
-            if now >= self._blank_until and abs(off) > 0.5:  # steer the coarse correction
-                self._rot_hz += 0.5 * off
+            if on:                                       # a transmission: put right at once if it's far off
+                clear = own > self.SQ_CLEAR * float(np.median(P[np.abs(fr) < self.SQ_REACH_HZ]))
+                steer = off if clear and abs(off) > self.SQ_OFF_HZ and self._sq_steered else 0.0
+                self._sq_steered = not steer             # (the next look may still be from before it)
+            else:
+                steer = 0.5 * off if abs(off) > 0.5 else 0.0
+            if now >= self._blank_until and steer:       # steer the coarse correction
+                self._rot_hz += steer
                 self.rot.set_phase_inc(-2 * math.pi * self._rot_hz / self.ch_rate)
             if now >= self._blank_until:
                 self._neighbours(now, P, own)
-            if self._n0_hz and now >= self._blank_until:
+            if self._n0_hz and now >= self._blank_until and (not on or heard):
                 self._measure_edge(now, P)
                 self._measure_reach(now, P)
                 self._nr_floor(P)
             self.locked = bool(self.pll.lock_detector()) if hasattr(self.pll, 'lock_detector') else True
+        if self.squelch.level:                          # (TUNED: somebody is there)
+            self.locked = self.squelch_open
 
         # IF bandwidth
         if not self.wide and self.if_mode == 'auto' and self._cnr_slow is not None and now >= self._blank_until:
@@ -1443,7 +1521,8 @@ class AMReceiver(ChannelReceiver):
             for lvl, lim in self.adj_table:
                 if self.adj_db >= lvl:
                     tgt = min(tgt, lim)
-            if self.station_hz:                          # no wider than the station sends
+            if self.station_hz and not self.squelch.level:   # no wider than the station sends (a few
+                # words don't tell: with the squelch on it goes by the C/N)
                 tgt = min(tgt, self.station_hz)
             tgt = float(min(max(tgt, self.AM_MIN_HZ), self.auto_ceiling))
             dt = 0.02

@@ -386,7 +386,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
         m = self._hf_mode()
         deemph = BP.fm_deemphasis_us(self.bandkey) if tb.has('fm_deemphasis') else None
         spacing = self._am_spacing() if tb.has('am_spacing') else None
-        want = (id(tb), self._nfm_width(), self.squelch_level if self.squelch_on else 0, self.tsq_hz,
+        want = (id(tb), self._nfm_width(), self._squelch_now(), self.tsq_hz,
                 m, self.hf_widths[m], deemph, spacing)
         if want == self._mode_applied:
             return
@@ -398,7 +398,7 @@ class TunerApp(SettingsFile, Tuning, TunerDisplay, BandsUnit, MonitorUnit, Recor
             tb.set_auto_ceiling(self._am_width())       # the chosen width, in that spacing's list
         if tb.has('nfm_width'):
             tb.set_width(want[1])
-        if tb.has('squelch'):
+        if tb.has('squelch') or tb.has('am_squelch'):
             tb.set_squelch(want[2])
         if tb.has('ctcss'):
             tb.set_tone_squelch(want[3])

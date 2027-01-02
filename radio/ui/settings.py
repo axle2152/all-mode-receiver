@@ -261,18 +261,20 @@ class SettingsWindow:
 
 
     def _settings_dongle(self, t, kit):
-        """Reception: narrow FM's squelch level, the tuner's gain, and S-meter calibration."""
+        """Reception: the squelch levels, the tuner's gain, and S-meter calibration."""
         tips, P, rb, cb, lab, row = kit
-        r = row(t, 'SQUELCH')
         self._sql_var = tk.IntVar(value=int(self.squelch_level))
-        for lv in range(1, 10):
-            w = tk.Radiobutton(r, text=str(lv), value=lv, variable=self._sql_var, width=3,
-                               command=self._squelch_level_changed, **rb)
-            w.pack(side=tk.LEFT, padx=1)
+        self._amsql_var = tk.IntVar(value=int(self.am_squelch_level))
+        for title, var, what in (('SQUELCH', self._sql_var, 'NARROW FM'), ('', self._amsql_var, 'AIR BAND, CB (AM)')):
+            r = row(t, title)
+            for lv in range(1, 10):
+                w = tk.Radiobutton(r, text=str(lv), value=lv, variable=var, width=3,
+                                   command=self._squelch_level_changed, **rb)
+                w.pack(side=tk.LEFT, padx=1)
+                tips.bind(w, TIPS['squelch'])
+            w = tk.Label(r, text=what, **lab)
+            w.pack(side=tk.LEFT, padx=(10, 0))
             tips.bind(w, TIPS['squelch'])
-        w = tk.Label(r, text='NARROW FM', **lab)
-        w.pack(side=tk.LEFT, padx=(10, 0))
-        tips.bind(w, TIPS['squelch'])
         r = row(t, 'TUNER GAIN')
         self.agc_btn = SilverButton(r, size=BUTTON_SMALL, text='AGC', font=fonts.FACE_FONT, command=self._toggle_agc)
         self.agc_btn.pack(side=tk.LEFT, padx=(0, 8))
@@ -671,7 +673,7 @@ class SettingsWindow:
         self._save_settings()
 
     def _squelch_level_changed(self):
-        self.squelch_level = int(self._sql_var.get())
+        self.squelch_level, self.am_squelch_level = int(self._sql_var.get()), int(self._amsql_var.get())
         self._apply_mode()
         self._save_settings()
 

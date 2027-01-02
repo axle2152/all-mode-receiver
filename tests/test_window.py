@@ -222,10 +222,42 @@ def child(appdir, band, fonts, secs):
         app._sca_var.set(150)
         app._sca_changed()
 
+    def squelch_checks(problems):
+        """The air band's squelch: none on medium wave; on by itself on 121.5 MHz (level 3), its own
+        setting, not narrow FM's; the keys, the display and Settings."""
+        tb, was = app.tb, (app.freq, app.bandkey, app.squelch_level)
+        row = lambda: app._menu_filter_row()
+        app._squelch_step(+1)
+        if tb.squelch_level != 0 or 'SQL' in row() or app.am_squelch_level != 3:
+            problems.append(f'Squelch on medium wave: {tb.squelch_level}, {row()!r}')
+        app.freq, app.bandkey = 121.5e6, 'AIR'
+        try:
+            app._apply_mode()
+            if tb.squelch_level != 3 or not row().endswith(' SQL 3') or len(row()) != 50:
+                problems.append(f'Squelch on the air band: {tb.squelch_level}, {row()!r}')
+            app._squelch_step(+1)
+            if (tb.squelch_level, app.am_squelch_level, app._amsql_var.get(), app.squelch_level) != (4, 4, 4, was[2]):
+                problems.append(f'Squelch +: {tb.squelch_level}, {app.am_squelch_level}, narrow FM {app.squelch_level}')
+            for _ in range(5):
+                app._squelch_step(-1)
+            if tb.squelch_level != 0 or app.am_squelch_on or not row().endswith(' SQL OFF') or len(row()) != 50:
+                problems.append(f'Squelch off: {tb.squelch_level}, {row()!r}')
+            app._squelch_step(+1)
+            app._amsql_var.set(3)
+            app._squelch_level_changed()
+            if (tb.squelch_level, app.am_squelch_level) != (3, 3):
+                problems.append(f'Settings > Squelch: {tb.squelch_level}')
+        finally:
+            app.freq, app.bandkey = was[:2]
+            app._apply_mode()
+        if tb.squelch_level != 0:
+            problems.append('Squelch: still on, back on medium wave')
+
     def am_enhance():
         n = len(problems)
         app._toggle_settings()                          # (its variables are made with the window)
         enhance_checks(problems)
+        squelch_checks(problems)
         app._toggle_settings()
         real_print('INFO Enhance on AM:', 'ok' if len(problems) == n else '; '.join(problems[n:]))
 
@@ -882,7 +914,7 @@ def child(appdir, band, fonts, secs):
         def nfm_end():
             press(kb['MW' if band == 'AM' else 'FM'])
             press(key_at(SQL_UP))
-            if 'NARROW FM ONLY' not in msg():
+            if 'SQUELCH: NFM, AIR BAND, CB' not in msg():
                 nfm.append(f'Squelch key off narrow FM: {msg()!r}')
             problems.extend(nfm)
             real_print('INFO narrow FM keys:', 'ok' if not nfm else '; '.join(nfm))

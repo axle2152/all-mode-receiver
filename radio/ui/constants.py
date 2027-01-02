@@ -16,6 +16,7 @@ NFM_MIN, NFM_MAX, NFM_STEP = 144e6, 148e6, 5e3        # narrow FM's home: 2 m
 HF_MIN, HF_MAX, HF_STEP = 14.0e6, 14.35e6, 1e3        # SSB and CW's: 20 m
 BANDS = {'FM': (FM_MIN, FM_MAX, FM_STEP), 'AM': (AM_MIN, AM_MAX, AM_STEP), 'NFM': (NFM_MIN, NFM_MAX, NFM_STEP),
          'HF': (HF_MIN, HF_MAX, HF_STEP)}
+AM_SQUELCH_HZ  = 26.5e6                    # AM above this, but for broadcast, has a squelch: CB, the air band
 SQUELCH_DEFAULT = 3                        # narrow FM's squelch level (1-9: 4 to 25 dB C/N)
 # Settings > Reception > Band limits: Override lifts the band edges to what the
 # dongle can reach. With direct sampling available (AM source direct_q, an

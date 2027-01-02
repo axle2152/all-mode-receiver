@@ -118,7 +118,8 @@ display shows above them
                     through them. Another station goes back to MAIN. It plays in mono; the
                     meters stay on the station's main program. It takes a strong signal.
                     (Settings > Reception > SCA de-emphasis: 150 us suits most.)
-    Squelch         - / +: narrow FM's squelch, off then levels 1 to 9 (Settings >
+    Squelch         - / +: narrow FM's squelch, and the air band's and CB's (AM above
+                    26.5 MHz), each with its own level: off then 1 to 9 (Settings >
                     Reception too; 3 suits most). It keeps the speaker quiet between
                     transmissions.
     Repeater        Rev: latching, listens on a repeater's input, at the band's usual

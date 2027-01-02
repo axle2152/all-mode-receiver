@@ -54,6 +54,10 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   windows `settings.py`, `advanced.py`), sharing state as attributes of self; the window's
   tables in `tables.py`; displays, widgets, artwork, fonts, theme, constants in their own
   modules.
+- `radio/squelch.py`: the AM receiver's squelch (feature `am_squelch`) for the air band and CB: a
+  carrier's line against the noise beside it, every 10 ms, in a Python block after the matrix that
+  sees the channel before the audio (`lag`: change a delay in AM's chain and it follows from there).
+  With it on, `am.py` runs the carrier average fast and keeps the last transmission's C/N.
 - `radio/fm/echo.py` (echo canceller) and `radio/fm/static.py` (static cut): numpy only, tested
   without GNU Radio, each run by `radio/fm/helper.py` in a process of its own (in the receiver's
   process Python's lock made FM fall behind real time). A helper that fails says so once and the
@@ -148,6 +152,7 @@ Run before every commit:
     python3 tests/test_nr.py
     python3 tests/test_hum.py
     python3 tests/test_fm_dsp.py          # FM echo canceller, static cut and their helper processes
+    python3 tests/test_am_squelch.py      # the air band's squelch; its second half needs GNU Radio
     python3 tests/test_sca.py             # SCA; its second half needs GNU Radio
     python3 tests/test_code.py            # the source itself: no undefined name, unused import, method twice
     python3 tests/test_window.py          # needs a screen; headless Linux: xvfb-run -a ...

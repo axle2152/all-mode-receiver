@@ -625,6 +625,12 @@ the monitor, and modes on the tuner.
     digital decoder (de-interleaving, 10-bit companded audio with scale factors, parity).
   SECAM L in France carried its sound in AM (at 6.5 MHz), so France's channels would want the AM
   receiver. Bench check: the owner's HackRF can send each, as it sends BTSC.
+- [x] Squelch on the air band, and CB (the owner's, January 2027): AM above 26.5 MHz but for
+  broadcast, on at level 3 unless changed, its own setting beside narrow FM's. `radio/squelch.py`
+  looks for a carrier's line against the noise beside it every 10 ms, so the gain can't fool it and
+  a carrier up to 4 kHz off still opens it. It opens about 60 ms after the key, once the level has
+  settled, and shuts within 20 ms of its going. Built on simulated transmissions; for the bench:
+  level 3 against real aircraft, whose signals flutter and fade.
 - [ ] The military airband (the owner's, December 2026): 225 to 400 MHz, AM, 25 kHz channels, the
   UHF band air forces use worldwide (NATO's, and also the US, Japanese, Australian and New
   Zealand forces'), a classic scanner band. A Public group key (MIL) in every region where it
