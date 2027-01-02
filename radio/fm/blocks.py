@@ -12,7 +12,7 @@ from gnuradio import gr
 from ..nr import NoiseReducerCore
 from .echo import EchoCanceller
 from .helper import Helper
-from .sca import ScaDecoder
+from .sca import FULL, ScaDecoder
 from .static import StaticRemover
 
 # How much each Python block takes a call, about 20 ms: every block after it is woken that often,
@@ -116,13 +116,15 @@ class _StaticBlock(gr.sync_block):
 
 
 class _ScaBlock(gr.decim_block):
-    """SCA (sca.py) in the flowgraph: the composite in at 240 ksps, the selected subcarrier's program
-    out at 48 (silence with none). It always listens for both."""
+    """SCA (sca.py) in the flowgraph: in, the composite at 240 ksps, as the echo canceller made it, and
+    as received, in kHz of deviation; out, the selected subcarrier's program at 48 (silence with
+    none). It always listens for both."""
 
     def __init__(self, rate):
-        gr.decim_block.__init__(self, "fm_sca", [np.float32], [np.float32], ScaDecoder.DEC)
+        gr.decim_block.__init__(self, "fm_sca", [np.float32] * 2, [np.float32], ScaDecoder.DEC)
         self.set_output_multiple(960)                               # 20 ms
         self.core = ScaDecoder(rate, NoiseReducerCore(rate // ScaDecoder.DEC, 1))
+        self.eq_in = False                          # the canceller is at work
         self.want, self.deemph_us, self.fresh = None, self.core.deemph_us, False
 
     def work(self, input_items, output_items):
@@ -135,7 +137,8 @@ class _ScaBlock(gr.decim_block):
         if self.deemph_us != c.deemph_us:
             c.set_deemphasis(self.deemph_us)
         out = output_items[0]
-        out[:] = c.process(input_items[0][:len(out) * c.DEC])
+        n = len(out) * c.DEC
+        out[:] = c.process(input_items[0][:n], input_items[1][:n] * (FULL / 75.0), self.eq_in)
         return len(out)
 
 

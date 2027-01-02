@@ -209,7 +209,7 @@ def child(appdir, band, fonts, secs):
         one's, which plays it; C steps round; the displays say so; the de-emphasis setting."""
         tb = app.tb
         rows = lambda: app._menu_state()['rows']
-        there = tb.sca_dec.core.there
+        there = tb.sca_dec.core.ears[1].there
         app.menu_group = 'broadcast'
         if 'MAIN' in rows()[3] or 'SCA' in rows()[2] or len(app._menu_items()) > 4:
             problems.append(f'SCA: with none there the display has {rows()[2:]}')

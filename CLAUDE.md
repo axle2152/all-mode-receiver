@@ -70,6 +70,8 @@ Owner: Michael Foley, KK4EKN (GitHub axle2152).
   `tests/test_sca.py`): listens for both always, plays one in place of the main program (feature
   `sca`; the window's `_sca*` in `bands_unit.py`). Built on simulated stations; works well on the
   owner's (January 2027).
+  It hears the composite as received and as the echo canceller made it, and plays the better: in
+  noise the canceller trims the channel's edges, subcarriers with them.
 - `rx_check.py`: runs a receiver without the window and reports per-stage sample counts and a
   verdict. First thing to ask for when a receiver misbehaves on a machine you can't see.
 - `blanker_check.py`: records a few seconds of a noisy frequency from the dongle and reports the

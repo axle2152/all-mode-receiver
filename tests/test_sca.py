@@ -11,6 +11,7 @@ measured. The tones aren't harmonics of each other.
 The decoder alone (numpy):
   - finds both, reads about 10% each; none on a station without, on noise, or from RDS and stereo alone
   - plays each: its own tones at the level sent, the main program, RDS and the other SCA far under
+  - a noisy station where the echo canceller trims the subcarrier off: played as received instead
   - an echo (20 us) spoils the 67 kHz one; through the echo canceller it's clean again
   - a weak station: the hiss reduction helps, and the program keeps its level
   - switched off: silence
@@ -119,7 +120,7 @@ def decoder():
         other = 159 - c
         d, y = play(x, c)
         y = y[96000:]
-        check(f'{c} kHz: found', d.there[c] and 7 < d.level[c] < 13 and abs(d.offset_hz[c]) < 600,
+        check(f'{c} kHz: found', d.there[c] and 7 < d.level[c] < 13 and abs(d.ears[1].offset_hz[c]) < 600,
               f'{d.level[c]:.1f}%, {d.cn_db[c]:.0f} dB over the noise')
         off = max(abs(db(tone(y, h), expect(h))) for h in SCA[c])
         check('  its tones at the level sent', off < 1.0, f'within {off:.2f} dB')
@@ -139,7 +140,7 @@ def decoder():
                     ('nothing but noise', demod(channel(np.zeros(3 * FS, np.complex64), 0)))):
         d, y = play(x, 67)
         check(name, not any(d.there.values()) and not y.any(),
-              f"at best {max(d.level.values()):.1f}%, steady to {max(d.circle_db.values()):.0f} dB")
+              f"at best {max(d.level.values()):.1f}%, steadiness {min(d.ears[1].steady.values()):.2f} (found under {sca.Ear.STEADY})")
 
     print('A weaker station (24 dB C/N)')
     x = demod(channel(z, 24))
@@ -149,6 +150,22 @@ def decoder():
     off = max(abs(db(tone(y[96000:], h), expect(h))) for h in SCA[67])
     check('the hiss reduction helps, the program keeps its level', b < a - 0.5 and off < 1.5,
           f'{a:.1f} -> {b:.1f} dB, tones within {off:.1f} dB')
+
+    print('A noisy station with a faint echo (20 dB C/N; 25 us late, 20 dB down), as 90.1 was')
+    q = channel(z, 20, echo=(25e-6, 0.1 * np.exp(1j)))
+    ec = EchoCanceller()
+    fixed = demod(np.concatenate([ec.process(q[i:i + 4800]) for i in range(0, len(q), 4800)]))
+    q = demod(q)
+    d = sca.ScaDecoder(nr=NoiseReducerCore(48000, 1))
+    d.select(67)
+    y = np.concatenate([d.process(fixed[i:i + 4800], q[i:i + 4800]) for i in range(0, len(fixed) // 4800 * 4800, 4800)])
+    alone = play(fixed, 67)[1]
+    eq, raw = d.ears
+    check('the echo canceller, in, takes the subcarrier down', ec.mix == 1.0 and eq.level[67] < 0.75 * raw.level[67],
+          f'{raw.level[67]:.1f}% -> {eq.level[67]:.1f}%')
+    check('so it plays as received, and better for it', d.there[67] and d.src == 1
+          and rest_db(y[120000:], 67) < rest_db(alone[120000:], 67) - 3,
+          f'{rest_db(y[120000:], 67):.0f} dB, {rest_db(alone[120000:], 67):.0f} through the canceller')
 
     print('An echo 20 us late, 6 dB down')
     q = channel(z, 35, echo=(20e-6, 0.5 * np.exp(1j)))

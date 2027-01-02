@@ -643,7 +643,8 @@ class FMStereoReceiver(Receiver):
         for i, out in enumerate((self.nr_l, self.nr_r)):
             c((self.nr, 0), (out, 0))
             c((self.nr, 1), (out, 1))
-        c((self.static, 1), self.sca_dec)        # the composite with its static: SCA sits above the main
+        c((self.static, 1), (self.sca_dec, 0))   # the composite with its static: SCA sits above the main
+        c(self.wb_demod, (self.sca_dec, 1))      # (and as received: no echo canceller, no IF filter)
         c(self.sca_dec, self.sca_l, (self.nr_l, 2))     # program, and stands in for it here
         c(self.sca_dec, self.sca_r, (self.nr_r, 2))
         for idx, ch in enumerate(("l", "r")):
@@ -1361,6 +1362,7 @@ class FMStereoReceiver(Receiver):
         self.pre_cnr_db = q_pre = q_raw
         self.eq_active, self.eq_gate = ec.mix > 0.5, ec.wanted
         self.eq_gain_db = ec.gain_db
+        self.sca_dec.eq_in = ec.mix > 0.0
         self.eq_ctrl_cap_db = None
         if self.eq_active:                    # any filter rounds the circle: credit it only what
             cap = q_pre + max(ec.gain_db, 0.0) + self.EQ_CREDIT_MARGIN_DB    # the noise shows

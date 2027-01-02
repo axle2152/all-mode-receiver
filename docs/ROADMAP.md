@@ -833,6 +833,11 @@ the monitor, and modes on the tuner.
     loses the 67 kHz one altogether is put right by the canceller, on AUTO. No false finds in the
     owner's five recordings, none of which carries an SCA. The hiss reduction (radio/nr.py) is told
     the noise from the composite's empty stretches.
+  - The owner's first SCA recording (90.1, January 2027: about 17 dB C/N across the channel, a faint
+    echo): found only 29% of the time, and never with the echo canceller on AUTO, which took it from
+    6.5% to under 1%. Now it listens without a break and measures steadiness better: found in the first
+    second and held, either way, and played from the composite as received when the canceller has hurt
+    it. That recording has no 92 kHz one.
   - Still to do: say so when a subcarrier carries data, not audio (it needs a real one to learn
     from; today it would play as noise), and an SCA transmitter for the HackRF.
   - Tested as Crosby and BTSC are: a pretend station with both SCAs through the real FM
